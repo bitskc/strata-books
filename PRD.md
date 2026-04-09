@@ -1,5 +1,5 @@
 # Strata — Product Requirements Document
-**Working Title:** Strata | **Version:** 1.0 | **Date:** April 2026
+**Working Title:** Strata | **Version:** 2.1 | **Date:** April 2026
 
 ---
 
@@ -17,6 +17,7 @@
 10. [8-Week MVP Launch Roadmap](#10-8-week-mvp-launch-roadmap)
 11. [Risk Assessment](#11-risk-assessment)
 12. [Go-to-Market](#12-go-to-market)
+13. [Platform Roadmap & Integrations](#13-platform-roadmap--integrations)
 
 ---
 
@@ -24,7 +25,7 @@
 
 ### Why Brothers Karamazov as MVP
 
-Hallow's 2026 Pray40 challenge featured *The Brothers Karamazov* and exposed a large Catholic audience to the book, but only at a surface level. That creates a timely opening for Strata to become the **deeper guided experience** while awareness is still warm.
+Hallow's 2026 Pray40 challenge featured *The Brothers Karamazov* and exposed 1.6M+ Catholics to the book at a surface level. That creates an immediate opening for Strata to become the **deeper guided experience** while awareness is still warm.
 
 ### MVP Positioning
 
@@ -34,16 +35,16 @@ Hallow's 2026 Pray40 challenge featured *The Brothers Karamazov* and exposed a l
 
 ### Why this title works
 
-- Public domain and readily available via Project Gutenberg
+- Public domain — available via Project Gutenberg
 - Dense enough to showcase commentary, abridgment, notes, and quotations
 - Strong overlap with Catholic, homeschool, Great Books, and sleep-listening audiences
-- Few compelling YouTube/podcast guided versions currently exist
+- No high-quality guided podcast or YouTube version currently exists
 
 ### Launch sequencing
 
 1. Ship *Brothers Karamazov* first as the flagship MVP
-2. Use America 250 as the next major content wave
-3. Expand into Catholic Fathers, Stoics, and Scripture after the pipeline is proven
+2. Use America 250 as the next major content wave (July 4, 2026)
+3. Expand into Catholic Fathers, Stoics, and Scripture after pipeline is proven
 
 ---
 
@@ -85,7 +86,7 @@ Public domain literature contains some of the most transformative books ever wri
 | **Notes & Highlights** | Timestamped notes synced to audio positions |
 | **AI Chat (Book-Specific)** | RAG-based Q&A trained on the processed book + commentary |
 | **Voice Selection** | Pro users choose from 10,000+ ElevenLabs voices |
-| **Book Requests** | Pro users submit books for pipeline processing |
+| **Book Requests** | Pro users submit any public domain book for pipeline processing |
 
 ---
 
@@ -93,7 +94,7 @@ Public domain literature contains some of the most transformative books ever wri
 
 ### Step-by-Step Process
 
-1. **Ingest** — Pull public domain text from Project Gutenberg or Standard Ebooks
+1. **Ingest** — Pull public domain text from Project Gutenberg or Standard Ebooks via URL
 2. **Segment** — Claude splits text into 3–7 minute audio segments
 3. **Analyze & Tag** — Claude tags each segment:
    - `type`: narrative / philosophical / theological / biographical / dialogue
@@ -175,8 +176,8 @@ Public domain literature contains some of the most transformative books ever wri
 
 ### 6.5 Book Request Queue (Pro)
 
-- Pro users submit a public domain title
-- Pipeline processes within 48–72 hours
+- Pro users submit any Gutenberg URL or title
+- Pipeline processes automatically within 48–72 hours
 - User notified on completion
 - Approved books added to public catalog
 
@@ -326,7 +327,7 @@ When the sleep timer ends, Strata bookmarks the exact timestamp. Next session: *
 ## 9. MVP Scope
 
 ### In Scope for MVP (Brothers Karamazov)
-- Full content pipeline (ingest → segment → tag → commentary → render → assemble)
+- Full automated content pipeline (ingest URL → segment → tag → commentary → render → assemble)
 - Basic episode player with commentary toggle
 - 3 ElevenLabs voice options
 - Pre-mixed atmosphere audio (Free)
@@ -336,7 +337,7 @@ When the sleep timer ends, Strata bookmarks the exact timestamp. Next session: *
 - Freemium subscription (Stripe)
 
 ### Out of Scope for MVP
-- Book Request Queue
+- Book Request Queue (user-facing pipeline UI — Phase 2)
 - Voice clone
 - Notion/Obsidian export
 - Bible / New Testament series
@@ -346,16 +347,24 @@ When the sleep timer ends, Strata bookmarks the exact timestamp. Next session: *
 
 ## 10. 8-Week MVP Launch Roadmap
 
+### Core Philosophy: Build the Pipeline First
+
+**The pipeline IS the product.** Rather than manually ingesting Brothers Karamazov once, the first 4 hours of work should build the automated pipeline that processes any Gutenberg URL end-to-end. This investment pays off immediately — processing one book manually takes the same time as building the automation that processes every future book in minutes.
+
+This pipeline also becomes the **user-facing Book Request feature** in Phase 2: Pro users paste a Gutenberg URL, the pipeline runs automatically, and the processed book appears in the catalog within 48–72 hours. The internal tool IS the future product feature.
+
+**Week 1 pipeline target:** Paste `https://gutenberg.org/ebooks/28054` → fully assembled episodes with narration + commentary + atmospheres → ready for player.
+
 | Week | Focus | Deliverables |
 |---|---|---|
-| 1 | Pipeline | Ingest + segment + tag + commentary generation complete |
-| 2 | Render & Assembly | ElevenLabs narration + Sound Effects API + pydub assembly |
-| 3 | Player & App | Basic Next.js player, dual-track audio, Sleep Mode |
-| 4 | Launch | YouTube channel live, podcast RSS live, Stripe subscription |
-| 5 | Polish | Voice selection, notes/highlights, abridgment toggle |
-| 6 | Engagement | AI Chat, Must Read tags, shareable quotes |
-| 7 | Expansion | America 250 pipeline run (Common Sense, Federalist Papers) |
-| 8 | Growth | TikTok AI scenes campaign, podcast guesting, community outreach |
+| 1 | **Pipeline** | Gutenberg ingest → Claude segment + tag + commentary → ElevenLabs render → pydub assembly. End-to-end automated for any URL. |
+| 2 | **Render & Polish** | Multi-voice characters, atmosphere tracks, dual-file output (pre-mixed free + separate Pro tracks) |
+| 3 | **Player & App** | Basic Next.js player, dual-track audio, Sleep Mode, commentary toggle |
+| 4 | **Launch** | YouTube channel live, podcast RSS live, Stripe subscription |
+| 5 | **Polish** | Voice selection, notes/highlights, abridgment toggle |
+| 6 | **Engagement** | AI Chat (book-specific RAG), Must Read tags, shareable quote cards |
+| 7 | **Expansion** | Run America 250 pipeline (Common Sense, Federalist Papers) |
+| 8 | **Growth** | TikTok AI scenes campaign, podcast guesting, community outreach |
 
 ---
 
@@ -510,6 +519,66 @@ Strata should not launch with a random library. Initial catalog should be built 
 
 ---
 
+## 13. Platform Roadmap & Integrations
+
+### 13A. Pipeline-First Build Philosophy
+
+The single most important architectural decision in Strata's build is this: **the internal book processing pipeline should be built as a real application from day one, not as a one-time manual script.**
+
+**Why this matters:**
+
+The temptation is to manually process Brothers Karamazov — copy the text, paste it into Claude, manually run ElevenLabs, manually stitch audio files. This takes ~4 hours and produces one book.
+
+The smarter investment is to spend those same 4 hours building the automated pipeline (n8n + Claude + ElevenLabs + pydub + Supabase), then paste in the Gutenberg URL and let it run. The pipeline processes Brothers Karamazov automatically AND every future book automatically. The pipeline gets debugged on a real book with real edge cases.
+
+**This pipeline becomes the user-facing product:** In Phase 2, when Pro users submit a book request, this is the exact same pipeline that runs — it just gets triggered by a user form submission instead of an internal admin action. The internal tool IS the future feature.
+
+**Week 1 target:** `gutenberg.org/ebooks/28054` in → fully assembled, tagged, narrated, atmosphere-mixed episodes out.
+
+---
+
+### 13B. Content Curator Integration
+
+**What is Content Curator?**
+
+Content Curator (see: [github.com/bitskc/content-curator](https://github.com/bitskc/content-curator)) is a companion product that monitors YouTube channels, podcast RSS feeds, and blogs — automatically surfacing content that a user's audience should know about and formatting it for social posting. It is an **intelligent feed monitor + social publishing assistant**, not a manual snipping tool.
+
+**Strata and Content Curator share the same core pipeline architecture:**
+
+| Pipeline Step | Strata | Content Curator |
+|---|---|---|
+| Ingest source | Gutenberg URL | YouTube / Podcast RSS URL |
+| Pull text | Book text | Transcript via Whisper / RSS |
+| Segment content | Claude splits into chapters | Claude splits into episode chunks |
+| AI analysis | Tag mood, themes, must-read | Score shareability, match to audience |
+| AI output | Commentary + atmosphere prompts | Social captions + platform formatting |
+| Storage | Supabase | Supabase |
+| Distribution | YouTube + podcast + app | Social media queue |
+
+Approximately **70% of Strata's pipeline code is directly reusable** for Content Curator. The Claude prompts, n8n workflow structure, Supabase schema patterns, and ElevenLabs integrations are all shared or near-identical.
+
+**Strata feeds Content Curator directly:**
+
+Strata publishes a weekly podcast and YouTube series. A Content Curator user who follows philosophy, theology, or Catholic content would add Strata's RSS as a monitored source. CC automatically surfaces the most shareable quotes from each Strata episode and formats them for LinkedIn or X. Strata generates high-quality source material that Content Curator's pipeline then processes — the two products are naturally complementary.
+
+**Build sequencing recommendation:**
+
+| Phase | Product | Rationale |
+|---|---|---|
+| Phase 1 (Now) | Strata MVP | Public domain moat, no legal risk, builds the pipeline |
+| Phase 2 (Month 3–6) | Strata catalog expansion | Prove pipeline on 10+ books, grow audience |
+| Phase 3 (Month 6–9) | Content Curator MVP | Reuse ~70% of Strata pipeline, add social scheduling layer |
+| Phase 4 (Month 9+) | Shared platform layer | Unified auth, shared subscription, Strata as CC source |
+
+**Content Curator is Strata's B2B counterpart:**
+
+- Strata = B2C consumer product ($5.99/mo), high volume
+- Content Curator = B2B prosumer product ($29–59/mo), lower volume, higher LTV
+
+Building Strata first subsidizes Content Curator's development. By the time CC is ready to build, the hardest infrastructure work is already paid for.
+
+---
+
 ### Brothers Karamazov — Immediate Launch Opportunity
 
 **Market Context:** Hallow's 2026 Lent Pray40 challenge (1.6M+ participants) featured *The Brothers Karamazov* as its anchor book. Hallow provided surface-level treatment. Strata delivers the full guided deep dive.
@@ -524,4 +593,4 @@ Strata should not launch with a random library. Initial catalog should be built 
 
 ---
 
-*Strata PRD v2.0 — April 2026*
+*Strata PRD v2.1 — April 2026*
