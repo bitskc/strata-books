@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #0F0B08;
+  --foreground: #F5F0E8;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: Georgia, Cambria, "Times New Roman", serif;
+}
