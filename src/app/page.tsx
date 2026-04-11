@@ -1,6 +1,11 @@
+"use client";
+
 import Link from "next/link";
+import { useSession } from "@/lib/session-context";
 
 export default function Home() {
+  const { user, loading } = useSession();
+
   return (
     <main className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
       {/* Navigation */}
@@ -14,12 +19,29 @@ export default function Home() {
           <a href="#pricing" className="hover:text-[#C9A84C] transition-colors">Pricing</a>
         </div>
         <div className="flex items-center gap-4">
-          <button className="text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors">
-            Sign In
-          </button>
-          <button className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors">
-            Start Free
-          </button>
+          {!loading && user ? (
+            <Link
+              href="/app/library"
+              className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors"
+            >
+              Go to App
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/app/signin"
+                className="text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/app/signup"
+                className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors"
+              >
+                Start Free
+              </Link>
+            </>
+          )}
         </div>
       </nav>
 
@@ -40,12 +62,26 @@ export default function Home() {
           and a Q&A that actually knows the book.
         </p>
         <div className="flex flex-col sm:flex-row gap-4">
-          <button className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-8 py-4 rounded text-base hover:bg-[#A88B3A] transition-colors">
-            Listen Free — No Credit Card
-          </button>
-          <button className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors">
-            See How It Works
-          </button>
+          {!loading && user ? (
+            <Link
+              href="/app/library"
+              className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-8 py-4 rounded text-base hover:bg-[#A88B3A] transition-colors"
+            >
+              Continue Listening →
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/app/signup"
+                className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-8 py-4 rounded text-base hover:bg-[#A88B3A] transition-colors"
+              >
+                Listen Free — No Credit Card
+              </Link>
+              <button className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors">
+                See How It Works
+              </button>
+            </>
+          )}
         </div>
       </section>
 
@@ -109,9 +145,12 @@ export default function Home() {
                 )
               )}
             </div>
-            <button className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors">
+            <Link
+              href="/app/signup"
+              className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors inline-block"
+            >
               Start Listening Free
-            </button>
+            </Link>
           </div>
         </div>
       </section>
@@ -147,15 +186,16 @@ export default function Home() {
                   </li>
                 ))}
               </ul>
-              <button
-                className={`w-full py-3 rounded font-semibold text-sm transition-colors ${
+              <Link
+                href="/app/signup"
+                className={`w-full py-3 rounded font-semibold text-sm transition-colors block text-center ${
                   plan.featured
                     ? "bg-[#0F0B08] text-[#C9A84C] hover:bg-[#1A1410]"
                     : "border border-[#2C1810] text-[#F5F0E8] hover:border-[#C9A84C]"
                 }`}
               >
                 {plan.cta}
-              </button>
+              </Link>
             </div>
           ))}
         </div>

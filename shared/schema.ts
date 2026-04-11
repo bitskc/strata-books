@@ -1,0 +1,148 @@
+import {
+  pgTable,
+  serial,
+  text,
+  varchar,
+  boolean,
+  timestamp,
+  integer,
+  pgEnum,
+} from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+
+export const tierEnum = pgEnum("tier", ["free", "pro"]);
+
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: varchar("name", { length: 255 }),
+  tier: tierEnum("tier").notNull().default("free"),
+  isAdmin: boolean("is_admin").notNull().default(false),
+  streakDays: integer("streak_days").notNull().default(0),
+  lastActiveDate: timestamp("last_active_date"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const books = pgTable("books", {
+  id: serial("id").primaryKey(),
+  slug: varchar("slug", { length: 255 }).notNull().unique(),
+  title: text("title").notNull(),
+  author: varchar("author", { length: 255 }).notNull(),
+  gutenbergUrl: text("gutenberg_url"),
+  description: text("description"),
+  coverImageUrl: text("cover_image_url"),
+  status: varchar("status", { length: 50 }).notNull().default("processing"),
+  isSleepRated: boolean("is_sleep_rated").notNull().default(false),
+  totalEpisodes: integer("total_episodes").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const episodes = pgTable("episodes", {
+  id: serial("id").primaryKey(),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  slug: varchar("slug", { length: 255 }).notNull(),
+  title: text("title").notNull(),
+  episodeNumber: integer("episode_number").notNull(),
+  durationSeconds: integer("duration_seconds"),
+  audioUrlFull: text("audio_url_full"),
+  audioUrlNarration: text("audio_url_narration"),
+  audioUrlAtmosphere: text("audio_url_atmosphere"),
+  audioUrlStandard: text("audio_url_standard"),
+  audioUrlEssentials: text("audio_url_essentials"),
+  audioUrlHighlights: text("audio_url_highlights"),
+  transcript: text("transcript"),
+  commentary: text("commentary"),
+  sceneMood: varchar("scene_mood", { length: 100 }),
+  segmentType: varchar("segment_type", { length: 100 }),
+  mustRead: boolean("must_read").notNull().default(false),
+  mostQuotedPassages: text("most_quoted_passages"),
+  characters: text("characters"),
+  publishedAt: timestamp("published_at"),
+  status: varchar("status", { length: 50 }).notNull().default("processing"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const userProgress = pgTable("user_progress", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id")
+    .notNull()
+    .references(() => episodes.id, { onDelete: "cascade" }),
+  positionSeconds: integer("position_seconds").notNull().default(0),
+  completed: boolean("completed").notNull().default(false),
+  sleepPosition: integer("sleep_position"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const notes = pgTable("notes", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id")
+    .notNull()
+    .references(() => episodes.id, { onDelete: "cascade" }),
+  positionSeconds: integer("position_seconds").notNull(),
+  textSnippet: text("text_snippet"),
+  annotation: text("annotation"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const usersRelations = relations(users, ({ many }) => ({
+  progress: many(userProgress),
+  notes: many(notes),
+}));
+
+export const booksRelations = relations(books, ({ many }) => ({
+  episodes: many(episodes),
+  userProgress: many(userProgress),
+  notes: many(notes),
+}));
+
+export const episodesRelations = relations(episodes, ({ one, many }) => ({
+  book: one(books, { fields: [episodes.bookId], references: [books.id] }),
+  userProgress: many(userProgress),
+  notes: many(notes),
+}));
+
+export const userProgressRelations = relations(userProgress, ({ one }) => ({
+  user: one(users, { fields: [userProgress.userId], references: [users.id] }),
+  book: one(books, { fields: [userProgress.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [userProgress.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
+export const notesRelations = relations(notes, ({ one }) => ({
+  user: one(users, { fields: [notes.userId], references: [users.id] }),
+  book: one(books, { fields: [notes.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [notes.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
+export type User = typeof users.$inferSelect;
+export type InsertUser = typeof users.$inferInsert;
+export type Book = typeof books.$inferSelect;
+export type InsertBook = typeof books.$inferInsert;
+export type Episode = typeof episodes.$inferSelect;
+export type InsertEpisode = typeof episodes.$inferInsert;
+export type UserProgress = typeof userProgress.$inferSelect;
+export type Note = typeof notes.$inferSelect;
