@@ -60,16 +60,12 @@ export async function POST(req: NextRequest) {
       isAdmin: user.isAdmin,
     });
 
-    const opts = getSessionCookieOptions();
+    const { name: cookieName, domain, ...cookieOpts } = getSessionCookieOptions();
     const response = NextResponse.json({ success: true });
-    response.cookies.set(opts.name, token, {
-      maxAge: opts.maxAge,
-      httpOnly: opts.httpOnly,
-      secure: opts.secure,
-      sameSite: opts.sameSite,
-      path: opts.path,
+    response.cookies.set(cookieName, token, {
+      ...cookieOpts,
+      ...(domain ? { domain } : {}),
     });
-
     return response;
   } catch (err) {
     console.error("Signup error:", err);

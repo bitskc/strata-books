@@ -17,6 +17,16 @@ export interface SessionPayload {
   isAdmin: boolean;
 }
 
+export interface CookieOptions {
+  name: string;
+  maxAge: number;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: "lax" | "strict" | "none";
+  path: string;
+  domain?: string;
+}
+
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12);
 }
@@ -54,21 +64,34 @@ export async function getSession(): Promise<SessionPayload | null> {
   return verifyToken(token);
 }
 
-function getRootDomain(): string | undefined {
-  const domain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
-  if (domain) return `.${domain}`;
+function getCookieDomain(): string | undefined {
+  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
+  if (process.env.NODE_ENV === "production" && rootDomain) {
+    return `.${rootDomain}`;
+  }
   return undefined;
 }
 
-export function getSessionCookieOptions() {
-  const isProd = process.env.NODE_ENV === "production";
+export function getSessionCookieOptions(): CookieOptions {
   return {
     name: COOKIE_NAME,
     maxAge: COOKIE_MAX_AGE,
     httpOnly: true,
-    secure: isProd,
-    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
     path: "/",
-    ...(isProd && getRootDomain() ? { domain: getRootDomain() } : {}),
+    domain: getCookieDomain(),
+  };
+}
+
+export function getClearCookieOptions(): CookieOptions {
+  return {
+    name: COOKIE_NAME,
+    maxAge: 0,
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    domain: getCookieDomain(),
   };
 }

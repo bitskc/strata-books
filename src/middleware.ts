@@ -3,6 +3,9 @@ import { verifyToken } from "@/lib/auth";
 
 const PUBLIC_APP_PATHS = ["/signin", "/signup"];
 
+// Routes that require a pro subscription
+const PRO_ONLY_APP_PATHS = ["/chat", "/notes", "/highlights"];
+
 function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
@@ -14,6 +17,12 @@ function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   if (isDevHost) return "dev";
   if (hostname.startsWith("app.")) return "app-subdomain";
   return "www";
+}
+
+function isProOnly(appPath: string): boolean {
+  return PRO_ONLY_APP_PATHS.some(
+    (p) => appPath === p || appPath.startsWith(p + "/")
+  );
 }
 
 export async function middleware(req: NextRequest) {
@@ -39,8 +48,15 @@ export async function middleware(req: NextRequest) {
       const isPublic = PUBLIC_APP_PATHS.some(
         (p) => appPath === p || appPath.startsWith(p + "/")
       );
+
+      // Redirect unauthenticated users to sign in
       if (!session && !isPublic) {
         return NextResponse.redirect(new URL("/app/signin", req.url));
+      }
+
+      // Redirect free users away from pro-only routes
+      if (session && session.tier !== "pro" && isProOnly(appPath)) {
+        return NextResponse.redirect(new URL("/app/library?upgrade=1", req.url));
       }
     }
     return NextResponse.next();
@@ -56,6 +72,14 @@ export async function middleware(req: NextRequest) {
       const signInUrl = new URL(req.url);
       signInUrl.pathname = "/signin";
       return NextResponse.redirect(signInUrl);
+    }
+
+    // Redirect free users away from pro-only routes
+    if (session && session.tier !== "pro" && isProOnly(pathname)) {
+      const upgradeUrl = new URL(req.url);
+      upgradeUrl.pathname = "/library";
+      upgradeUrl.searchParams.set("upgrade", "1");
+      return NextResponse.redirect(upgradeUrl);
     }
 
     // Rewrite app. subdomain paths to /app/* internally
