@@ -42,4 +42,3 @@ build = ["npm", "run", "build"]
 [userenv]
 
 [userenv.shared]
-JWT_SECRET = "ac4cdfb3b54f510f8b7cf0f6686d2f0bc0891d92a6b0c7e0e0b19337d41f5953"
