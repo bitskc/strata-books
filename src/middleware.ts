@@ -2,26 +2,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 
 const PUBLIC_APP_PATHS = ["/signin", "/signup"];
-const APP_SUBDOMAIN = "app";
 
-function isAppSubdomain(req: NextRequest): boolean {
+function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
-  return (
-    hostname.startsWith(`${APP_SUBDOMAIN}.`) ||
-    hostname === "app" ||
-    req.nextUrl.pathname.startsWith("/app/")
-  );
-}
+  const isDevHost =
+    hostname === "localhost" ||
+    hostname.includes(".replit.dev") ||
+    hostname.includes(".repl.co");
 
-function isDevEnvironment(req: NextRequest): boolean {
-  const host = req.headers.get("host") || "";
-  return host.includes("localhost") || host.includes(".replit.dev") || host.includes(".repl.co");
+  if (isDevHost) return "dev";
+  if (hostname.startsWith("app.")) return "app-subdomain";
+  return "www";
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // Always skip Next.js internals and API routes
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
@@ -30,26 +28,54 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  const env = getEnvironment(req);
   const token = req.cookies.get("strata_session")?.value;
   const session = token ? await verifyToken(token) : null;
 
-  if (isDevEnvironment(req)) {
+  // --- Development: path-based routing (/app/*) ---
+  if (env === "dev") {
     if (pathname.startsWith("/app")) {
-      if (!session && !PUBLIC_APP_PATHS.some((p) => pathname === `/app${p}`)) {
+      const appPath = pathname.slice(4) || "/";
+      const isPublic = PUBLIC_APP_PATHS.some(
+        (p) => appPath === p || appPath.startsWith(p + "/")
+      );
+      if (!session && !isPublic) {
         return NextResponse.redirect(new URL("/app/signin", req.url));
       }
-      return NextResponse.next();
     }
     return NextResponse.next();
   }
 
-  if (isAppSubdomain(req)) {
-    if (!session && !PUBLIC_APP_PATHS.includes(pathname)) {
+  // --- Production: app. subdomain ---
+  if (env === "app-subdomain") {
+    const isPublic = PUBLIC_APP_PATHS.some(
+      (p) => pathname === p || pathname.startsWith(p + "/")
+    );
+
+    if (!session && !isPublic) {
       const signInUrl = new URL(req.url);
       signInUrl.pathname = "/signin";
       return NextResponse.redirect(signInUrl);
     }
+
+    // Rewrite app. subdomain paths to /app/* internally
+    // e.g. app.strata.com/library → served by /app/library page
+    if (!pathname.startsWith("/app")) {
+      const rewriteUrl = req.nextUrl.clone();
+      rewriteUrl.pathname = `/app${pathname === "/" ? "/library" : pathname}`;
+      return NextResponse.rewrite(rewriteUrl);
+    }
+
     return NextResponse.next();
+  }
+
+  // --- Production: www. subdomain (marketing site) ---
+  // Redirect signed-in users from www root to the app
+  if (env === "www" && pathname === "/" && session) {
+    const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
+    if (rootDomain) {
+      return NextResponse.redirect(`https://app.${rootDomain}/library`);
+    }
   }
 
   return NextResponse.next();

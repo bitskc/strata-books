@@ -2,9 +2,11 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "strata-dev-secret-change-in-production"
-);
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET environment variable is required");
+}
+
+const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE_NAME = "strata_session";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
@@ -52,13 +54,21 @@ export async function getSession(): Promise<SessionPayload | null> {
   return verifyToken(token);
 }
 
+function getRootDomain(): string | undefined {
+  const domain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
+  if (domain) return `.${domain}`;
+  return undefined;
+}
+
 export function getSessionCookieOptions() {
+  const isProd = process.env.NODE_ENV === "production";
   return {
     name: COOKIE_NAME,
     maxAge: COOKIE_MAX_AGE,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: isProd,
     sameSite: "lax" as const,
     path: "/",
+    ...(isProd && getRootDomain() ? { domain: getRootDomain() } : {}),
   };
 }
