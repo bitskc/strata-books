@@ -6,11 +6,19 @@ import {
   boolean,
   timestamp,
   integer,
+  jsonb,
   pgEnum,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
 export const tierEnum = pgEnum("tier", ["free", "pro"]);
+
+export const pipelineStatusEnum = pgEnum("pipeline_status", [
+  "pending",
+  "running",
+  "done",
+  "error",
+]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -31,8 +39,11 @@ export const books = pgTable("books", {
   title: text("title").notNull(),
   author: varchar("author", { length: 255 }).notNull(),
   gutenbergUrl: text("gutenberg_url"),
+  gutenbergId: varchar("gutenberg_id", { length: 50 }),
   description: text("description"),
   coverImageUrl: text("cover_image_url"),
+  rawText: text("raw_text"),
+  processingStage: varchar("processing_stage", { length: 100 }),
   status: varchar("status", { length: 50 }).notNull().default("processing"),
   isSleepRated: boolean("is_sleep_rated").notNull().default(false),
   totalEpisodes: integer("total_episodes").notNull().default(0),
@@ -48,25 +59,72 @@ export const episodes = pgTable("episodes", {
   slug: varchar("slug", { length: 255 }).notNull(),
   title: text("title").notNull(),
   episodeNumber: integer("episode_number").notNull(),
+  chapterRef: varchar("chapter_ref", { length: 255 }),
   durationSeconds: integer("duration_seconds"),
+  // Audio URLs
   audioUrlFull: text("audio_url_full"),
   audioUrlNarration: text("audio_url_narration"),
   audioUrlAtmosphere: text("audio_url_atmosphere"),
   audioUrlStandard: text("audio_url_standard"),
   audioUrlEssentials: text("audio_url_essentials"),
   audioUrlHighlights: text("audio_url_highlights"),
+  // Transcript & commentary
   transcript: text("transcript"),
+  transcriptStandard: text("transcript_standard"),
+  transcriptEssentials: text("transcript_essentials"),
+  transcriptHighlights: text("transcript_highlights"),
   commentary: text("commentary"),
+  // Tagging
   sceneMood: varchar("scene_mood", { length: 100 }),
+  atmospherePrompt: text("atmosphere_prompt"),
   segmentType: varchar("segment_type", { length: 100 }),
   mustRead: boolean("must_read").notNull().default(false),
   mostQuotedPassages: text("most_quoted_passages"),
   characters: text("characters"),
   publishedAt: timestamp("published_at"),
-  status: varchar("status", { length: 50 }).notNull().default("processing"),
+  status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+export const pipelineJobs = pgTable("pipeline_jobs", {
+  id: serial("id").primaryKey(),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  status: pipelineStatusEnum("status").notNull().default("pending"),
+  currentStep: varchar("current_step", { length: 100 }),
+  stepsLog: jsonb("steps_log").notNull().default([]),
+  totalEpisodes: integer("total_episodes").notNull().default(0),
+  episodesDone: integer("episodes_done").notNull().default(0),
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const usersRelations = relations(users, ({ many }) => ({
+  progress: many(userProgress),
+  notes: many(notes),
+}));
+
+export const booksRelations = relations(books, ({ many }) => ({
+  episodes: many(episodes),
+  userProgress: many(userProgress),
+  notes: many(notes),
+  pipelineJobs: many(pipelineJobs),
+}));
+
+export const episodesRelations = relations(episodes, ({ one, many }) => ({
+  book: one(books, { fields: [episodes.bookId], references: [books.id] }),
+  userProgress: many(userProgress),
+  notes: many(notes),
+}));
+
+export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
+  book: one(books, { fields: [pipelineJobs.bookId], references: [books.id] }),
+}));
 
 export const userProgress = pgTable("user_progress", {
   id: serial("id").primaryKey(),
@@ -103,23 +161,6 @@ export const notes = pgTable("notes", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const usersRelations = relations(users, ({ many }) => ({
-  progress: many(userProgress),
-  notes: many(notes),
-}));
-
-export const booksRelations = relations(books, ({ many }) => ({
-  episodes: many(episodes),
-  userProgress: many(userProgress),
-  notes: many(notes),
-}));
-
-export const episodesRelations = relations(episodes, ({ one, many }) => ({
-  book: one(books, { fields: [episodes.bookId], references: [books.id] }),
-  userProgress: many(userProgress),
-  notes: many(notes),
-}));
-
 export const userProgressRelations = relations(userProgress, ({ one }) => ({
   user: one(users, { fields: [userProgress.userId], references: [users.id] }),
   book: one(books, { fields: [userProgress.bookId], references: [books.id] }),
@@ -144,5 +185,7 @@ export type Book = typeof books.$inferSelect;
 export type InsertBook = typeof books.$inferInsert;
 export type Episode = typeof episodes.$inferSelect;
 export type InsertEpisode = typeof episodes.$inferInsert;
+export type PipelineJob = typeof pipelineJobs.$inferSelect;
+export type InsertPipelineJob = typeof pipelineJobs.$inferInsert;
 export type UserProgress = typeof userProgress.$inferSelect;
 export type Note = typeof notes.$inferSelect;

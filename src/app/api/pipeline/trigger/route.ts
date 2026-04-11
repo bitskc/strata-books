@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { books, pipelineJobs } from "../../../../../shared/schema";
+import { getSession } from "@/lib/auth";
+import { runPipeline } from "@/lib/pipeline/runner";
+import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
+import { eq } from "drizzle-orm";
+
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session?.isAdmin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { gutenbergUrl } = await req.json();
+  if (!gutenbergUrl) {
+    return NextResponse.json(
+      { error: "gutenbergUrl is required" },
+      { status: 400 }
+    );
+  }
+
+  let gutenbergId: string;
+  try {
+    gutenbergId = extractGutenbergId(gutenbergUrl);
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid Gutenberg URL or ID" },
+      { status: 400 }
+    );
+  }
+
+  // Check if this book is already being processed
+  const existing = await db
+    .select({ id: books.id, status: books.status })
+    .from(books)
+    .where(eq(books.gutenbergId, gutenbergId))
+    .limit(1);
+
+  if (existing.length > 0) {
+    return NextResponse.json(
+      {
+        error: `Book with Gutenberg ID ${gutenbergId} already exists (status: ${existing[0].status})`,
+        bookId: existing[0].id,
+      },
+      { status: 409 }
+    );
+  }
+
+  // Create book record (metadata will be filled in by pipeline)
+  const [book] = await db
+    .insert(books)
+    .values({
+      slug: `gutenberg-${gutenbergId}`,
+      title: `Loading… (Gutenberg #${gutenbergId})`,
+      author: "Processing…",
+      gutenbergUrl,
+      gutenbergId,
+      status: "processing",
+      processingStage: "queued",
+    })
+    .returning({ id: books.id });
+
+  // Create pipeline job record
+  const [job] = await db
+    .insert(pipelineJobs)
+    .values({
+      bookId: book.id,
+      status: "pending",
+      currentStep: "queued",
+      stepsLog: [],
+    })
+    .returning({ id: pipelineJobs.id });
+
+  // Fire-and-forget: start pipeline in the background
+  // We deliberately do NOT await this — the HTTP response returns immediately
+  setImmediate(() => {
+    runPipeline(book.id, job.id).catch((err) => {
+      console.error("[Pipeline trigger] Unhandled error:", err);
+    });
+  });
+
+  return NextResponse.json({
+    success: true,
+    bookId: book.id,
+    jobId: job.id,
+    message: "Pipeline started. Poll /api/pipeline/jobs for status.",
+  });
+}

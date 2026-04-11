@@ -6,6 +6,9 @@ const PUBLIC_APP_PATHS = ["/signin", "/signup"];
 // Routes that require a pro subscription
 const PRO_ONLY_APP_PATHS = ["/chat", "/notes", "/highlights"];
 
+// Routes that require admin
+const ADMIN_PATHS = ["/admin"];
+
 function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
@@ -43,6 +46,14 @@ export async function middleware(req: NextRequest) {
 
   // --- Development: path-based routing (/app/*) ---
   if (env === "dev") {
+    // Admin routes: require admin
+    if (pathname.startsWith("/admin")) {
+      if (!session?.isAdmin) {
+        return NextResponse.redirect(new URL("/app/signin", req.url));
+      }
+      return NextResponse.next();
+    }
+
     if (pathname.startsWith("/app")) {
       const appPath = pathname.slice(4) || "/";
       const isPublic = PUBLIC_APP_PATHS.some(
