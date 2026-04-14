@@ -1,0 +1,39 @@
+#16 - Export Task Plans to Repo
+What & Why
+
+The task plan files currently live in .local/tasks/ which is not tracked by git and won't sync to GitHub. Moving them to docs/tasks/ makes them available to any agent or collaborator working from the repository directly.
+Done looks like
+
+    A docs/tasks/ directory exists at the repo root and is committed to git
+    It contains a README.md index and one markdown file per active task
+    The content of each file exactly matches the current plan content in .local/tasks/
+    The README includes the build order, task index table, and domain configuration note
+
+Out of scope
+
+    Cancelled or merged tasks
+    Any code changes
+
+Tasks
+
+    Create docs/tasks directory and copy plans — Create docs/tasks/ at the repo root. Write the following files using the content from the corresponding .local/tasks/ source files:
+        docs/tasks/README.md — Index with build order table, task index, and domain note (stratabooks.app, app.stratabooks.app, NEXT_PUBLIC_ROOT_DOMAIN=stratabooks.app)
+        docs/tasks/11-staged-pipeline.md — from .local/tasks/staged-pipeline.md
+        docs/tasks/09-admin-settings.md — from .local/tasks/admin-settings.md
+        docs/tasks/12-book-library.md — from .local/tasks/book-library-metadata.md
+        docs/tasks/13-episode-editor.md — from .local/tasks/episode-editor.md
+        docs/tasks/14-multi-source-ingest.md — from .local/tasks/multi-source-ingest.md
+        docs/tasks/15-routing-fixes.md — from .local/tasks/admin-auth-hardening.md
+        docs/tasks/distribution-publishing.md — from .local/tasks/distribution-publishing.md
+
+    The README index table should list each file with its task ref, title, current state, and a relative link to the file. Include a build order section showing the dependency chain clearly. No code changes are needed — this is documentation only.
+
+Relevant files
+
+    .local/tasks/staged-pipeline.md
+    .local/tasks/admin-settings.md
+    .local/tasks/book-library-metadata.md
+    .local/tasks/episode-editor.md
+    .local/tasks/multi-source-ingest.md
+    .local/tasks/admin-auth-hardening.md
+    .local/tasks/distribution-publishing.md

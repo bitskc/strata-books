@@ -33,22 +33,39 @@ src/
     app/
       signin/page.tsx       - Sign in page (/app/signin)
       signup/page.tsx       - Sign up page (/app/signup)
-      library/page.tsx      - Library (authenticated, /app/library)
+      library/page.tsx      - Library (authenticated, /app/library) — shows all ready books
       account/page.tsx      - Account settings (/app/account)
-    api/auth/
-      signup/route.ts       - POST /api/auth/signup
-      signin/route.ts       - POST /api/auth/signin
-      signout/route.ts      - POST /api/auth/signout
-      me/route.ts           - GET /api/auth/me
+      books/[slug]/page.tsx - Book detail with episode list, Must Read badges, paywall
+      listen/[bookSlug]/[episodeSlug]/page.tsx - Episode player (full feature set)
+    api/
+      auth/
+        signup/route.ts     - POST /api/auth/signup
+        signin/route.ts     - POST /api/auth/signin
+        signout/route.ts    - POST /api/auth/signout
+        me/route.ts         - GET /api/auth/me
+      books/
+        route.ts            - GET /api/books (all ready books)
+        [slug]/route.ts     - GET /api/books/[slug] (book + episodes)
+      progress/
+        [episodeId]/route.ts - GET/POST /api/progress/[episodeId] (playback position)
+      pipeline/
+        trigger/route.ts    - POST /api/pipeline/trigger
+        jobs/route.ts       - GET /api/pipeline/jobs
+        jobs/[bookId]/route.ts - GET /api/pipeline/jobs/[bookId]
+    admin/
+      pipeline/page.tsx     - Admin pipeline UI with scope selector and live polling
   components/
     ui/auth-form.tsx        - Reusable sign in / sign up form
   lib/
     auth.ts                 - JWT creation/verification, cookie options
     db.ts                   - Drizzle + pg pool singleton
     session-context.tsx     - React SessionProvider + useSession hook
+    pipeline/               - Pipeline: gutenberg, claude, elevenlabs, audio, runner
   middleware.ts             - Subdomain routing + auth + tier enforcement
 shared/
-  schema.ts                 - Drizzle schema: users, books, episodes, user_progress, notes
+  schema.ts                 - Drizzle schema: users, books, episodes, user_progress, notes, pipeline_jobs
+docs/
+  tasks/                    - Task plan files (01–16), README.md index
 ```
 
 ## Auth Architecture
@@ -92,10 +109,39 @@ npm run db:studio  # Open Drizzle Studio
 
 ## Task Status
 
-- **Task #1 (DB & Auth)**: Complete
-- **Task #2 (Content Pipeline)**: Pending
-- **Task #3 (Episode Player)**: Pending
+- **Task #1 (DB & Auth)**: ✅ Complete
+- **Task #2 (Content Pipeline)**: ✅ Complete
+- **Task #3 (Episode Player)**: ✅ Complete — library, book detail, full player with all modes
 - **Task #4 (Stripe)**: Deferred (user decision)
 - **Task #5 (AI Book Chat)**: Pending
-- **Task #6 (Notes/Highlights)**: Pending
-- **Task #8 (Admin Portal)**: Pending
+- **Task #7 (Notes/Highlights)**: Pending
+- **Task #6 (Admin Portal)**: Pending
+- **Task #9 (Admin Settings & API Keys)**: Pending
+- **Task #11 (Staged Pipeline Architecture)**: Pending
+- **Task #12 (Book Library & Metadata)**: Pending
+- **Task #13 (Episode Content Editor)**: Pending
+- **Task #14 (Multi-Source Ingest)**: Pending
+- **Task #15 (Routing Fixes)**: Pending
+- **Task #16 (Distribution & Publishing)**: Pending
+
+See `docs/tasks/README.md` for full task index and build order.
+
+## Episode Player Features (Task #3)
+
+- `GET /api/books` — lists all ready books
+- `GET /api/books/[slug]` — book detail with episode list
+- `GET/POST /api/progress/[episodeId]` — saves/restores playback position
+- `/app/library` — book grid with cover images, Must Read badges
+- `/app/books/[slug]` — episode list with mood icons, Must Read badges, free-tier paywall
+- `/app/listen/[bookSlug]/[episodeSlug]` — full episode player:
+  - Play/pause, skip ±10s, scrubable progress bar
+  - Speed control (0.65x – 2x; Focus Mode restricts to 1.25x/1.5x/1.75x)
+  - Abridgment selector (Full / Standard / Essentials / Highlights)
+  - Commentary toggle (shows AI commentary text panel)
+  - Voice picker (3 presets, saved to localStorage per book)
+  - Focus Mode — minimal UI, auto-advances to next episode on completion
+  - Sleep Mode — configurable timer (15/30/45/60 min), black-screen overlay after 5s, saves sleep position, resume prompt on next visit
+  - Pro: dual-track atmosphere control (independent narration/atmosphere sliders, 8 atmosphere presets)
+  - Free: single pre-mixed track
+  - Progress auto-saved to DB every 5s while playing, immediately on pause
+  - Episode navigation (prev/next), Up Next card
