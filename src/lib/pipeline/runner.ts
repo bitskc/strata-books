@@ -63,11 +63,20 @@ function log(logs: StepLog[], step: string, status: StepLog["status"], message?:
   return [...logs, entry];
 }
 
+export interface PipelineOptions {
+  /** Max characters of book text to process. Defaults to full book. */
+  maxChars?: number;
+}
+
 /**
  * Run the full pipeline for a book.
  * This is meant to be called fire-and-forget (not awaited by the HTTP handler).
  */
-export async function runPipeline(bookId: number, jobId: number): Promise<void> {
+export async function runPipeline(
+  bookId: number,
+  jobId: number,
+  options: PipelineOptions = {}
+): Promise<void> {
   let stepsLog: StepLog[] = [];
 
   try {
@@ -101,17 +110,23 @@ export async function runPipeline(bookId: number, jobId: number): Promise<void> 
 
     await updateBook(bookId, {
       rawText: gutenbergMeta.cleanText,
-      title: book.title !== "Unknown Title" ? book.title : gutenbergMeta.title,
-      author: book.author !== "Unknown Author" ? book.author : gutenbergMeta.author,
+      title: gutenbergMeta.title,
+      author: gutenbergMeta.author,
       processingStage: "segmentation",
     });
 
-    stepsLog = log(
-      stepsLog,
-      "ingest",
-      "ok",
-      `Fetched ${gutenbergMeta.cleanText.length} chars`
-    );
+    // Apply character limit if specified
+    const { maxChars } = options;
+    const textToProcess =
+      maxChars && maxChars < gutenbergMeta.cleanText.length
+        ? gutenbergMeta.cleanText.slice(0, maxChars)
+        : gutenbergMeta.cleanText;
+
+    const charNote = maxChars
+      ? `Using first ${(textToProcess.length / 1000).toFixed(0)}K of ${(gutenbergMeta.cleanText.length / 1000).toFixed(0)}K chars`
+      : `${(gutenbergMeta.cleanText.length / 1000).toFixed(0)}K chars (full book)`;
+
+    stepsLog = log(stepsLog, "ingest", "ok", charNote);
 
     // ── Step 3: Claude segmentation ───────────────────────────────────
     await updateJob(jobId, { currentStep: "segmentation", stepsLog });
@@ -120,9 +135,9 @@ export async function runPipeline(bookId: number, jobId: number): Promise<void> 
     let segments;
     try {
       segments = await segmentBook(
-        gutenbergMeta.cleanText,
-        book.title,
-        book.author
+        textToProcess,
+        gutenbergMeta.title,
+        gutenbergMeta.author
       );
     } catch (err: unknown) {
       throw new Error(`Segmentation failed: ${(err as Error).message}`);

@@ -83,14 +83,24 @@ function ProgressBar({
   );
 }
 
+const CHAR_PRESETS = [
+  { label: "~2 chapters (50K chars) — quick test", value: 50000 },
+  { label: "~5 chapters (120K chars)", value: 120000 },
+  { label: "~10 chapters (250K chars)", value: 250000 },
+  { label: "Full book (slow / expensive)", value: 0 },
+];
+
 export default function PipelinePage() {
   const [url, setUrl] = useState("");
+  const [maxChars, setMaxChars] = useState(50000);
   const [submitting, setSubmitting] = useState(false);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
     bookId?: number;
     jobId?: number;
+    maxChars?: number;
+    message?: string;
   } | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [expandedJob, setExpandedJob] = useState<number | null>(null);
@@ -154,7 +164,10 @@ export default function PipelinePage() {
       const res = await fetch("/api/pipeline/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gutenbergUrl: url.trim() }),
+        body: JSON.stringify({
+          gutenbergUrl: url.trim(),
+          maxChars: maxChars || undefined,
+        }),
       });
       const data = await res.json();
       setTriggerResult(data);
@@ -190,21 +203,41 @@ export default function PipelinePage() {
         <h2 className="text-sm font-medium uppercase tracking-widest text-[#8B7D6B] mb-4">
           Add New Book
         </h2>
-        <form onSubmit={handleTrigger} className="flex gap-3">
-          <input
-            type="text"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://www.gutenberg.org/ebooks/28054"
-            className="flex-1 bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] text-sm transition-colors"
-          />
-          <button
-            type="submit"
-            disabled={submitting || !url.trim()}
-            className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap text-sm"
-          >
-            {submitting ? "Starting…" : "Run Pipeline"}
-          </button>
+        <form onSubmit={handleTrigger} className="space-y-3">
+          <div className="flex gap-3">
+            <input
+              type="text"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://www.gutenberg.org/ebooks/28054"
+              className="flex-1 bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] text-sm transition-colors"
+            />
+            <button
+              type="submit"
+              disabled={submitting || !url.trim()}
+              className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap text-sm"
+            >
+              {submitting ? "Starting…" : "Run Pipeline"}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="text-xs text-[#8B7D6B] whitespace-nowrap">Scope:</label>
+            <select
+              value={maxChars}
+              onChange={(e) => setMaxChars(Number(e.target.value))}
+              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-xs focus:outline-none focus:border-[#C9A84C] transition-colors"
+            >
+              {CHAR_PRESETS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-[#8B7D6B]">
+              Limit how much text is sent to the AI to save API credits.
+            </span>
+          </div>
         </form>
 
         {triggerResult && (
@@ -216,7 +249,7 @@ export default function PipelinePage() {
             }`}
           >
             {triggerResult.success
-              ? `Pipeline started — Book ID ${triggerResult.bookId}, Job ID ${triggerResult.jobId}`
+              ? triggerResult.message || `Pipeline started — Book ID ${triggerResult.bookId}, Job ID ${triggerResult.jobId}`
               : triggerResult.error}
           </div>
         )}

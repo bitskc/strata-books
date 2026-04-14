@@ -17,8 +17,36 @@ function getApiKey(): string {
 const NARRATOR_VOICE_ID =
   process.env.ELEVENLABS_NARRATOR_VOICE_ID || "pNInz6obpgDQGcFmaJgB"; // Adam
 
+// ElevenLabs hard limit is 10,000 chars per request
+const ELEVENLABS_MAX_CHARS = 9500;
+
+/**
+ * Split text into chunks ≤ ELEVENLABS_MAX_CHARS, breaking at sentence boundaries.
+ */
+function splitTextForTTS(text: string): string[] {
+  if (text.length <= ELEVENLABS_MAX_CHARS) return [text];
+
+  const chunks: string[] = [];
+  let remaining = text;
+
+  while (remaining.length > ELEVENLABS_MAX_CHARS) {
+    // Find a sentence-end punctuation before the limit
+    let cutAt = ELEVENLABS_MAX_CHARS;
+    const sentenceEnd = remaining.slice(0, ELEVENLABS_MAX_CHARS).search(/[.!?][^.!?]*$/);
+    if (sentenceEnd > 0) {
+      cutAt = sentenceEnd + 1; // include the punctuation
+    }
+    chunks.push(remaining.slice(0, cutAt).trim());
+    remaining = remaining.slice(cutAt).trim();
+  }
+
+  if (remaining.length > 0) chunks.push(remaining);
+  return chunks;
+}
+
 /**
  * Generate speech audio from text using ElevenLabs TTS.
+ * Automatically handles texts longer than 9,500 chars by chunking.
  * Returns the audio as a Buffer.
  */
 export async function generateSpeech(
@@ -27,33 +55,39 @@ export async function generateSpeech(
   modelId: string = "eleven_multilingual_v2"
 ): Promise<Buffer> {
   const apiKey = getApiKey();
+  const chunks = splitTextForTTS(text);
 
-  const res = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
-    method: "POST",
-    headers: {
-      "xi-api-key": apiKey,
-      "Content-Type": "application/json",
-      Accept: "audio/mpeg",
-    },
-    body: JSON.stringify({
-      text,
-      model_id: modelId,
-      voice_settings: {
-        stability: 0.5,
-        similarity_boost: 0.75,
-        style: 0.2,
-        use_speaker_boost: true,
+  const buffers: Buffer[] = [];
+  for (const chunk of chunks) {
+    const res = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
+      method: "POST",
+      headers: {
+        "xi-api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
       },
-    }),
-  });
+      body: JSON.stringify({
+        text: chunk,
+        model_id: modelId,
+        voice_settings: {
+          stability: 0.5,
+          similarity_boost: 0.75,
+          style: 0.2,
+          use_speaker_boost: true,
+        },
+      }),
+    });
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`ElevenLabs TTS failed (${res.status}): ${err}`);
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`ElevenLabs TTS failed (${res.status}): ${err}`);
+    }
+
+    const arrayBuffer = await res.arrayBuffer();
+    buffers.push(Buffer.from(arrayBuffer));
   }
 
-  const arrayBuffer = await res.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  return Buffer.concat(buffers);
 }
 
 /**

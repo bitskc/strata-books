@@ -6,19 +6,29 @@ import { runPipeline } from "@/lib/pipeline/runner";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
 
+// Default: process first ~50K chars ≈ 2–3 chapters, ~5–8 episodes
+const DEFAULT_MAX_CHARS = 50000;
+
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session?.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { gutenbergUrl } = await req.json();
+  const body = await req.json();
+  const { gutenbergUrl, maxChars } = body;
+
   if (!gutenbergUrl) {
     return NextResponse.json(
       { error: "gutenbergUrl is required" },
       { status: 400 }
     );
   }
+
+  const charLimit: number =
+    typeof maxChars === "number" && maxChars > 0
+      ? maxChars
+      : DEFAULT_MAX_CHARS;
 
   let gutenbergId: string;
   try {
@@ -73,9 +83,8 @@ export async function POST(req: NextRequest) {
     .returning({ id: pipelineJobs.id });
 
   // Fire-and-forget: start pipeline in the background
-  // We deliberately do NOT await this — the HTTP response returns immediately
   setImmediate(() => {
-    runPipeline(book.id, job.id).catch((err) => {
+    runPipeline(book.id, job.id, { maxChars: charLimit }).catch((err) => {
       console.error("[Pipeline trigger] Unhandled error:", err);
     });
   });
@@ -84,6 +93,7 @@ export async function POST(req: NextRequest) {
     success: true,
     bookId: book.id,
     jobId: job.id,
-    message: "Pipeline started. Poll /api/pipeline/jobs for status.",
+    maxChars: charLimit,
+    message: `Pipeline started (first ${(charLimit / 1000).toFixed(0)}K chars). Poll /api/pipeline/jobs for status.`,
   });
 }
