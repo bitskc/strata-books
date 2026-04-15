@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs } from "../../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
-import { eq, and, ne } from "drizzle-orm";
+import { eq, and, ne, desc } from "drizzle-orm";
 
 export async function POST(
   _req: NextRequest,
@@ -45,6 +45,16 @@ export async function POST(
     .set({ status: "pending", updatedAt: new Date() })
     .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
 
+  // Look up maxChars from the most recent job for this book so retries use the same scope
+  const [prevJob] = await db
+    .select({ maxChars: pipelineJobs.maxChars })
+    .from(pipelineJobs)
+    .where(eq(pipelineJobs.bookId, bookId))
+    .orderBy(desc(pipelineJobs.createdAt))
+    .limit(1);
+
+  const maxChars = prevJob?.maxChars ?? null;
+
   // Create a new job record for this retry
   const [job] = await db
     .insert(pipelineJobs)
@@ -53,13 +63,14 @@ export async function POST(
       status: "pending",
       currentStep: "queued",
       stepsLog: [],
+      maxChars,
     })
     .returning({ id: pipelineJobs.id });
 
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId, jobId: job.id },
+      data: { bookId, jobId: job.id, ...(maxChars ? { maxChars } : {}) },
     });
   } catch {
     await db

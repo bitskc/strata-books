@@ -23,6 +23,12 @@ interface ChatMessage {
   createdAt: string;
 }
 
+interface BookOption {
+  id: number;
+  title: string;
+  author: string;
+}
+
 export default function ChatPage() {
   const { user, loading } = useSession();
   const router = useRouter();
@@ -37,6 +43,8 @@ export default function ChatPage() {
   const [messagesError, setMessagesError] = useState("");
 
   const [newThreadTitle, setNewThreadTitle] = useState("");
+  const [selectedBookId, setSelectedBookId] = useState<number | null>(null);
+  const [booksList, setBooksList] = useState<BookOption[]>([]);
   const [creatingThread, setCreatingThread] = useState(false);
 
   const [prompt, setPrompt] = useState("");
@@ -87,6 +95,22 @@ export default function ChatPage() {
   useEffect(() => {
     if (!user || user.tier !== "pro") return;
     void fetchThreads();
+
+    // Fetch available books for the book selector
+    fetch("/api/library")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.books) {
+          setBooksList(
+            data.books.map((b: { id: number; title: string; author: string }) => ({
+              id: b.id,
+              title: b.title,
+              author: b.author,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
   }, [user]);
 
   async function fetchMessages(threadId: number) {
@@ -125,7 +149,10 @@ export default function ChatPage() {
       const res = await fetch("/api/chat/threads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: newThreadTitle.trim() }),
+        body: JSON.stringify({
+          title: newThreadTitle.trim(),
+          bookId: selectedBookId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -133,6 +160,7 @@ export default function ChatPage() {
       }
 
       setNewThreadTitle("");
+      setSelectedBookId(null);
       await fetchThreads();
       if (data.threadId) {
         setActiveThreadId(data.threadId);
@@ -213,15 +241,31 @@ export default function ChatPage() {
           <h1 className="text-2xl font-serif font-bold mb-4">Chat</h1>
 
           <form onSubmit={handleCreateThread} className="space-y-3 mb-5">
+            <select
+              value={selectedBookId ?? ""}
+              onChange={(event) =>
+                setSelectedBookId(
+                  event.target.value ? Number(event.target.value) : null
+                )
+              }
+              className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+            >
+              <option value="">Choose a book…</option>
+              {booksList.map((book) => (
+                <option key={book.id} value={book.id}>
+                  {book.title} — {book.author}
+                </option>
+              ))}
+            </select>
             <input
               value={newThreadTitle}
               onChange={(event) => setNewThreadTitle(event.target.value)}
-              placeholder="New thread title"
+              placeholder="Thread title"
               className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
             />
             <button
               type="submit"
-              disabled={creatingThread || !newThreadTitle.trim()}
+              disabled={creatingThread || !newThreadTitle.trim() || !selectedBookId}
               className="w-full bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {creatingThread ? "Creating..." : "Create thread"}
@@ -268,7 +312,9 @@ export default function ChatPage() {
               {activeThread ? activeThread.title : "Select or create a thread"}
             </h2>
             <p className="text-xs text-[#8B7D6B] mt-1">
-              Ask about themes, character motives, symbolism, or key passages.
+              {activeThread?.bookTitle
+                ? `Discussing ${activeThread.bookTitle} — ask about themes, character motives, symbolism, or how to apply its ideas.`
+                : "Ask about themes, character motives, symbolism, or key passages."}
             </p>
           </header>
 
@@ -292,6 +338,16 @@ export default function ChatPage() {
                   {message.content}
                 </article>
               ))
+            )}
+            {/* Typing indicator */}
+            {sending && (
+              <div className="mr-auto bg-[#15100C] border border-[#2C1810] rounded-lg px-4 py-3 max-w-[90%]">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "0ms" }} />
+                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "150ms" }} />
+                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "300ms" }} />
+                </div>
+              </div>
             )}
             {/* Scroll anchor */}
             <div ref={messagesEndRef} />

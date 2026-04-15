@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -256,13 +256,16 @@ export async function POST(req: NextRequest) {
 
   const systemPrompt = buildSystemPrompt(bookTitle, bookAuthor, bookContext);
 
-  // --- Fetch recent conversation history (includes the user message just inserted) ---
+  // --- Fetch the most recent conversation turns (includes the user message just inserted) ---
   const recentRows = await db
     .select({ role: chatMessages.role, content: chatMessages.content })
     .from(chatMessages)
     .where(eq(chatMessages.threadId, threadId))
-    .orderBy(asc(chatMessages.createdAt))
+    .orderBy(desc(chatMessages.createdAt))
     .limit(HISTORY_TURNS);
+
+  // Reverse so messages are in chronological order for the Anthropic API
+  recentRows.reverse();
 
   const conversationMessages = recentRows.map((row) => ({
     role: row.role as "user" | "assistant",

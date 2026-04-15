@@ -78,6 +78,7 @@ export async function POST(req: NextRequest) {
       status: "pending",
       currentStep: "queued",
       stepsLog: [],
+      maxChars: charLimit || null,
     })
     .returning({ id: pipelineJobs.id });
 
