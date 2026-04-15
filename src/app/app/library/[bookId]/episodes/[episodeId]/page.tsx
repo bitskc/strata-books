@@ -1004,7 +1004,7 @@ export default function EpisodePlayerPage() {
                   <div>
                     <h2 className="text-xl font-serif font-semibold">Transcript</h2>
                     <p className="mt-1 text-xs uppercase tracking-widest text-[#8B7D6B]">
-                      {PLAYBACK_MODES.find((mode) => mode.key === playbackMode)?.label} mode
+                      {isFocusMode ? "Focus" : isSleepMode ? "Sleep" : PLAYBACK_MODES.find((mode) => mode.key === playbackMode)?.label} mode
                     </p>
                   </div>
                 </div>
