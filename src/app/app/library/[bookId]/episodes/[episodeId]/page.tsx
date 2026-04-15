@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
@@ -34,6 +34,7 @@ interface EpisodeResponse {
   progress: {
     positionSeconds: number;
     completed: boolean;
+    sleepPosition: number | null;
     updatedAt: string;
   } | null;
   navigation: {
@@ -92,6 +93,12 @@ export default function EpisodePlayerPage() {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [sleepTimerLabel, setSleepTimerLabel] = useState<string | null>(null);
   const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  const [isSleepMode, setIsSleepMode] = useState(false);
+  const [sleepScreenActive, setSleepScreenActive] = useState(false);
+  const [showSleepPrompt, setShowSleepPrompt] = useState(false);
+  const sleepScreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInteractionRef = useRef(Date.now());
   const [noteText, setNoteText] = useState("");
   const [notesMessage, setNotesMessage] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -128,6 +135,7 @@ export default function EpisodePlayerPage() {
           initialSeekAppliedRef.current = false;
           setPlaybackMode("full");
           setPlaybackMessage("");
+          setShowSleepPrompt(Boolean(body.progress?.sleepPosition));
         }
       } catch (error) {
         if (!cancelled) {
@@ -272,6 +280,41 @@ export default function EpisodePlayerPage() {
     };
   }, [data]);
 
+  // Sleep Mode: show black overlay after 5 s of inactivity
+  useEffect(() => {
+    if (!isSleepMode) {
+      setSleepScreenActive(false);
+      if (sleepScreenTimerRef.current) clearTimeout(sleepScreenTimerRef.current);
+      return;
+    }
+    const resetTimer = () => {
+      setSleepScreenActive(false);
+      if (sleepScreenTimerRef.current) clearTimeout(sleepScreenTimerRef.current);
+      sleepScreenTimerRef.current = setTimeout(() => setSleepScreenActive(true), 5000);
+    };
+    const events = ["mousemove", "touchstart", "keydown", "click"] as const;
+    events.forEach((e) => document.addEventListener(e, resetTimer));
+    resetTimer();
+    return () => {
+      events.forEach((e) => document.removeEventListener(e, resetTimer));
+      if (sleepScreenTimerRef.current) clearTimeout(sleepScreenTimerRef.current);
+      setSleepScreenActive(false);
+    };
+  }, [isSleepMode]);
+
+  // Focus Mode: auto-advance to next episode when audio ends
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !isFocusMode || !data) return;
+    const onEnded = () => {
+      if (data.navigation.nextEpisodeId) {
+        router.push(`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`);
+      }
+    };
+    audio.addEventListener("ended", onEnded);
+    return () => audio.removeEventListener("ended", onEnded);
+  }, [isFocusMode, data, router, params.bookId]);
+
   function togglePlay() {
     const audio = audioRef.current;
     if (!audio) return;
@@ -314,10 +357,67 @@ export default function EpisodePlayerPage() {
     sleepTimerRef.current = setTimeout(() => {
       const audio = audioRef.current;
       if (audio && !audio.paused) audio.pause();
+      // Save sleep bookmark when timer fires
+      const pos = Math.round(audioRef.current?.currentTime ?? 0);
+      if (dataRef.current && pos > 0) {
+        const ep = dataRef.current.episode;
+        void fetch("/api/progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bookId: ep.bookId,
+            episodeId: ep.id,
+            positionSeconds: pos,
+            sleepPosition: pos,
+          }),
+        });
+      }
       setSleepTimerLabel(null);
     }, ms);
     setSleepTimerLabel(`${minutes}m`);
   }
+
+  // Keep a ref so timer callbacks can read latest data without stale closure
+  const dataRef = useRef<EpisodeResponse | null>(null);
+  useEffect(() => { dataRef.current = data; }, [data]);
+
+  function toggleFocusMode() {
+    const entering = !isFocusMode;
+    setIsFocusMode(entering);
+    if (entering) {
+      setIsSleepMode(false);
+      if (playbackRate === 1) changePlaybackRate(1.25);
+    }
+  }
+
+  function toggleSleepMode() {
+    const entering = !isSleepMode;
+    setIsSleepMode(entering);
+    if (entering) {
+      setIsFocusMode(false);
+      changePlaybackRate(0.65);
+    }
+  }
+
+  const handleSleepPrompt = useCallback(async (action: "backup" | "here") => {
+    if (!data?.progress?.sleepPosition) return;
+    const sp = data.progress.sleepPosition;
+    const audio = audioRef.current;
+    if (audio) {
+      audio.currentTime = action === "backup" ? Math.max(0, sp - 300) : sp;
+    }
+    setShowSleepPrompt(false);
+    await fetch("/api/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bookId: data.episode.bookId,
+        episodeId: data.episode.id,
+        positionSeconds: Math.round(audio?.currentTime ?? sp),
+        sleepPosition: null,
+      }),
+    });
+  }, [data]);
 
   async function syncProgress(completed = false) {
     const audio = audioRef.current;
@@ -478,6 +578,40 @@ export default function EpisodePlayerPage() {
               )}
             </header>
 
+            {/* Sleep position banner */}
+            {showSleepPrompt && data.progress?.sleepPosition ? (
+              <div className="mb-6 bg-[#1A1410] border border-[#C9A84C]/30 rounded-lg px-5 py-4 flex flex-wrap items-center gap-4">
+                <p className="flex-1 text-sm text-[#F5F0E8] min-w-0">
+                  ☽ You fell asleep at{" "}
+                  <strong>{formatTime(data.progress.sleepPosition)}</strong> — want to back up a few minutes?
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => { void handleSleepPrompt("backup"); }}
+                    className="text-xs bg-[#C9A84C] text-[#0F0B08] font-semibold px-3 py-1.5 rounded hover:bg-[#A88B3A] transition-colors"
+                  >
+                    Back up 5 min
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { void handleSleepPrompt("here"); }}
+                    className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-1.5 rounded hover:bg-[#3C2820] transition-colors"
+                  >
+                    Resume from here
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSleepPrompt(false)}
+                    aria-label="Dismiss sleep prompt"
+                    className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors leading-none"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <section className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 mb-8">
               {activeAudioUrl ? (
                 <>
@@ -592,7 +726,7 @@ export default function EpisodePlayerPage() {
                       {/* Speed selector */}
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs text-[#8B7D6B]">Speed</span>
-                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                        {(isFocusMode ? [1.25, 1.5, 1.75] : [0.5, 0.75, 1, 1.25, 1.5, 2]).map((rate) => (
                           <button
                             key={rate}
                             type="button"
@@ -639,6 +773,36 @@ export default function EpisodePlayerPage() {
                           </span>
                         )}
                       </div>
+
+                      {/* Focus / Sleep mode toggles */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={toggleFocusMode}
+                          aria-pressed={isFocusMode}
+                          aria-label="Toggle Focus mode"
+                          className={`text-xs px-2 py-1 rounded border transition-colors ${
+                            isFocusMode
+                              ? "bg-[#C9A84C]/20 text-[#C9A84C] border-[#C9A84C]/40"
+                              : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
+                          }`}
+                        >
+                          ◎ Focus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={toggleSleepMode}
+                          aria-pressed={isSleepMode}
+                          aria-label="Toggle Sleep mode"
+                          className={`text-xs px-2 py-1 rounded border transition-colors ${
+                            isSleepMode
+                              ? "bg-[#8B7D6B]/20 text-[#8B7D6B] border-[#8B7D6B]/40"
+                              : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
+                          }`}
+                        >
+                          ☽ Sleep
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -682,6 +846,7 @@ export default function EpisodePlayerPage() {
                 </div>
               </div>
 
+              {!isFocusMode && !isSleepMode && (
               <aside className="space-y-6">
                 <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
                   <h2 className="text-xl font-serif font-semibold mb-4">Commentary</h2>
@@ -826,10 +991,27 @@ export default function EpisodePlayerPage() {
                   </div>
                 )}
               </aside>
+              )}
             </section>
           </>
         )}
       </main>
+
+      {/* Sleep Mode: black screen overlay after 5 s of inactivity */}
+      {isSleepMode && sleepScreenActive && (
+        <div
+          className="fixed inset-0 bg-black z-50 flex items-center justify-center cursor-pointer"
+          onClick={() => setSleepScreenActive(false)}
+          role="button"
+          tabIndex={0}
+          aria-label="Tap to wake screen"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") setSleepScreenActive(false);
+          }}
+        >
+          <p className="text-[#1a1a1a] text-sm select-none">Tap to wake</p>
+        </div>
+      )}
     </div>
   );
 }

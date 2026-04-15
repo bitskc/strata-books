@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { bookId, episodeId, positionSeconds, completed = false } = body;
+  const { bookId, episodeId, positionSeconds, completed = false, sleepPosition = null } = body;
 
   if (
     typeof bookId !== "number" ||
@@ -51,11 +51,17 @@ export async function POST(req: NextRequest) {
       episodeId,
       positionSeconds,
       completed,
+      sleepPosition: typeof sleepPosition === "number" ? sleepPosition : null,
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
       target: [userProgress.userId, userProgress.bookId, userProgress.episodeId],
-      set: { positionSeconds, completed, updatedAt: new Date() },
+      set: {
+        positionSeconds,
+        completed,
+        ...(typeof sleepPosition === "number" ? { sleepPosition } : {}),
+        updatedAt: new Date(),
+      },
     });
 
   return NextResponse.json({ success: true });

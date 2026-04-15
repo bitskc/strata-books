@@ -82,6 +82,7 @@ export async function GET(
     .select({
       positionSeconds: userProgress.positionSeconds,
       completed: userProgress.completed,
+      sleepPosition: userProgress.sleepPosition,
       updatedAt: userProgress.updatedAt,
     })
     .from(userProgress)
