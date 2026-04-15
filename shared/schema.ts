@@ -118,6 +118,8 @@ export const usersRelations = relations(users, ({ many }) => ({
   progress: many(userProgress),
   notes: many(notes),
   highlights: many(highlights),
+  chatThreads: many(chatThreads),
+  chatMessages: many(chatMessages),
 }));
 
 export const booksRelations = relations(books, ({ many }) => ({
@@ -125,6 +127,7 @@ export const booksRelations = relations(books, ({ many }) => ({
   userProgress: many(userProgress),
   notes: many(notes),
   highlights: many(highlights),
+  chatThreads: many(chatThreads),
   pipelineJobs: many(pipelineJobs),
 }));
 
@@ -133,6 +136,8 @@ export const episodesRelations = relations(episodes, ({ one, many }) => ({
   userProgress: many(userProgress),
   notes: many(notes),
   highlights: many(highlights),
+  chatThreads: many(chatThreads),
+  chatMessages: many(chatMessages),
 }));
 
 export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
@@ -192,6 +197,36 @@ export const highlights = pgTable("highlights", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const chatThreads = pgTable("chat_threads", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id").references(() => books.id, { onDelete: "set null" }),
+  episodeId: integer("episode_id").references(() => episodes.id, {
+    onDelete: "set null",
+  }),
+  title: varchar("title", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const chatMessages = pgTable("chat_messages", {
+  id: serial("id").primaryKey(),
+  threadId: integer("thread_id")
+    .notNull()
+    .references(() => chatThreads.id, { onDelete: "cascade" }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id").references(() => episodes.id, {
+    onDelete: "set null",
+  }),
+  role: varchar("role", { length: 20 }).notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const userProgressRelations = relations(userProgress, ({ one }) => ({
   user: one(users, { fields: [userProgress.userId], references: [users.id] }),
   book: one(books, { fields: [userProgress.bookId], references: [books.id] }),
@@ -219,6 +254,28 @@ export const highlightsRelations = relations(highlights, ({ one }) => ({
   }),
 }));
 
+export const chatThreadsRelations = relations(chatThreads, ({ one, many }) => ({
+  user: one(users, { fields: [chatThreads.userId], references: [users.id] }),
+  book: one(books, { fields: [chatThreads.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [chatThreads.episodeId],
+    references: [episodes.id],
+  }),
+  messages: many(chatMessages),
+}));
+
+export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({
+  thread: one(chatThreads, {
+    fields: [chatMessages.threadId],
+    references: [chatThreads.id],
+  }),
+  user: one(users, { fields: [chatMessages.userId], references: [users.id] }),
+  episode: one(episodes, {
+    fields: [chatMessages.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type Book = typeof books.$inferSelect;
@@ -230,3 +287,5 @@ export type InsertPipelineJob = typeof pipelineJobs.$inferInsert;
 export type UserProgress = typeof userProgress.$inferSelect;
 export type Note = typeof notes.$inferSelect;
 export type Highlight = typeof highlights.$inferSelect;
+export type ChatThread = typeof chatThreads.$inferSelect;
+export type ChatMessage = typeof chatMessages.$inferSelect;

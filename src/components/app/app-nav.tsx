@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/session-context";
 
 interface AppNavProps {
-  active: "library" | "account" | "notes" | "highlights";
+  active: "library" | "account" | "notes" | "highlights" | "chat";
 }
 
 export function AppNav({ active }: AppNavProps) {
@@ -26,6 +26,9 @@ export function AppNav({ active }: AppNavProps) {
         </Link>
         {user?.tier === "pro" && (
           <>
+            <Link href="/app/chat" className={linkClass("chat")}>
+              Chat
+            </Link>
             <Link href="/app/notes" className={linkClass("notes")}>
               Notes
             </Link>
