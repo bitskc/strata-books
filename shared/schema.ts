@@ -117,12 +117,14 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
 export const usersRelations = relations(users, ({ many }) => ({
   progress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
 }));
 
 export const booksRelations = relations(books, ({ many }) => ({
   episodes: many(episodes),
   userProgress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
   pipelineJobs: many(pipelineJobs),
 }));
 
@@ -130,6 +132,7 @@ export const episodesRelations = relations(episodes, ({ one, many }) => ({
   book: one(books, { fields: [episodes.bookId], references: [books.id] }),
   userProgress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
 }));
 
 export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
@@ -171,6 +174,24 @@ export const notes = pgTable("notes", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const highlights = pgTable("highlights", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id")
+    .notNull()
+    .references(() => episodes.id, { onDelete: "cascade" }),
+  positionSeconds: integer("position_seconds").notNull(),
+  textSnippet: text("text_snippet").notNull(),
+  annotation: text("annotation"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const userProgressRelations = relations(userProgress, ({ one }) => ({
   user: one(users, { fields: [userProgress.userId], references: [users.id] }),
   book: one(books, { fields: [userProgress.bookId], references: [books.id] }),
@@ -189,6 +210,15 @@ export const notesRelations = relations(notes, ({ one }) => ({
   }),
 }));
 
+export const highlightsRelations = relations(highlights, ({ one }) => ({
+  user: one(users, { fields: [highlights.userId], references: [users.id] }),
+  book: one(books, { fields: [highlights.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [highlights.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type Book = typeof books.$inferSelect;
@@ -199,3 +229,4 @@ export type PipelineJob = typeof pipelineJobs.$inferSelect;
 export type InsertPipelineJob = typeof pipelineJobs.$inferInsert;
 export type UserProgress = typeof userProgress.$inferSelect;
 export type Note = typeof notes.$inferSelect;
+export type Highlight = typeof highlights.$inferSelect;

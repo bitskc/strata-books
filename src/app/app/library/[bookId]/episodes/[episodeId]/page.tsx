@@ -56,6 +56,10 @@ export default function EpisodePlayerPage() {
   const [noteText, setNoteText] = useState("");
   const [notesMessage, setNotesMessage] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [highlightText, setHighlightText] = useState("");
+  const [highlightAnnotation, setHighlightAnnotation] = useState("");
+  const [highlightMessage, setHighlightMessage] = useState("");
+  const [savingHighlight, setSavingHighlight] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -197,6 +201,43 @@ export default function EpisodePlayerPage() {
       );
     } finally {
       setSavingNote(false);
+    }
+  }
+
+  async function saveHighlight() {
+    const audio = audioRef.current;
+    if (!audio || !data || !highlightText.trim()) return;
+
+    setSavingHighlight(true);
+    setHighlightMessage("");
+
+    try {
+      const res = await fetch("/api/highlights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId: data.episode.bookId,
+          episodeId: data.episode.id,
+          positionSeconds: Math.round(audio.currentTime),
+          textSnippet: highlightText.trim(),
+          annotation: highlightAnnotation.trim() || null,
+        }),
+      });
+
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to save highlight");
+      }
+
+      setHighlightText("");
+      setHighlightAnnotation("");
+      setHighlightMessage("Highlight saved.");
+    } catch (error) {
+      setHighlightMessage(
+        error instanceof Error ? error.message : "Failed to save highlight"
+      );
+    } finally {
+      setSavingHighlight(false);
     }
   }
 
@@ -401,6 +442,54 @@ export default function EpisodePlayerPage() {
 
                     {notesMessage && (
                       <p className="text-sm text-[#8B7D6B] mt-3">{notesMessage}</p>
+                    )}
+                  </div>
+                )}
+
+                {user.tier === "pro" && (
+                  <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                    <div className="flex items-center justify-between gap-3 mb-4">
+                      <h2 className="text-xl font-serif font-semibold">Quick highlight</h2>
+                      <Link
+                        href="/app/highlights"
+                        className="text-sm text-[#C9A84C] hover:underline"
+                      >
+                        View all
+                      </Link>
+                    </div>
+
+                    <textarea
+                      value={highlightText}
+                      onChange={(event) => setHighlightText(event.target.value)}
+                      placeholder="Paste the exact line or passage you want to keep..."
+                      className="w-full min-h-24 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                    />
+
+                    <textarea
+                      value={highlightAnnotation}
+                      onChange={(event) => setHighlightAnnotation(event.target.value)}
+                      placeholder="Optional note: why this matters to you"
+                      className="mt-3 w-full min-h-20 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                    />
+
+                    <div className="flex items-center justify-between gap-3 mt-4">
+                      <span className="text-xs text-[#8B7D6B]">
+                        Saved with current playback timestamp.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void saveHighlight();
+                        }}
+                        disabled={savingHighlight || !highlightText.trim()}
+                        className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {savingHighlight ? "Saving..." : "Save highlight"}
+                      </button>
+                    </div>
+
+                    {highlightMessage && (
+                      <p className="text-sm text-[#8B7D6B] mt-3">{highlightMessage}</p>
                     )}
                   </div>
                 )}
