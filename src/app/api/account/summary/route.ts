@@ -77,15 +77,31 @@ export async function GET() {
     (row) => !row.completed && row.positionSeconds > 0
   ).length;
 
+  // --- Completion badges ---
+  const hasListened = progressRows.some((row) => row.positionSeconds > 0);
+  const noteCount = noteRows.length;
+  const streak = Math.max(0, profile.streakDays ?? 0);
+
+  const badges = [
+    { id: "first_listen", label: "First Listen", description: "Started your first episode", icon: "🎧", earned: hasListened },
+    { id: "five_complete", label: "Dedicated Listener", description: "Completed 5 episodes", icon: "📚", earned: completedEpisodes >= 5 },
+    { id: "bookworm", label: "Bookworm", description: "Completed 10 episodes", icon: "🐛", earned: completedEpisodes >= 10 },
+    { id: "note_taker", label: "Note Taker", description: "Saved 5 notes", icon: "✍️", earned: noteCount >= 5 },
+    { id: "prolific", label: "Prolific Scholar", description: "Saved 20 notes", icon: "📝", earned: noteCount >= 20 },
+    { id: "week_streak", label: "Week Streak", description: "7-day listening streak", icon: "🔥", earned: streak >= 7 },
+    { id: "month_streak", label: "Month Streak", description: "30-day listening streak", icon: "⭐", earned: streak >= 30 },
+  ];
+
   return NextResponse.json({
     profile: normalizedProfile,
     stats: {
       libraryCount: allBooks.filter((book) => book.status === "ready").length,
       completedEpisodes,
       inProgressEpisodes,
-      notesCount: noteRows.length,
+      notesCount: noteCount,
       streakDays: profile.streakDays,
     },
+    badges,
     listeningNow: latestProgress ?? null,
   });
 }

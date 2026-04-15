@@ -194,18 +194,62 @@ export default function BookDetailPage() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {featuredQuotes.map((quote) => (
-                    <Link
-                      key={`${quote.episodeId}-${quote.passage}`}
-                      href={`/app/library/${params.bookId}/episodes/${quote.episodeId}`}
-                      className="block rounded-lg border border-[#2C1810] bg-[#15100C] px-4 py-4 hover:border-[#C9A84C]/40 transition-colors"
-                    >
-                      <p className="text-sm leading-7 text-[#D7CCBF]">&ldquo;{quote.passage}&rdquo;</p>
-                      <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mt-3">
-                        Episode {quote.episodeNumber}: {quote.episodeTitle}
-                      </p>
-                    </Link>
-                  ))}
+                  {featuredQuotes.map((quote) => {
+                    const cardUrl = `/api/quotes/card?text=${encodeURIComponent(quote.passage)}&book=${encodeURIComponent(detail.book.title)}&author=${encodeURIComponent(detail.book.author)}&episode=${encodeURIComponent(`Episode ${quote.episodeNumber}: ${quote.episodeTitle}`)}`;
+
+                    return (
+                      <div
+                        key={`${quote.episodeId}-${quote.passage}`}
+                        className="rounded-lg border border-[#2C1810] bg-[#15100C] px-4 py-4"
+                      >
+                        <Link
+                          href={`/app/library/${params.bookId}/episodes/${quote.episodeId}`}
+                          className="block hover:text-[#C9A84C] transition-colors"
+                        >
+                          <p className="text-sm leading-7 text-[#D7CCBF]">&ldquo;{quote.passage}&rdquo;</p>
+                          <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mt-3">
+                            Episode {quote.episodeNumber}: {quote.episodeTitle}
+                          </p>
+                        </Link>
+                        <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#2C1810]">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const shareData = {
+                                title: `"${quote.passage.slice(0, 80)}…"`,
+                                text: `"${quote.passage}" — ${detail.book.title} by ${detail.book.author}`,
+                                url: window.location.origin + cardUrl,
+                              };
+                              if (navigator.share) {
+                                try {
+                                  await navigator.share(shareData);
+                                } catch {
+                                  // user cancelled
+                                }
+                              } else {
+                                window.open(cardUrl, "_blank");
+                              }
+                            }}
+                            className="text-xs text-[#8B7D6B] hover:text-[#C9A84C] transition-colors"
+                          >
+                            Share card ↗
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const a = document.createElement("a");
+                              a.href = cardUrl;
+                              a.download = `strata-quote-${quote.episodeNumber}.png`;
+                              a.click();
+                            }}
+                            className="text-xs text-[#8B7D6B] hover:text-[#C9A84C] transition-colors"
+                          >
+                            Download
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}

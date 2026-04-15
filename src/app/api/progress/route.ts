@@ -68,5 +68,34 @@ export async function POST(req: NextRequest) {
       },
     });
 
+  // --- Reading streak update ---
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const [currentUser] = await db
+    .select({ streakDays: users.streakDays, lastActiveDate: users.lastActiveDate })
+    .from(users)
+    .where(eq(users.id, profile.id))
+    .limit(1);
+
+  let newStreak = 1;
+  if (currentUser?.lastActiveDate) {
+    const last = currentUser.lastActiveDate;
+    const lastDay = new Date(last.getFullYear(), last.getMonth(), last.getDate());
+    const diffDays = Math.round((today.getTime() - lastDay.getTime()) / 86_400_000);
+
+    if (diffDays === 0) {
+      newStreak = Math.max(currentUser.streakDays, 1);
+    } else if (diffDays === 1) {
+      newStreak = (currentUser.streakDays || 0) + 1;
+    }
+    // diffDays > 1: reset to 1 (already set)
+  }
+
+  await db
+    .update(users)
+    .set({ streakDays: newStreak, lastActiveDate: now })
+    .where(eq(users.id, profile.id));
+
   return NextResponse.json({ success: true });
 }

@@ -75,16 +75,21 @@ async function generateAssistantReply(
     return buildFallbackReply(lastUser?.content ?? "");
   }
 
-  const client = new Anthropic({ apiKey });
-  const response = await client.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 1_024,
-    system: systemPrompt,
-    messages: conversationMessages,
-  });
+  try {
+    const client = new Anthropic({ apiKey });
+    const response = await client.messages.create({
+      model: "claude-haiku-4-5",
+      max_tokens: 1_024,
+      system: systemPrompt,
+      messages: conversationMessages,
+    });
 
-  const first = response.content[0];
-  return first.type === "text" ? first.text.trim() : "No response generated.";
+    const first = response.content[0];
+    return first.type === "text" ? first.text.trim() : "No response generated.";
+  } catch {
+    const lastUser = [...conversationMessages].reverse().find((m) => m.role === "user");
+    return buildFallbackReply(lastUser?.content ?? "");
+  }
 }
 
 export async function GET(req: NextRequest) {

@@ -12,6 +12,14 @@ import {
   type PreferredVoice,
 } from "@/lib/voice-options";
 
+interface Badge {
+  id: string;
+  label: string;
+  description: string;
+  icon: string;
+  earned: boolean;
+}
+
 interface AccountSummary {
   profile: {
     email: string;
@@ -30,6 +38,7 @@ interface AccountSummary {
     notesCount: number;
     streakDays: number;
   };
+  badges: Badge[];
   listeningNow: {
     bookTitle: string;
     episodeTitle: string;
@@ -354,10 +363,68 @@ export default function AccountPage() {
             <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
               Activity
             </h2>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-[#8B7D6B]">Reading streak</span>
-              <span className="text-[#F5F0E8]">{summary?.stats.streakDays ?? 0} days</span>
+            <div className="flex items-center gap-4 mb-5">
+              <div className="flex items-center justify-center w-14 h-14 rounded-full bg-[#C9A84C]/10 border border-[#C9A84C]/20">
+                <span className="text-2xl">🔥</span>
+              </div>
+              <div>
+                <p className="text-2xl font-serif font-semibold text-[#F5F0E8]">
+                  {summary?.stats.streakDays ?? 0}
+                </p>
+                <p className="text-xs text-[#8B7D6B]">day listening streak</p>
+              </div>
             </div>
+
+            {summary?.badges && summary.badges.some((b) => b.earned) && (
+              <div>
+                <p className="text-xs text-[#8B7D6B] uppercase tracking-widest mb-3">
+                  Badges earned
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {summary.badges
+                    .filter((b) => b.earned)
+                    .map((badge) => (
+                      <span
+                        key={badge.id}
+                        title={badge.description}
+                        className="inline-flex items-center gap-1.5 bg-[#C9A84C]/10 border border-[#C9A84C]/20 text-[#C9A84C] text-xs px-3 py-1.5 rounded-full"
+                      >
+                        <span>{badge.icon}</span>
+                        <span>{badge.label}</span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {summary?.badges && !summary.badges.some((b) => b.earned) && (
+              <p className="text-xs text-[#8B7D6B]">
+                Start listening to earn your first badge.
+              </p>
+            )}
+
+            {summary?.badges && summary.badges.some((b) => !b.earned) && (
+              <div className="mt-4">
+                <p className="text-xs text-[#8B7D6B] uppercase tracking-widest mb-3">
+                  Up next
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {summary.badges
+                    .filter((b) => !b.earned)
+                    .slice(0, 3)
+                    .map((badge) => (
+                      <span
+                        key={badge.id}
+                        title={badge.description}
+                        className="inline-flex items-center gap-1.5 border border-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1.5 rounded-full opacity-50"
+                      >
+                        <span>{badge.icon}</span>
+                        <span>{badge.label}</span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {isDevEnv && (
