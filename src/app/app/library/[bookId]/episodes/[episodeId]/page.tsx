@@ -16,6 +16,8 @@ interface EpisodeResponse {
     chapterRef: string | null;
     durationSeconds: number | null;
     audioUrlFull: string | null;
+    audioUrlNarration: string | null;
+    audioUrlAtmosphere: string | null;
     audioUrlStandard: string | null;
     audioUrlEssentials: string | null;
     audioUrlHighlights: string | null;
@@ -78,6 +80,7 @@ export default function EpisodePlayerPage() {
   const router = useRouter();
   const { user, loading } = useSession();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const atmosphereRef = useRef<HTMLAudioElement | null>(null);
   const lastSyncedPositionRef = useRef(0);
   const initialSeekAppliedRef = useRef(false);
 
@@ -91,6 +94,8 @@ export default function EpisodePlayerPage() {
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [narrationVolume, setNarrationVolume] = useState(1.0);
+  const [atmosphereVolume, setAtmosphereVolume] = useState(0.15);
   const [sleepTimerLabel, setSleepTimerLabel] = useState<string | null>(null);
   const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isFocusMode, setIsFocusMode] = useState(false);
@@ -201,7 +206,17 @@ export default function EpisodePlayerPage() {
     return playbackAssets?.[playbackMode].transcript ?? data.episode.transcript;
   }, [data, playbackAssets, playbackMode]);
 
-  const activeAudioUrl = playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null;
+  // Dual-track: Pro users with separate narration + atmosphere files get the Web Audio experience
+  const isDualTrack =
+    data?.tier === "pro" &&
+    Boolean(data?.episode.audioUrlNarration) &&
+    Boolean(data?.episode.audioUrlAtmosphere) &&
+    playbackMode === "full";
+
+  // When dual-track, the narration track replaces the pre-mixed full URL
+  const activeAudioUrl = isDualTrack
+    ? (data?.episode.audioUrlNarration ?? null)
+    : (playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null);
 
   const audioAvailability = useMemo(() => {
     if (!data) return null;
@@ -224,6 +239,46 @@ export default function EpisodePlayerPage() {
         : `${PLAYBACK_MODES.find((mode) => mode.key === nextMode)?.label} audio is not rendered yet. Playing the full track while showing the abridged text.`
     );
   }
+
+  // Apply volume state changes directly to audio elements
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = narrationVolume;
+  }, [narrationVolume]);
+
+  useEffect(() => {
+    if (atmosphereRef.current) atmosphereRef.current.volume = atmosphereVolume;
+  }, [atmosphereVolume]);
+
+  // Sync atmosphere (follower) with narration (leader) when in dual-track mode
+  useEffect(() => {
+    const narration = audioRef.current;
+    const atmosphere = atmosphereRef.current;
+    if (!narration || !atmosphere || !isDualTrack) {
+      // Pause atmosphere if we leave dual-track mode
+      if (atmosphere && !isDualTrack) atmosphere.pause();
+      return;
+    }
+
+    const onPlay = () => {
+      atmosphere.currentTime = narration.currentTime;
+      void atmosphere.play().catch(() => {});
+    };
+    const onPause = () => atmosphere.pause();
+    const onSeeked = () => { atmosphere.currentTime = narration.currentTime; };
+    const onEnded = () => atmosphere.pause();
+
+    narration.addEventListener("play", onPlay);
+    narration.addEventListener("pause", onPause);
+    narration.addEventListener("seeked", onSeeked);
+    narration.addEventListener("ended", onEnded);
+
+    return () => {
+      narration.removeEventListener("play", onPlay);
+      narration.removeEventListener("pause", onPause);
+      narration.removeEventListener("seeked", onSeeked);
+      narration.removeEventListener("ended", onEnded);
+    };
+  }, [isDualTrack, data]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -668,6 +723,17 @@ export default function EpisodePlayerPage() {
                     }}
                   />
 
+                  {/* Atmosphere track (Pro dual-track only) */}
+                  {isDualTrack && (
+                    <audio
+                      ref={atmosphereRef}
+                      src={data.episode.audioUrlAtmosphere ?? undefined}
+                      preload="metadata"
+                      loop
+                      className="hidden"
+                    />
+                  )}
+
                   {/* Custom player shell */}
                   <div className="space-y-3">
                     {/* Progress bar */}
@@ -818,6 +884,50 @@ export default function EpisodePlayerPage() {
                       {syncing ? "Saving progress…" : "Progress sync ready"}
                     </span>
                   </div>
+
+                  {/* Dual-track volume sliders (Pro) */}
+                  {isDualTrack && (
+                    <div className="mt-4 pt-4 border-t border-[#2C1810] grid grid-cols-2 gap-4">
+                      <div className="flex flex-col gap-1.5">
+                        <label htmlFor="narration-vol" className="text-xs text-[#8B7D6B]">
+                          Narration
+                        </label>
+                        <input
+                          id="narration-vol"
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={narrationVolume}
+                          onChange={(e) => setNarrationVolume(Number(e.target.value))}
+                          aria-label="Narration volume"
+                          className="w-full h-1.5 accent-[#C9A84C] cursor-pointer"
+                        />
+                        <span className="text-[10px] text-[#8B7D6B] tabular-nums">
+                          {Math.round(narrationVolume * 100)}%
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        <label htmlFor="atmosphere-vol" className="text-xs text-[#8B7D6B]">
+                          Atmosphere
+                        </label>
+                        <input
+                          id="atmosphere-vol"
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={atmosphereVolume}
+                          onChange={(e) => setAtmosphereVolume(Number(e.target.value))}
+                          aria-label="Atmosphere volume"
+                          className="w-full h-1.5 accent-[#C9A84C] cursor-pointer"
+                        />
+                        <span className="text-[10px] text-[#8B7D6B] tabular-nums">
+                          {Math.round(atmosphereVolume * 100)}%
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {playbackMessage && (
                     <p className="mt-3 text-xs text-[#8B7D6B]">{playbackMessage}</p>

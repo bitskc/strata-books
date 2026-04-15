@@ -38,6 +38,8 @@ export async function GET(
       chapterRef: episodes.chapterRef,
       durationSeconds: episodes.durationSeconds,
       audioUrlFull: episodes.audioUrlFull,
+      audioUrlNarration: episodes.audioUrlNarration,
+      audioUrlAtmosphere: episodes.audioUrlAtmosphere,
       audioUrlStandard: episodes.audioUrlStandard,
       audioUrlEssentials: episodes.audioUrlEssentials,
       audioUrlHighlights: episodes.audioUrlHighlights,
