@@ -2,8 +2,7 @@
  * ElevenLabs integration for TTS narration and ambient sound effects generation.
  */
 
-import fs from "fs";
-import path from "path";
+import { uploadAudioBuffer } from "@/lib/storage";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
@@ -124,27 +123,15 @@ export async function generateSoundEffect(
 }
 
 /**
- * Save an audio buffer to the public directory and return the public URL path.
+ * Save an audio buffer to Supabase Storage and return the public URL.
  */
-export function saveAudioFile(
+export async function saveAudioFile(
   buffer: Buffer,
   bookId: number,
   episodeId: number,
   filename: string
-): string {
-  const dir = path.join(
-    process.cwd(),
-    "public",
-    "audio",
-    `book-${bookId}`,
-    `episode-${episodeId}`
-  );
-  fs.mkdirSync(dir, { recursive: true });
-
-  const filePath = path.join(dir, filename);
-  fs.writeFileSync(filePath, buffer);
-
-  return `/audio/book-${bookId}/episode-${episodeId}/${filename}`;
+): Promise<string> {
+  return uploadAudioBuffer(buffer, bookId, episodeId, filename);
 }
 
 /**
@@ -161,7 +148,7 @@ export async function generateEpisodeNarration(
   const fullText = `${transcript}\n\n[pause]\n\n${commentary}`;
 
   const buffer = await generateSpeech(fullText);
-  const narrationUrl = saveAudioFile(
+  const narrationUrl = await saveAudioFile(
     buffer,
     bookId,
     episodeId,
@@ -180,7 +167,7 @@ export async function generateEpisodeAtmosphere(
   episodeId: number
 ): Promise<{ atmosphereUrl: string }> {
   const buffer = await generateSoundEffect(atmospherePrompt, 22);
-  const atmosphereUrl = saveAudioFile(
+  const atmosphereUrl = await saveAudioFile(
     buffer,
     bookId,
     episodeId,

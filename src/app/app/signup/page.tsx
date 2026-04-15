@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import AuthForm from "@/components/ui/auth-form";
 import { useSession } from "@/lib/session-context";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function SignUpPage() {
   const router = useRouter();
   const { refresh } = useSession();
+  const authReady = isSupabaseConfigured();
 
   async function handleSuccess() {
     await refresh();
@@ -29,6 +31,12 @@ export default function SignUpPage() {
           <h1 className="text-xl font-semibold text-[#F5F0E8] mb-6">
             Create a free account
           </h1>
+          {!authReady && (
+            <div className="mb-5 rounded-lg border border-[#C9A84C]/20 bg-[#C9A84C]/10 px-4 py-3 text-sm text-[#E8D9A6]">
+              Supabase auth is not configured in this environment yet. The form is ready,
+              but sign-up will stay disabled until the env vars are added.
+            </div>
+          )}
           <AuthForm mode="signup" onSuccess={handleSuccess} />
         </div>
 

@@ -1,19 +1,88 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
+import { AppNav } from "@/components/app/app-nav";
+
+interface AccountSummary {
+  profile: {
+    email: string;
+    name: string | null;
+    tier: "free" | "pro";
+    isAdmin: boolean;
+    streakDays: number;
+    lastActiveDate: string | null;
+    createdAt: string;
+  };
+  stats: {
+    libraryCount: number;
+    completedEpisodes: number;
+    inProgressEpisodes: number;
+    notesCount: number;
+    streakDays: number;
+  };
+  listeningNow: {
+    bookTitle: string;
+    episodeTitle: string;
+    episodeNumber: number;
+    updatedAt: string;
+    positionSeconds: number;
+  } | null;
+}
 
 export default function AccountPage() {
   const { user, loading, signOut } = useSession();
   const router = useRouter();
+  const [summary, setSummary] = useState<AccountSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
 
   useEffect(() => {
     if (!loading && !user) {
       router.push("/app/signin");
     }
   }, [user, loading, router]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let cancelled = false;
+
+    async function fetchSummary() {
+      setSummaryLoading(true);
+      setSummaryError("");
+
+      try {
+        const res = await fetch("/api/account/summary");
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load account summary");
+        }
+
+        if (!cancelled) {
+          setSummary(data);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSummaryError(
+            error instanceof Error ? error.message : "Failed to load account summary"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setSummaryLoading(false);
+        }
+      }
+    }
+
+    fetchSummary();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   if (loading) {
     return (
@@ -25,13 +94,23 @@ export default function AccountPage() {
 
   if (!user) return null;
 
+  const tier = summary?.profile.tier ?? user.tier;
+  const isAdmin = summary?.profile.isAdmin ?? user.isAdmin;
+  const email = summary?.profile.email ?? user.email;
+
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
-      <AppNav />
+      <AppNav active="account" />
       <main className="max-w-2xl mx-auto px-6 py-12">
         <h1 className="text-3xl font-serif font-bold text-[#F5F0E8] mb-8">
           Your Account
         </h1>
+
+        {summaryError && (
+          <div className="mb-6 bg-red-400/10 border border-red-400/20 rounded-lg px-4 py-3 text-sm text-red-300">
+            {summaryError}
+          </div>
+        )}
 
         <div className="space-y-4">
           <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
@@ -39,9 +118,25 @@ export default function AccountPage() {
               Profile
             </h2>
             <div className="space-y-3">
+              {summary?.profile.name && (
+                <div className="flex justify-between items-center">
+                  <span className="text-sm text-[#8B7D6B]">Name</span>
+                  <span className="text-sm text-[#F5F0E8]">{summary.profile.name}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center">
                 <span className="text-sm text-[#8B7D6B]">Email</span>
-                <span className="text-sm text-[#F5F0E8]">{user.email}</span>
+                <span className="text-sm text-[#F5F0E8]">{email}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-[#8B7D6B]">Member since</span>
+                <span className="text-sm text-[#F5F0E8]">
+                  {summary?.profile.createdAt
+                    ? new Date(summary.profile.createdAt).toLocaleDateString()
+                    : summaryLoading
+                    ? "Loading…"
+                    : "Unknown"}
+                </span>
               </div>
             </div>
           </div>
@@ -55,26 +150,26 @@ export default function AccountPage() {
                 <div className="flex items-center gap-2">
                   <span
                     className={`text-sm font-semibold ${
-                      user.tier === "pro"
+                      tier === "pro"
                         ? "text-[#C9A84C]"
                         : "text-[#F5F0E8]"
                     }`}
                   >
-                    {user.tier === "pro" ? "Pro" : "Free"}
+                    {tier === "pro" ? "Pro" : "Free"}
                   </span>
-                  {user.tier === "pro" && (
+                  {tier === "pro" && (
                     <span className="bg-[#C9A84C]/20 text-[#C9A84C] text-xs px-2 py-0.5 rounded-full">
                       Active
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-[#8B7D6B] mt-1">
-                  {user.tier === "pro"
+                  {tier === "pro"
                     ? "Full library, all features, no limits."
                     : "Access to free episodes. Upgrade for the full experience."}
                 </p>
               </div>
-              {user.tier === "free" && (
+              {tier === "free" && (
                 <button className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors">
                   Upgrade to Pro
                 </button>
@@ -82,7 +177,45 @@ export default function AccountPage() {
             </div>
           </div>
 
-          {user.isAdmin && (
+          <div className="grid grid-cols-2 gap-4">
+            <StatCard label="Books in library" value={summaryLoading ? "…" : String(summary?.stats.libraryCount ?? 0)} />
+            <StatCard label="Episodes finished" value={summaryLoading ? "…" : String(summary?.stats.completedEpisodes ?? 0)} />
+            <StatCard label="In progress" value={summaryLoading ? "…" : String(summary?.stats.inProgressEpisodes ?? 0)} />
+            <StatCard label="Notes saved" value={summaryLoading ? "…" : String(summary?.stats.notesCount ?? 0)} />
+          </div>
+
+          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+              Listening now
+            </h2>
+            {summary?.listeningNow ? (
+              <div className="space-y-2">
+                <p className="text-sm text-[#F5F0E8]">{summary.listeningNow.bookTitle}</p>
+                <p className="text-sm text-[#8B7D6B]">
+                  Episode {summary.listeningNow.episodeNumber}: {summary.listeningNow.episodeTitle}
+                </p>
+                <p className="text-xs text-[#8B7D6B]">
+                  Last position: {formatTime(summary.listeningNow.positionSeconds)}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-[#8B7D6B]">
+                You haven&apos;t started listening yet.
+              </p>
+            )}
+          </div>
+
+          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+              Activity
+            </h2>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-[#8B7D6B]">Reading streak</span>
+              <span className="text-[#F5F0E8]">{summary?.stats.streakDays ?? 0} days</span>
+            </div>
+          </div>
+
+          {isAdmin && (
             <div className="bg-[#1A1410] border border-[#C9A84C]/30 rounded-lg p-6">
               <h2 className="text-xs font-medium text-[#C9A84C] uppercase tracking-widest mb-4">
                 Admin
@@ -104,7 +237,7 @@ export default function AccountPage() {
               onClick={signOut}
               className="text-sm text-red-400 hover:text-red-300 transition-colors"
             >
-              Sign out of all devices
+              Sign out
             </button>
           </div>
         </div>
@@ -113,34 +246,24 @@ export default function AccountPage() {
   );
 }
 
-function AppNav() {
-  const { signOut } = useSession();
-
+function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <nav className="border-b border-[#2C1810] px-6 py-4 flex items-center justify-between">
-      <a href="/" className="text-xl font-serif font-bold text-[#C9A84C]">
-        Strata
-      </a>
-      <div className="flex items-center gap-6 text-sm">
-        <Link
-          href="/app/library"
-          className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
-        >
-          Library
-        </Link>
-        <Link
-          href="/app/account"
-          className="text-[#F5F0E8] hover:text-[#C9A84C] transition-colors"
-        >
-          Account
-        </Link>
-        <button
-          onClick={signOut}
-          className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
-        >
-          Sign out
-        </button>
-      </div>
-    </nav>
+    <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5">
+      <p className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-2">
+        {label}
+      </p>
+      <p className="text-2xl font-serif font-semibold text-[#F5F0E8]">{value}</p>
+    </div>
   );
+}
+
+function formatTime(positionSeconds: number): string {
+  const hours = Math.floor(positionSeconds / 3600);
+  const minutes = Math.floor((positionSeconds % 3600) / 60);
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+
+  return `${minutes}m`;
 }

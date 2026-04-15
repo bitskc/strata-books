@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { users } from "../../../../../shared/schema";
-import { hashPassword, createToken, getSessionCookieOptions } from "@/lib/auth";
-import { eq } from "drizzle-orm";
+import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { error: "Auth is not configured yet. Add Supabase env vars to enable sign up." },
+        { status: 503 }
+      );
+    }
+
     const { email, password, name } = await req.json();
 
     if (!email || !password) {
@@ -22,51 +27,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email.toLowerCase()))
-      .limit(1);
+    const supabase = createClient();
+    const { error } = await supabase.auth.signUp({
+      email: email.toLowerCase(),
+      password,
+      options: {
+        data: {
+          name: name || null,
+          tier: "free",
+          isAdmin: false,
+        },
+      },
+    });
 
-    if (existing.length > 0) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 }
-      );
+    if (error) {
+      if (error.message.toLowerCase().includes("already registered")) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    const passwordHash = await hashPassword(password);
-
-    const [user] = await db
-      .insert(users)
-      .values({
-        email: email.toLowerCase(),
-        passwordHash,
-        name: name || null,
-        tier: "free",
-        isAdmin: false,
-      })
-      .returning({
-        id: users.id,
-        email: users.email,
-        tier: users.tier,
-        isAdmin: users.isAdmin,
-      });
-
-    const token = await createToken({
-      userId: user.id,
-      email: user.email,
-      tier: user.tier,
-      isAdmin: user.isAdmin,
-    });
-
-    const { name: cookieName, domain, ...cookieOpts } = getSessionCookieOptions();
-    const response = NextResponse.json({ success: true });
-    response.cookies.set(cookieName, token, {
-      ...cookieOpts,
-      ...(domain ? { domain } : {}),
-    });
-    return response;
+    return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Signup error:", err);
     return NextResponse.json(

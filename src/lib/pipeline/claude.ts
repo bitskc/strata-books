@@ -149,7 +149,7 @@ export async function segmentBook(
     chunks.push(cleanText.slice(i, i + CHUNK_SIZE));
   }
 
-  const allMetas: SegmentMeta[] = [];
+  const allMetas: EpisodeSegment[] = [];
   let episodeOffset = 0;
 
   for (let i = 0; i < chunks.length; i++) {

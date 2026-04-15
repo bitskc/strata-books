@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgEnum,
+  uuid,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -22,8 +23,10 @@ export const pipelineStatusEnum = pgEnum("pipeline_status", [
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
+  // UUID from Supabase auth.users — populated by DB trigger on signup
+  authId: uuid("auth_id").unique(),
   email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"),
   name: varchar("name", { length: 255 }),
   tier: tierEnum("tier").notNull().default("free"),
   isAdmin: boolean("is_admin").notNull().default(false),

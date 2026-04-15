@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from "react";
 import Link from "next/link";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 interface AuthFormProps {
   mode: "signin" | "signup";
@@ -9,6 +10,7 @@ interface AuthFormProps {
 }
 
 export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
+  const authReady = isSupabaseConfigured();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -95,7 +97,7 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || !authReady}
         className="w-full bg-[#C9A84C] text-[#0F0B08] font-semibold py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {loading

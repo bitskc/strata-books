@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { users } from "../../../../../shared/schema";
-import {
-  verifyPassword,
-  createToken,
-  getSessionCookieOptions,
-} from "@/lib/auth";
-import { eq } from "drizzle-orm";
+import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { error: "Auth is not configured yet. Add Supabase env vars to enable sign in." },
+        { status: 503 }
+      );
+    }
+
     const { email, password } = await req.json();
 
     if (!email || !password) {
@@ -19,41 +20,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email.toLowerCase()))
-      .limit(1);
+    const supabase = createClient();
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.toLowerCase(),
+      password,
+    });
 
-    if (!user) {
+    if (error) {
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
       );
     }
 
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) {
-      return NextResponse.json(
-        { error: "Invalid email or password" },
-        { status: 401 }
-      );
-    }
-
-    const token = await createToken({
-      userId: user.id,
-      email: user.email,
-      tier: user.tier,
-      isAdmin: user.isAdmin,
-    });
-
-    const { name: cookieName, domain, ...cookieOpts } = getSessionCookieOptions();
-    const response = NextResponse.json({ success: true });
-    response.cookies.set(cookieName, token, {
-      ...cookieOpts,
-      ...(domain ? { domain } : {}),
-    });
-    return response;
+    return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Signin error:", err);
     return NextResponse.json(

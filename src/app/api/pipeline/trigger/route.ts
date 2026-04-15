@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs } from "../../../../../shared/schema";
 import { getSession } from "@/lib/auth";
-import { runPipeline } from "@/lib/pipeline/runner";
+import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
 
@@ -82,11 +82,10 @@ export async function POST(req: NextRequest) {
     })
     .returning({ id: pipelineJobs.id });
 
-  // Fire-and-forget: start pipeline in the background
-  setImmediate(() => {
-    runPipeline(book.id, job.id, { maxChars: charLimit }).catch((err) => {
-      console.error("[Pipeline trigger] Unhandled error:", err);
-    });
+  // Enqueue pipeline job via Inngest (survives server restarts, auto-retries)
+  await inngest.send({
+    name: "pipeline/run",
+    data: { bookId: book.id, jobId: job.id, maxChars: charLimit },
   });
 
   return NextResponse.json({

@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import AuthForm from "@/components/ui/auth-form";
 import { useSession } from "@/lib/session-context";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function SignInPage() {
   const router = useRouter();
   const { refresh } = useSession();
+  const authReady = isSupabaseConfigured();
 
   async function handleSuccess() {
     await refresh();
@@ -29,6 +31,12 @@ export default function SignInPage() {
           <h1 className="text-xl font-semibold text-[#F5F0E8] mb-6">
             Sign in to your account
           </h1>
+          {!authReady && (
+            <div className="mb-5 rounded-lg border border-[#C9A84C]/20 bg-[#C9A84C]/10 px-4 py-3 text-sm text-[#E8D9A6]">
+              Supabase auth is not configured in this environment yet. The form is wired,
+              but it will not work until the env vars are added.
+            </div>
+          )}
           <AuthForm mode="signin" onSuccess={handleSuccess} />
         </div>
       </div>
