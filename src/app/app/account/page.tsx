@@ -33,11 +33,68 @@ interface AccountSummary {
 }
 
 export default function AccountPage() {
-  const { user, loading, signOut } = useSession();
+  const { user, loading, signOut, refresh } = useSession();
   const router = useRouter();
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
+  const [roleUpdateLoading, setRoleUpdateLoading] = useState(false);
+  const [roleUpdateMessage, setRoleUpdateMessage] = useState("");
+
+  const isDevEnv = process.env.NODE_ENV !== "production";
+
+  async function fetchSummary() {
+    setSummaryLoading(true);
+    setSummaryError("");
+
+    try {
+      const res = await fetch("/api/account/summary");
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to load account summary");
+      }
+
+      setSummary(data);
+    } catch (error) {
+      setSummaryError(
+        error instanceof Error ? error.message : "Failed to load account summary"
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }
+
+  async function updateDevRole(nextTier: "free" | "pro", nextIsAdmin: boolean) {
+    setRoleUpdateLoading(true);
+    setRoleUpdateMessage("");
+
+    try {
+      const res = await fetch("/api/account/dev-role", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tier: nextTier, isAdmin: nextIsAdmin }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update role");
+      }
+
+      setRoleUpdateMessage(
+        `Updated to ${nextTier.toUpperCase()}${nextIsAdmin ? " + admin" : ""}`
+      );
+
+      // Keep the session context and summary cards in sync with updated metadata.
+      await refresh();
+      await fetchSummary();
+    } catch (error) {
+      setRoleUpdateMessage(
+        error instanceof Error ? error.message : "Failed to update role"
+      );
+    } finally {
+      setRoleUpdateLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!loading && !user) {
@@ -48,40 +105,9 @@ export default function AccountPage() {
   useEffect(() => {
     if (!user) return;
 
-    let cancelled = false;
-
-    async function fetchSummary() {
-      setSummaryLoading(true);
-      setSummaryError("");
-
-      try {
-        const res = await fetch("/api/account/summary");
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load account summary");
-        }
-
-        if (!cancelled) {
-          setSummary(data);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setSummaryError(
-            error instanceof Error ? error.message : "Failed to load account summary"
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setSummaryLoading(false);
-        }
-      }
-    }
-
-    fetchSummary();
-
-    return () => {
-      cancelled = true;
-    };
+    fetchSummary().catch(() => {
+      // fetchSummary already sets error state.
+    });
   }, [user]);
 
   if (loading) {
@@ -214,6 +240,54 @@ export default function AccountPage() {
               <span className="text-[#F5F0E8]">{summary?.stats.streakDays ?? 0} days</span>
             </div>
           </div>
+
+          {isDevEnv && (
+            <div className="bg-[#1A1410] border border-[#7AA37A]/30 rounded-lg p-6">
+              <h2 className="text-xs font-medium text-[#7AA37A] uppercase tracking-widest mb-4">
+                Developer Controls
+              </h2>
+              <p className="text-xs text-[#8B7D6B] mb-4">
+                Local-only role toggles for testing entitlement and admin routes.
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={roleUpdateLoading}
+                  onClick={() => {
+                    void updateDevRole("free", false);
+                  }}
+                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#8B7D6B] border border-transparent transition-colors disabled:opacity-50"
+                >
+                  Set Free User
+                </button>
+                <button
+                  type="button"
+                  disabled={roleUpdateLoading}
+                  onClick={() => {
+                    void updateDevRole("pro", false);
+                  }}
+                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#C9A84C] border border-transparent transition-colors disabled:opacity-50"
+                >
+                  Set Pro User
+                </button>
+                <button
+                  type="button"
+                  disabled={roleUpdateLoading}
+                  onClick={() => {
+                    void updateDevRole("pro", true);
+                  }}
+                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#C9A84C] border border-transparent transition-colors disabled:opacity-50"
+                >
+                  Set Pro Admin
+                </button>
+              </div>
+
+              {roleUpdateMessage && (
+                <p className="text-xs text-[#8B7D6B] mt-3">{roleUpdateMessage}</p>
+              )}
+            </div>
+          )}
 
           {isAdmin && (
             <div className="bg-[#1A1410] border border-[#C9A84C]/30 rounded-lg p-6">
