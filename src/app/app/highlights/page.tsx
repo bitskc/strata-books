@@ -92,11 +92,31 @@ export default function HighlightsPage() {
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
       <AppNav active="highlights" />
       <main className="max-w-4xl mx-auto px-6 py-12">
-        <header className="mb-10">
-          <h1 className="text-3xl font-serif font-bold">Highlights</h1>
-          <p className="text-[#8B7D6B] mt-2">
-            Collect lines worth returning to, without losing your place.
-          </p>
+        <header className="mb-10 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-serif font-bold">Highlights</h1>
+            <p className="text-[#8B7D6B] mt-2">
+              Collect lines worth returning to, without losing your place.
+            </p>
+          </div>
+          {!pageLoading && items.length > 0 && (
+            <div className="flex gap-2 shrink-0">
+              <a
+                href="/api/highlights/export?format=markdown"
+                download
+                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+              >
+                Export .md
+              </a>
+              <a
+                href="/api/highlights/export?format=pdf"
+                download
+                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+              >
+                Export PDF
+              </a>
+            </div>
+          )}
         </header>
 
         {pageError && (
