@@ -15,9 +15,9 @@ interface DevRoleBody {
 }
 
 export async function POST(req: NextRequest) {
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.ENABLE_DEV_CONTROLS !== "true") {
     return NextResponse.json(
-      { error: "This endpoint is disabled in production" },
+      { error: "This endpoint is not enabled" },
       { status: 403 }
     );
   }

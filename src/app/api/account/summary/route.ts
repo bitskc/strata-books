@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { books, episodes, notes, userProgress, users } from "../../../../../shared/schema";
+import { DEFAULT_PREFERRED_VOICE } from "@/lib/voice-options";
 
 export async function GET() {
   const session = await getSession();
@@ -15,6 +16,7 @@ export async function GET() {
       id: users.id,
       email: users.email,
       name: users.name,
+      preferredVoice: users.preferredVoice,
       tier: users.tier,
       isAdmin: users.isAdmin,
       streakDays: users.streakDays,
@@ -28,6 +30,11 @@ export async function GET() {
   if (!profile) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
+
+  const normalizedProfile = {
+    ...profile,
+    preferredVoice: profile.preferredVoice ?? DEFAULT_PREFERRED_VOICE,
+  };
 
   const progressRows = await db
     .select({
@@ -71,7 +78,7 @@ export async function GET() {
   ).length;
 
   return NextResponse.json({
-    profile,
+    profile: normalizedProfile,
     stats: {
       libraryCount: allBooks.filter((book) => book.status === "ready").length,
       completedEpisodes,

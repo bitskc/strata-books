@@ -9,6 +9,7 @@ import {
   jsonb,
   pgEnum,
   uuid,
+  unique,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -33,8 +34,10 @@ export const users = pgTable("users", {
   })
     .notNull()
     .default("inactive"),
-  passwordHash: text("password_hash"),
   name: varchar("name", { length: 255 }),
+  preferredVoice: varchar("preferred_voice", { length: 30 })
+    .notNull()
+    .default("adam"),
   tier: tierEnum("tier").notNull().default("free"),
   isAdmin: boolean("is_admin").notNull().default(false),
   streakDays: integer("streak_days").notNull().default(0),
@@ -95,7 +98,9 @@ export const episodes = pgTable("episodes", {
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => ([
+  unique("episodes_book_episode_number_key").on(t.bookId, t.episodeNumber),
+]));
 
 export const pipelineJobs = pgTable("pipeline_jobs", {
   id: serial("id").primaryKey(),
@@ -159,7 +164,9 @@ export const userProgress = pgTable("user_progress", {
   completed: boolean("completed").notNull().default(false),
   sleepPosition: integer("sleep_position"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => ([
+  unique("user_progress_user_book_episode_key").on(t.userId, t.bookId, t.episodeId),
+]));
 
 export const notes = pgTable("notes", {
   id: serial("id").primaryKey(),
@@ -289,3 +296,16 @@ export type Note = typeof notes.$inferSelect;
 export type Highlight = typeof highlights.$inferSelect;
 export type ChatThread = typeof chatThreads.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Stripe webhook idempotency
+// ---------------------------------------------------------------------------
+
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  eventId: text("event_id").primaryKey(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at").notNull().defaultNow(),
+});
+
+export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
+

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { requirePro } from "@/lib/api-auth";
 import { books, chatThreads, episodes, users } from "../../../../../shared/schema";
+
+const MAX_LIMIT = 100;
+const DEFAULT_LIMIT = 50;
 
 async function getProfileId(authUserId: string): Promise<number | null> {
   const [profile] = await db
@@ -14,19 +17,18 @@ async function getProfileId(authUserId: string): Promise<number | null> {
   return profile?.id ?? null;
 }
 
-export async function GET() {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.tier !== "pro") {
-    return NextResponse.json({ error: "Chat requires Pro" }, { status: 403 });
-  }
+export async function GET(req: NextRequest) {
+  const { session, response } = await requirePro("Chat requires Pro");
+  if (response) return response;
 
   const profileId = await getProfileId(session.userId);
   if (!profileId) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
+
+  const url = new URL(req.url);
+  const limit = Math.min(MAX_LIMIT, Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
 
   const rows = await db
     .select({
@@ -43,19 +45,16 @@ export async function GET() {
     .leftJoin(books, eq(chatThreads.bookId, books.id))
     .leftJoin(episodes, eq(chatThreads.episodeId, episodes.id))
     .where(eq(chatThreads.userId, profileId))
-    .orderBy(desc(chatThreads.updatedAt));
+    .orderBy(desc(chatThreads.updatedAt))
+    .limit(limit)
+    .offset(offset);
 
-  return NextResponse.json({ threads: rows });
+  return NextResponse.json({ threads: rows, limit, offset });
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.tier !== "pro") {
-    return NextResponse.json({ error: "Chat requires Pro" }, { status: 403 });
-  }
+  const { session, response } = await requirePro("Chat requires Pro");
+  if (response) return response;
 
   const profileId = await getProfileId(session.userId);
   if (!profileId) {

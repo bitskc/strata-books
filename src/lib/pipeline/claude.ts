@@ -10,6 +10,19 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 
+/**
+ * Extract the first JSON value (array or object) from a Claude response.
+ * Handles bare JSON and markdown fenced code blocks (```json ... ```).
+ */
+function extractJson(text: string, arrayMode: boolean): string | null {
+  // Prefer content inside a markdown code fence
+  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : text;
+  const pattern = arrayMode ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/;
+  const match = candidate.match(pattern);
+  return match ? match[0] : null;
+}
+
 function getClient(): Anthropic {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
@@ -167,15 +180,15 @@ export async function segmentBook(
 
     const text =
       msg.content[0].type === "text" ? msg.content[0].text : "";
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
+    const jsonStr = extractJson(text, true);
+    if (!jsonStr) {
       console.error(`Segmentation chunk ${i + 1}: no JSON array found in response`);
       continue;
     }
 
     let metas: SegmentMeta[];
     try {
-      metas = JSON.parse(jsonMatch[0]) as SegmentMeta[];
+      metas = JSON.parse(jsonStr) as SegmentMeta[];
     } catch (err) {
       console.error(`Segmentation chunk ${i + 1}: JSON parse error —`, err);
       continue;
@@ -238,8 +251,8 @@ export async function generateAbridgments(
   });
 
   const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
+  const jsonStr = extractJson(text, false);
+  if (!jsonStr) {
     return {
       standard: segment.transcript,
       essentials: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.4)),
@@ -248,7 +261,7 @@ export async function generateAbridgments(
   }
 
   try {
-    return JSON.parse(jsonMatch[0]) as AbridgmentResult;
+    return JSON.parse(jsonStr) as AbridgmentResult;
   } catch {
     return {
       standard: segment.transcript,

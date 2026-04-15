@@ -11,12 +11,14 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { AuthChangeEvent } from "@supabase/supabase-js";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { DEFAULT_PREFERRED_VOICE, type PreferredVoice } from "@/lib/voice-options";
 
 interface User {
   id: string;
   email: string;
   tier: "free" | "pro";
   isAdmin: boolean;
+  preferredVoice: PreferredVoice;
 }
 
 interface SessionContextValue {
@@ -42,7 +44,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const res = await fetch("/api/auth/me");
       const data = await res.json();
-      setUser(data.user);
+      if (!data.user) {
+        setUser(null);
+        return;
+      }
+
+      setUser({
+        ...data.user,
+        preferredVoice: data.user.preferredVoice ?? DEFAULT_PREFERRED_VOICE,
+      });
     } catch {
       setUser(null);
     } finally {
@@ -72,7 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event: AuthChangeEvent) => {
-      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+      if (event === "SIGNED_IN") {
         refresh();
       } else if (event === "SIGNED_OUT") {
         setUser(null);

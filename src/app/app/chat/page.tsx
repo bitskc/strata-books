@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
@@ -41,6 +41,13 @@ export default function ChatPage() {
 
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll to bottom whenever messages change
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -164,6 +171,9 @@ export default function ChatPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        // Roll back the optimistic message on failure
+        setMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
+        setPrompt(currentPrompt);
         throw new Error(data.error || "Failed to send message");
       }
 
@@ -207,7 +217,7 @@ export default function ChatPage() {
               value={newThreadTitle}
               onChange={(event) => setNewThreadTitle(event.target.value)}
               placeholder="New thread title"
-              className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+              className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
             />
             <button
               type="submit"
@@ -283,6 +293,8 @@ export default function ChatPage() {
                 </article>
               ))
             )}
+            {/* Scroll anchor */}
+            <div ref={messagesEndRef} />
           </div>
 
           {messagesError && (
@@ -296,7 +308,7 @@ export default function ChatPage() {
                 onChange={(event) => setPrompt(event.target.value)}
                 placeholder={activeThread ? "Ask about this book..." : "Create/select a thread first"}
                 disabled={!activeThread || sending}
-                className="flex-1 bg-[#15100C] border border-[#2C1810] rounded px-4 py-2.5 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] disabled:opacity-50"
+                className="flex-1 bg-[#15100C] border border-[#2C1810] rounded px-4 py-2.5 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] disabled:opacity-50"
               />
               <button
                 type="submit"

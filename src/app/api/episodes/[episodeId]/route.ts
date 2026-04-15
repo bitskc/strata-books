@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { books, episodes, userProgress, users } from "../../../../../shared/schema";
+import { parseMostQuotedPassages } from "@/lib/quotes";
 
 export async function GET(
   _req: NextRequest,
@@ -37,6 +38,9 @@ export async function GET(
       chapterRef: episodes.chapterRef,
       durationSeconds: episodes.durationSeconds,
       audioUrlFull: episodes.audioUrlFull,
+      audioUrlStandard: episodes.audioUrlStandard,
+      audioUrlEssentials: episodes.audioUrlEssentials,
+      audioUrlHighlights: episodes.audioUrlHighlights,
       transcript: episodes.transcript,
       transcriptStandard: episodes.transcriptStandard,
       transcriptEssentials: episodes.transcriptEssentials,
@@ -45,6 +49,7 @@ export async function GET(
       status: episodes.status,
       sceneMood: episodes.sceneMood,
       mustRead: episodes.mustRead,
+      mostQuotedPassages: episodes.mostQuotedPassages,
       bookTitle: books.title,
       bookAuthor: books.author,
     })
@@ -95,7 +100,10 @@ export async function GET(
       : null;
 
   return NextResponse.json({
-    episode,
+    episode: {
+      ...episode,
+      mostQuotedPassages: parseMostQuotedPassages(episode.mostQuotedPassages),
+    },
     progress: progress ?? null,
     navigation: {
       previousEpisodeId: previousEpisode?.id ?? null,

@@ -3,12 +3,14 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "../../shared/schema";
 
-function getTier(user: User): "free" | "pro" {
-  return user.user_metadata?.tier === "pro" ? "pro" : "free";
+function getTier(_user: User): "free" | "pro" {
+  // New profiles always start as free — Stripe webhook upgrades after payment
+  return "free";
 }
 
 function getIsAdmin(user: User): boolean {
-  return user.app_metadata?.isAdmin === true || user.user_metadata?.isAdmin === true;
+  // Only trust app_metadata (server-set) — never user_metadata (user-writable)
+  return user.app_metadata?.isAdmin === true;
 }
 
 function getName(user: User): string | null {

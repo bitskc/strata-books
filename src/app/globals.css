@@ -5,10 +5,14 @@
 :root {
   --background: #0F0B08;
   --foreground: #F5F0E8;
+  /* Minimum 4.5:1 contrast on #0F0B08 background */
+  --muted: #A69A8A;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
   font-family: Georgia, Cambria, "Times New Roman", serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }

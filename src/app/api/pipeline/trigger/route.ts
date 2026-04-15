@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs } from "../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
+import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
@@ -10,10 +10,8 @@ import { eq } from "drizzle-orm";
 const DEFAULT_MAX_CHARS = 50000;
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAdmin();
+  if (response) return response;
 
   const body = await req.json();
   const { gutenbergUrl, maxChars } = body;

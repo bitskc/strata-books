@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { requirePro } from "@/lib/api-auth";
 import { books, episodes, notes, users } from "../../../../shared/schema";
+
+const MAX_LIMIT = 100;
+const DEFAULT_LIMIT = 50;
 
 async function getProfileId(authUserId: string): Promise<number | null> {
   const [profile] = await db
@@ -15,14 +18,8 @@ async function getProfileId(authUserId: string): Promise<number | null> {
 }
 
 export async function GET(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (session.tier !== "pro") {
-    return NextResponse.json({ error: "Notes require Pro" }, { status: 403 });
-  }
+  const { session, response } = await requirePro("Notes require Pro");
+  if (response) return response;
 
   const profileId = await getProfileId(session.userId);
   if (!profileId) {
@@ -31,6 +28,8 @@ export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   const episodeId = url.searchParams.get("episodeId");
+  const limit = Math.min(MAX_LIMIT, Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
 
   const filters = [eq(notes.userId, profileId)];
   if (episodeId && !Number.isNaN(Number(episodeId))) {
@@ -55,20 +54,16 @@ export async function GET(req: NextRequest) {
     .innerJoin(books, eq(notes.bookId, books.id))
     .innerJoin(episodes, eq(notes.episodeId, episodes.id))
     .where(filters.length > 1 ? and(...filters) : filters[0])
-    .orderBy(desc(notes.updatedAt));
+    .orderBy(desc(notes.updatedAt))
+    .limit(limit)
+    .offset(offset);
 
-  return NextResponse.json({ notes: noteRows });
+  return NextResponse.json({ notes: noteRows, limit, offset });
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (session.tier !== "pro") {
-    return NextResponse.json({ error: "Notes require Pro" }, { status: 403 });
-  }
+  const { session, response } = await requirePro("Notes require Pro");
+  if (response) return response;
 
   const profileId = await getProfileId(session.userId);
   if (!profileId) {
@@ -93,6 +88,17 @@ export async function POST(req: NextRequest) {
   const trimmedAnnotation = annotation.trim();
   if (!trimmedAnnotation) {
     return NextResponse.json({ error: "Annotation cannot be empty" }, { status: 400 });
+  }
+
+  // Verify episode belongs to the specified book
+  const [episode] = await db
+    .select({ id: episodes.id })
+    .from(episodes)
+    .where(and(eq(episodes.id, episodeId), eq(episodes.bookId, bookId)))
+    .limit(1);
+
+  if (!episode) {
+    return NextResponse.json({ error: "Episode not found in this book" }, { status: 404 });
   }
 
   const [note] = await db

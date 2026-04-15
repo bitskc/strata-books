@@ -2,9 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { ensureUserProfileFromAuthUser } from "@/lib/user-profile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+// 10 sign-up attempts per IP per minute
+const SIGNUP_RATE_LIMIT = 10;
+const SIGNUP_WINDOW_MS = 60_000;
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const { allowed } = checkRateLimit(`signup:${ip}`, SIGNUP_RATE_LIMIT, SIGNUP_WINDOW_MS);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: 429 }
+      );
+    }
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: "Auth is not configured yet. Add Supabase env vars to enable sign up." },

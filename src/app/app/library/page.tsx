@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
+import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 
 interface LibraryBook {
@@ -30,7 +31,7 @@ interface LibraryBook {
   } | null;
 }
 
-export default function LibraryPage() {
+function LibraryContent() {
   const { user, loading } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -259,13 +260,11 @@ export default function LibraryPage() {
   );
 }
 
-function formatTime(positionSeconds: number): string {
-  const hours = Math.floor(positionSeconds / 3600);
-  const minutes = Math.floor((positionSeconds % 3600) / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  return `${minutes}m`;
+export default function LibraryPage() {
+  return (
+    <Suspense>
+      <LibraryContent />
+    </Suspense>
+  );
 }
+

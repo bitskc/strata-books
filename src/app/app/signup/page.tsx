@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import AuthForm from "@/components/ui/auth-form";
 import { useSession } from "@/lib/session-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -19,9 +20,9 @@ export default function SignUpPage() {
     <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-10">
-          <a href="/" className="text-3xl font-serif font-bold text-[#C9A84C]">
+          <Link href="/" className="text-3xl font-serif font-bold text-[#C9A84C]">
             Strata
-          </a>
+          </Link>
           <p className="text-[#8B7D6B] mt-2 text-sm">
             Join thousands discovering the classics.
           </p>

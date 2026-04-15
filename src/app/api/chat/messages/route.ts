@@ -4,6 +4,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { chatMessages, chatThreads, episodes, users } from "../../../../../shared/schema";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const MAX_PROMPT_LENGTH = 5_000;
+// 20 messages per user per minute
+const CHAT_RATE_LIMIT = 20;
+const CHAT_WINDOW_MS = 60_000;
+
+const MAX_MESSAGES_LIMIT = 200;
+const DEFAULT_MESSAGES_LIMIT = 100;
 
 async function getProfileId(authUserId: string): Promise<number | null> {
   const [profile] = await db
@@ -69,6 +78,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Valid threadId is required" }, { status: 400 });
   }
 
+  const url = new URL(req.url);
+  const limit = Math.min(MAX_MESSAGES_LIMIT, Number(url.searchParams.get("limit") ?? DEFAULT_MESSAGES_LIMIT));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
+
   const [thread] = await db
     .select({ id: chatThreads.id })
     .from(chatThreads)
@@ -88,9 +101,11 @@ export async function GET(req: NextRequest) {
     })
     .from(chatMessages)
     .where(eq(chatMessages.threadId, threadId))
-    .orderBy(asc(chatMessages.createdAt));
+    .orderBy(asc(chatMessages.createdAt))
+    .limit(limit)
+    .offset(offset);
 
-  return NextResponse.json({ messages });
+  return NextResponse.json({ messages, limit, offset });
 }
 
 export async function POST(req: NextRequest) {
@@ -115,6 +130,20 @@ export async function POST(req: NextRequest) {
   }
   if (typeof prompt !== "string" || !prompt.trim()) {
     return NextResponse.json({ error: "prompt is required" }, { status: 400 });
+  }
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return NextResponse.json(
+      { error: `Prompt must be ${MAX_PROMPT_LENGTH} characters or fewer` },
+      { status: 400 }
+    );
+  }
+
+  const { allowed } = checkRateLimit(`chat:${session.userId}`, CHAT_RATE_LIMIT, CHAT_WINDOW_MS);
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Too many messages. Please wait a moment before sending more." },
+      { status: 429 }
+    );
   }
 
   const [thread] = await db

@@ -77,9 +77,12 @@ export default function Home() {
               >
                 Listen Free — No Credit Card
               </Link>
-              <button className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors">
+              <a
+                href="#features"
+                className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors"
+              >
                 See How It Works
-              </button>
+              </a>
             </>
           )}
         </div>

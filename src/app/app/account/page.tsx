@@ -4,12 +4,19 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
+import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
+import {
+  DEFAULT_PREFERRED_VOICE,
+  VOICE_OPTIONS,
+  type PreferredVoice,
+} from "@/lib/voice-options";
 
 interface AccountSummary {
   profile: {
     email: string;
     name: string | null;
+    preferredVoice: PreferredVoice;
     tier: "free" | "pro";
     isAdmin: boolean;
     streakDays: number;
@@ -40,6 +47,8 @@ export default function AccountPage() {
   const [summaryError, setSummaryError] = useState("");
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState("");
   const [roleUpdateLoading, setRoleUpdateLoading] = useState(false);
   const [roleUpdateMessage, setRoleUpdateMessage] = useState("");
 
@@ -126,6 +135,34 @@ export default function AccountPage() {
     }
   }
 
+  async function updatePreferredVoice(preferredVoice: PreferredVoice) {
+    setVoiceSaving(true);
+    setVoiceMessage("");
+
+    try {
+      const res = await fetch("/api/account/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferredVoice }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update voice");
+      }
+
+      await refresh();
+      await fetchSummary();
+      setVoiceMessage("Voice preference saved.");
+    } catch (error) {
+      setVoiceMessage(
+        error instanceof Error ? error.message : "Failed to update voice"
+      );
+    } finally {
+      setVoiceSaving(false);
+    }
+  }
+
   useEffect(() => {
     if (!loading && !user) {
       router.push("/app/signin");
@@ -153,6 +190,8 @@ export default function AccountPage() {
   const tier = summary?.profile.tier ?? user.tier;
   const isAdmin = summary?.profile.isAdmin ?? user.isAdmin;
   const email = summary?.profile.email ?? user.email;
+  const preferredVoice =
+    summary?.profile.preferredVoice ?? user.preferredVoice ?? DEFAULT_PREFERRED_VOICE;
 
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
@@ -241,6 +280,46 @@ export default function AccountPage() {
             {tier === "free" && checkoutMessage && (
               <p className="text-xs text-[#8B7D6B] mt-3">{checkoutMessage}</p>
             )}
+          </div>
+
+          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+              Voice
+            </h2>
+            <p className="text-xs text-[#8B7D6B] mb-4">
+              Choose your preferred narration voice for upcoming personalized audio features.
+            </p>
+            <div className="space-y-2">
+              {VOICE_OPTIONS.map((voice) => {
+                const active = preferredVoice === voice.key;
+                return (
+                  <button
+                    key={voice.key}
+                    type="button"
+                    disabled={voiceSaving}
+                    onClick={() => {
+                      void updatePreferredVoice(voice.key);
+                    }}
+                    className={`w-full text-left rounded-md border px-4 py-3 transition-colors disabled:opacity-60 ${
+                      active
+                        ? "border-[#C9A84C] bg-[#C9A84C]/10"
+                        : "border-[#2C1810] hover:border-[#8B7D6B]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-sm text-[#F5F0E8] font-medium">{voice.label}</span>
+                      {active && (
+                        <span className="text-[10px] uppercase tracking-widest text-[#C9A84C]">
+                          Selected
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#8B7D6B] mt-1">{voice.subtitle}</p>
+                  </button>
+                );
+              })}
+            </div>
+            {voiceMessage && <p className="text-xs text-[#8B7D6B] mt-3">{voiceMessage}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -371,13 +450,3 @@ function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatTime(positionSeconds: number): string {
-  const hours = Math.floor(positionSeconds / 3600);
-  const minutes = Math.floor((positionSeconds % 3600) / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  return `${minutes}m`;
-}

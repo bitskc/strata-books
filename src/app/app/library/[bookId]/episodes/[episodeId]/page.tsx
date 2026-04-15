@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
 
@@ -15,6 +16,9 @@ interface EpisodeResponse {
     chapterRef: string | null;
     durationSeconds: number | null;
     audioUrlFull: string | null;
+    audioUrlStandard: string | null;
+    audioUrlEssentials: string | null;
+    audioUrlHighlights: string | null;
     transcript: string | null;
     transcriptStandard: string | null;
     transcriptEssentials: string | null;
@@ -23,6 +27,7 @@ interface EpisodeResponse {
     status: string;
     sceneMood: string | null;
     mustRead: boolean;
+    mostQuotedPassages: string[];
     bookTitle: string;
     bookAuthor: string;
   };
@@ -38,7 +43,34 @@ interface EpisodeResponse {
   tier: "free" | "pro";
 }
 
-type TranscriptMode = "full" | "standard" | "essentials" | "highlights";
+type PlaybackMode = "full" | "standard" | "essentials" | "highlights";
+
+const PLAYBACK_MODES: Array<{
+  key: PlaybackMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: "full",
+    label: "Full",
+    description: "Complete text with the full pacing of the episode.",
+  },
+  {
+    key: "standard",
+    label: "Standard",
+    description: "Minor trims for pace while keeping the full arc intact.",
+  },
+  {
+    key: "essentials",
+    label: "Essentials",
+    description: "Core narrative and main philosophical turns only.",
+  },
+  {
+    key: "highlights",
+    label: "Highlights",
+    description: "Landmark passages and most quotable moments only.",
+  },
+];
 
 export default function EpisodePlayerPage() {
   const params = useParams<{ bookId: string; episodeId: string }>();
@@ -52,7 +84,14 @@ export default function EpisodePlayerPage() {
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
   const [syncing, setSyncing] = useState(false);
-  const [transcriptMode, setTranscriptMode] = useState<TranscriptMode>("full");
+  const [playbackMode, setPlaybackMode] = useState<PlaybackMode>("full");
+  const [playbackMessage, setPlaybackMessage] = useState("");
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [sleepTimerLabel, setSleepTimerLabel] = useState<string | null>(null);
+  const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [noteText, setNoteText] = useState("");
   const [notesMessage, setNotesMessage] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -87,6 +126,8 @@ export default function EpisodePlayerPage() {
           setData(body);
           lastSyncedPositionRef.current = body.progress?.positionSeconds ?? 0;
           initialSeekAppliedRef.current = false;
+          setPlaybackMode("full");
+          setPlaybackMessage("");
         }
       } catch (error) {
         if (!cancelled) {
@@ -123,21 +164,160 @@ export default function EpisodePlayerPage() {
     return () => audio.removeEventListener("loadedmetadata", applyInitialSeek);
   }, [data]);
 
+  const playbackAssets = useMemo(() => {
+    if (!data) return null;
+
+    return {
+      full: {
+        transcript: data.episode.transcript,
+        audioUrl: data.episode.audioUrlFull,
+      },
+      standard: {
+        transcript: data.episode.transcriptStandard || data.episode.transcript,
+        audioUrl: data.episode.audioUrlStandard || data.episode.audioUrlFull,
+      },
+      essentials: {
+        transcript: data.episode.transcriptEssentials || data.episode.transcript,
+        audioUrl: data.episode.audioUrlEssentials || data.episode.audioUrlFull,
+      },
+      highlights: {
+        transcript: data.episode.transcriptHighlights || data.episode.transcript,
+        audioUrl: data.episode.audioUrlHighlights || data.episode.audioUrlFull,
+      },
+    };
+  }, [data]);
+
   const transcript = useMemo(() => {
     if (!data) return null;
 
-    switch (transcriptMode) {
-      case "standard":
-        return data.episode.transcriptStandard || data.episode.transcript;
-      case "essentials":
-        return data.episode.transcriptEssentials || data.episode.transcript;
-      case "highlights":
-        return data.episode.transcriptHighlights || data.episode.transcript;
-      case "full":
-      default:
-        return data.episode.transcript;
+    return playbackAssets?.[playbackMode].transcript ?? data.episode.transcript;
+  }, [data, playbackAssets, playbackMode]);
+
+  const activeAudioUrl = playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null;
+
+  const audioAvailability = useMemo(() => {
+    if (!data) return null;
+
+    return {
+      full: Boolean(data.episode.audioUrlFull),
+      standard: Boolean(data.episode.audioUrlStandard),
+      essentials: Boolean(data.episode.audioUrlEssentials),
+      highlights: Boolean(data.episode.audioUrlHighlights),
+    };
+  }, [data]);
+
+  function handlePlaybackModeChange(nextMode: PlaybackMode) {
+    const hasDedicatedAudio = nextMode === "full" || Boolean(audioAvailability?.[nextMode]);
+
+    setPlaybackMode(nextMode);
+    setPlaybackMessage(
+      hasDedicatedAudio
+        ? ""
+        : `${PLAYBACK_MODES.find((mode) => mode.key === nextMode)?.label} audio is not rendered yet. Playing the full track while showing the abridged text.`
+    );
+  }
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !activeAudioUrl) return;
+
+    const previousTime = audio.currentTime;
+    const wasPlaying = !audio.paused && !audio.ended;
+
+    audio.src = activeAudioUrl;
+    audio.load();
+
+    const restorePosition = () => {
+      if (previousTime > 0) {
+        audio.currentTime = previousTime;
+      }
+
+      if (wasPlaying) {
+        void audio.play().catch(() => {
+          // Ignore autoplay restrictions after source changes.
+        });
+      }
+    };
+
+    audio.addEventListener("loadedmetadata", restorePosition, { once: true });
+    return () => audio.removeEventListener("loadedmetadata", restorePosition);
+  }, [activeAudioUrl]);
+
+  // Wire play/pause/timeupdate events to state for custom player UI
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onEnded = () => setIsPlaying(false);
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime);
+    const onDurationChange = () => setAudioDuration(audio.duration || 0);
+    const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
+
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    audio.addEventListener("durationchange", onDurationChange);
+    audio.addEventListener("loadedmetadata", onLoadedMetadata);
+
+    return () => {
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+      audio.removeEventListener("durationchange", onDurationChange);
+      audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+    };
+  }, [data]);
+
+  function togglePlay() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      void audio.play();
+    } else {
+      audio.pause();
     }
-  }, [data, transcriptMode]);
+  }
+
+  function skip(seconds: number) {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + seconds));
+  }
+
+  function changePlaybackRate(rate: number) {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.playbackRate = rate;
+    setPlaybackRate(rate);
+  }
+
+  function setSleepTimer(minutes: number | null) {
+    if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+    sleepTimerRef.current = null;
+
+    if (minutes === null) {
+      setSleepTimerLabel(null);
+      return;
+    }
+
+    if (minutes === 0) {
+      // "End of episode" — pause when audio ends (already handled by onEnded)
+      setSleepTimerLabel("End of episode");
+      return;
+    }
+
+    const ms = minutes * 60 * 1000;
+    sleepTimerRef.current = setTimeout(() => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) audio.pause();
+      setSleepTimerLabel(null);
+    }, ms);
+    setSleepTimerLabel(`${minutes}m`);
+  }
 
   async function syncProgress(completed = false) {
     const audio = audioRef.current;
@@ -289,17 +469,56 @@ export default function EpisodePlayerPage() {
                   ? ` • ${Math.round(data.episode.durationSeconds / 60)} min`
                   : ""}
               </p>
+              {data.episode.mustRead && (
+                <div className="mt-4">
+                  <span className="inline-flex items-center rounded-full border border-[#C9A84C]/20 bg-[#C9A84C]/10 px-3 py-1 text-xs uppercase tracking-widest text-[#C9A84C]">
+                    Must Read scene
+                  </span>
+                </div>
+              )}
             </header>
 
             <section className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 mb-8">
-              {data.episode.audioUrlFull ? (
+              {activeAudioUrl ? (
                 <>
+                  <div className="mb-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+                    {PLAYBACK_MODES.map((mode) => {
+                      const active = playbackMode === mode.key;
+                      const dedicatedAudioReady = mode.key === "full" || Boolean(audioAvailability?.[mode.key]);
+
+                      return (
+                        <button
+                          key={mode.key}
+                          type="button"
+                          onClick={() => handlePlaybackModeChange(mode.key)}
+                          className={`rounded-lg border px-4 py-3 text-left transition-colors ${
+                            active
+                              ? "border-[#C9A84C] bg-[#C9A84C]/10"
+                              : "border-[#2C1810] bg-[#15100C] hover:border-[#8B7D6B]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium text-[#F5F0E8]">{mode.label}</span>
+                            <span
+                              className={`text-[10px] uppercase tracking-widest ${
+                                dedicatedAudioReady ? "text-[#7AA37A]" : "text-[#8B7D6B]"
+                              }`}
+                            >
+                              {dedicatedAudioReady ? "Audio" : "Text only"}
+                            </span>
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-[#8B7D6B]">
+                            {mode.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <audio
                     ref={audioRef}
-                    controls
                     preload="metadata"
-                    className="w-full"
-                    src={data.episode.audioUrlFull}
+                    className="hidden"
                     onPause={() => {
                       void syncProgress(false);
                     }}
@@ -315,6 +534,114 @@ export default function EpisodePlayerPage() {
                     }}
                   />
 
+                  {/* Custom player shell */}
+                  <div className="space-y-3">
+                    {/* Progress bar */}
+                    <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
+                      <span className="tabular-nums w-10 text-right">{formatTime(currentTime)}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={audioDuration || 1}
+                        step={1}
+                        value={currentTime}
+                        onChange={(e) => {
+                          const audio = audioRef.current;
+                          if (audio) audio.currentTime = Number(e.target.value);
+                        }}
+                        aria-label="Seek"
+                        className="flex-1 h-1.5 accent-[#C9A84C] cursor-pointer"
+                      />
+                      <span className="tabular-nums w-10">{formatTime(audioDuration)}</span>
+                    </div>
+
+                    {/* Transport controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        {/* Skip back */}
+                        <button
+                          type="button"
+                          onClick={() => skip(-15)}
+                          aria-label="Skip back 15 seconds"
+                          className="flex items-center justify-center w-9 h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                        >
+                          −15
+                        </button>
+
+                        {/* Play/pause */}
+                        <button
+                          type="button"
+                          onClick={togglePlay}
+                          aria-label={isPlaying ? "Pause" : "Play"}
+                          className="flex items-center justify-center w-11 h-11 rounded-full bg-[#C9A84C] text-[#0F0B08] hover:bg-[#A88B3A] transition-colors font-bold text-lg"
+                        >
+                          {isPlaying ? "⏸" : "▶"}
+                        </button>
+
+                        {/* Skip forward */}
+                        <button
+                          type="button"
+                          onClick={() => skip(15)}
+                          aria-label="Skip forward 15 seconds"
+                          className="flex items-center justify-center w-9 h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                        >
+                          +15
+                        </button>
+                      </div>
+
+                      {/* Speed selector */}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-[#8B7D6B]">Speed</span>
+                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => changePlaybackRate(rate)}
+                            aria-label={`${rate}× speed`}
+                            aria-pressed={playbackRate === rate}
+                            className={`text-xs px-2 py-1 rounded transition-colors ${
+                              playbackRate === rate
+                                ? "bg-[#C9A84C] text-[#0F0B08] font-semibold"
+                                : "text-[#8B7D6B] hover:text-[#F5F0E8]"
+                            }`}
+                          >
+                            {rate}×
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Sleep timer */}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-[#8B7D6B]">Sleep</span>
+                        {([15, 30, 45, 0] as const).map((min) => {
+                          const label = min === 0 ? "End" : `${min}m`;
+                          const active = sleepTimerLabel === (min === 0 ? "End of episode" : `${min}m`);
+                          return (
+                            <button
+                              key={min}
+                              type="button"
+                              onClick={() => setSleepTimer(active ? null : min)}
+                              aria-label={min === 0 ? "Sleep at end of episode" : `Sleep timer: ${min} minutes`}
+                              aria-pressed={active}
+                              className={`text-xs px-2 py-1 rounded transition-colors ${
+                                active
+                                  ? "bg-[#C9A84C]/20 text-[#C9A84C] border border-[#C9A84C]/40"
+                                  : "text-[#8B7D6B] hover:text-[#F5F0E8]"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                        {sleepTimerLabel && (
+                          <span className="text-[10px] text-[#C9A84C] uppercase tracking-widest">
+                            {sleepTimerLabel} set
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between gap-3 mt-4 text-sm">
                     <span className="text-[#8B7D6B]">
                       {data.progress?.completed
@@ -327,6 +654,10 @@ export default function EpisodePlayerPage() {
                       {syncing ? "Saving progress…" : "Progress sync ready"}
                     </span>
                   </div>
+
+                  {playbackMessage && (
+                    <p className="mt-3 text-xs text-[#8B7D6B]">{playbackMessage}</p>
+                  )}
                 </>
               ) : (
                 <p className="text-sm text-[#8B7D6B]">
@@ -338,29 +669,11 @@ export default function EpisodePlayerPage() {
             <section className="grid grid-cols-1 lg:grid-cols-[2fr,1fr] gap-8">
               <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
                 <div className="flex items-center justify-between gap-4 mb-5">
-                  <h2 className="text-xl font-serif font-semibold">Transcript</h2>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        ["full", "Full"],
-                        ["standard", "Standard"],
-                        ["essentials", "Essentials"],
-                        ["highlights", "Highlights"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setTranscriptMode(mode)}
-                        className={`px-3 py-1.5 rounded text-xs transition-colors ${
-                          transcriptMode === mode
-                            ? "bg-[#C9A84C] text-[#0F0B08]"
-                            : "bg-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8]"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <div>
+                    <h2 className="text-xl font-serif font-semibold">Transcript</h2>
+                    <p className="mt-1 text-xs uppercase tracking-widest text-[#8B7D6B]">
+                      {PLAYBACK_MODES.find((mode) => mode.key === playbackMode)?.label} mode
+                    </p>
                   </div>
                 </div>
 
@@ -376,6 +689,25 @@ export default function EpisodePlayerPage() {
                     {data.episode.commentary || "Commentary is still being generated for this episode."}
                   </p>
                 </div>
+
+                {data.episode.mostQuotedPassages.length > 0 && (
+                  <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                    <h2 className="text-xl font-serif font-semibold mb-4">Most quoted</h2>
+                    <div className="space-y-4">
+                      {data.episode.mostQuotedPassages.map((passage) => (
+                        <blockquote
+                          key={passage}
+                          className="border-l-2 border-[#C9A84C]/40 pl-4"
+                        >
+                          <p className="text-sm leading-7 text-[#D7CCBF]">&ldquo;{passage}&rdquo;</p>
+                          <footer className="mt-2 text-[11px] uppercase tracking-widest text-[#8B7D6B]">
+                            {data.episode.bookAuthor} • Episode {data.episode.episodeNumber}
+                          </footer>
+                        </blockquote>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
                   <h2 className="text-xl font-serif font-semibold mb-4">Navigation</h2>
@@ -421,7 +753,7 @@ export default function EpisodePlayerPage() {
                       value={noteText}
                       onChange={(event) => setNoteText(event.target.value)}
                       placeholder="Capture the idea, quote, or question worth revisiting..."
-                      className="w-full min-h-28 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                      className="w-full min-h-28 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
                     />
 
                     <div className="flex items-center justify-between gap-3 mt-4">
@@ -462,14 +794,14 @@ export default function EpisodePlayerPage() {
                       value={highlightText}
                       onChange={(event) => setHighlightText(event.target.value)}
                       placeholder="Paste the exact line or passage you want to keep..."
-                      className="w-full min-h-24 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                      className="w-full min-h-24 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
                     />
 
                     <textarea
                       value={highlightAnnotation}
                       onChange={(event) => setHighlightAnnotation(event.target.value)}
                       placeholder="Optional note: why this matters to you"
-                      className="mt-3 w-full min-h-20 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                      className="mt-3 w-full min-h-20 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
                     />
 
                     <div className="flex items-center justify-between gap-3 mt-4">
@@ -500,15 +832,4 @@ export default function EpisodePlayerPage() {
       </main>
     </div>
   );
-}
-
-function formatTime(positionSeconds: number): string {
-  const hours = Math.floor(positionSeconds / 3600);
-  const minutes = Math.floor((positionSeconds % 3600) / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  return `${minutes}m`;
 }

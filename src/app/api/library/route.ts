@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
-import { desc } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { requireAuth } from "@/lib/api-auth";
 import { books, episodes, userProgress, users } from "../../../../shared/schema";
-import { eq } from "drizzle-orm";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAuth();
+  if (response) return response;
 
   const [profile] = await db
     .select({ id: users.id })
@@ -37,18 +34,20 @@ export async function GET() {
     .from(books)
     .orderBy(desc(books.createdAt));
 
-  const episodeRows = await db
+  // Aggregate episode stats per book — avoids loading every episode row into memory
+  const aggRows = await db
     .select({
-      id: episodes.id,
       bookId: episodes.bookId,
-      title: episodes.title,
-      episodeNumber: episodes.episodeNumber,
-      status: episodes.status,
-      durationSeconds: episodes.durationSeconds,
-      audioUrlFull: episodes.audioUrlFull,
-      publishedAt: episodes.publishedAt,
+      totalEpisodes: sql<number>`count(${episodes.id})::int`,
+      readyEpisodes: sql<number>`count(${episodes.audioUrlFull})::int`,
+      totalDurationSeconds: sql<number>`coalesce(sum(${episodes.durationSeconds}), 0)::int`,
+      firstEpisodeTitle: sql<string | null>`min(case when ${episodes.episodeNumber} = 1 then ${episodes.title} end)`,
+      newestEpisodeTitle: sql<string | null>`max(case when ${episodes.audioUrlFull} is not null then ${episodes.title} end)`,
     })
-    .from(episodes);
+    .from(episodes)
+    .groupBy(episodes.bookId);
+
+  const aggByBook = new Map(aggRows.map((r) => [r.bookId, r]));
 
   const progressRows = await db
     .select({
@@ -61,13 +60,6 @@ export async function GET() {
     .from(userProgress)
     .where(eq(userProgress.userId, profile.id));
 
-  const episodesByBook = new Map<number, typeof episodeRows>();
-  for (const episode of episodeRows) {
-    const current = episodesByBook.get(episode.bookId) ?? [];
-    current.push(episode);
-    episodesByBook.set(episode.bookId, current);
-  }
-
   const progressByBook = new Map<number, typeof progressRows[number]>();
   for (const row of progressRows) {
     const current = progressByBook.get(row.bookId);
@@ -77,26 +69,18 @@ export async function GET() {
   }
 
   const library = bookRows.map((book) => {
-    const bookEpisodes = (episodesByBook.get(book.id) ?? []).sort(
-      (left, right) => left.episodeNumber - right.episodeNumber
-    );
-    const readyEpisodes = bookEpisodes.filter((episode) => episode.audioUrlFull);
-    const latestProgress = progressByBook.get(book.id) ?? null;
+    const agg = aggByBook.get(book.id);
+    const readyEpisodes = agg?.readyEpisodes ?? 0;
 
     return {
       ...book,
-      totalEpisodes: bookEpisodes.length,
-      readyEpisodes: readyEpisodes.length,
-      freePreviewEpisodes: Math.min(3, readyEpisodes.length),
-      firstEpisodeTitle: bookEpisodes[0]?.title ?? null,
-      newestEpisodeTitle: readyEpisodes.at(-1)?.title ?? null,
-      estimatedHours: Math.round(
-        bookEpisodes.reduce(
-          (sum, episode) => sum + (episode.durationSeconds ?? 0),
-          0
-        ) / 3600
-      ),
-      progress: latestProgress,
+      totalEpisodes: agg?.totalEpisodes ?? 0,
+      readyEpisodes,
+      freePreviewEpisodes: Math.min(3, readyEpisodes),
+      firstEpisodeTitle: agg?.firstEpisodeTitle ?? null,
+      newestEpisodeTitle: agg?.newestEpisodeTitle ?? null,
+      estimatedHours: Math.round((agg?.totalDurationSeconds ?? 0) / 3600),
+      progress: progressByBook.get(book.id) ?? null,
     };
   });
 

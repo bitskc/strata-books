@@ -1,7 +1,7 @@
 import { inngest } from "@/lib/inngest/client";
 import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs } from "../../../shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, ne, and } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
 import { segmentBook, generateCommentary, generateAbridgments } from "@/lib/pipeline/claude";
 import {
@@ -9,7 +9,7 @@ import {
   generateEpisodeAtmosphere,
 } from "@/lib/pipeline/elevenlabs";
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
-import type { StepLog } from "@/lib/pipeline/runner";
+import type { StepLog } from "@/lib/pipeline/types";
 
 // ---------------------------------------------------------------------------
 // Helpers (mirrors runner.ts helpers)
@@ -66,6 +66,32 @@ export const pipelineRun = inngest.createFunction(
     retries: 2,
     // Allow up to 2 hours for a full book
     timeouts: { finish: "2h" },
+    onFailure: async ({ event, error }: any) => {
+      const { bookId, jobId } = event.data as { bookId: number; jobId: number };
+      const message =
+        error instanceof Error ? error.message : String(error ?? "Unknown failure");
+
+      await Promise.all([
+        db
+          .update(pipelineJobs)
+          .set({
+            status: "error",
+            errorMessage: message,
+            completedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(pipelineJobs.id, jobId)),
+        db
+          .update(books)
+          .set({ status: "error", updatedAt: new Date() })
+          .where(eq(books.id, bookId)),
+        // Mark any partial episodes as error so they don't appear as playable
+        db
+          .update(episodes)
+          .set({ status: "error", updatedAt: new Date() })
+          .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready"))),
+      ]);
+    },
   },
   async ({ event, step }: any) => {
     const { bookId, jobId, maxChars } = event.data as {

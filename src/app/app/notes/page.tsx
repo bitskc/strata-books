@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatTimeClock as formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
 
@@ -159,16 +160,4 @@ export default function NotesPage() {
       </main>
     </div>
   );
-}
-
-function formatTime(positionSeconds: number): string {
-  const hours = Math.floor(positionSeconds / 3600);
-  const minutes = Math.floor((positionSeconds % 3600) / 60);
-  const seconds = positionSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }

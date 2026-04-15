@@ -137,13 +137,41 @@ export default function PipelinePage() {
     }
   }, []);
 
+  const hasActiveJobs = (jobList: typeof jobs) =>
+    jobList.some((j) => j.jobStatus === "pending" || j.jobStatus === "running");
+
   useEffect(() => {
     fetchJobs();
     pollingRef.current = setInterval(fetchJobs, 5000);
+
+    // Stop polling when tab is backgrounded; resume when it becomes visible again
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (pollingRef.current) clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      } else {
+        void fetchJobs();
+        pollingRef.current = setInterval(fetchJobs, 5000);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [fetchJobs]);
+
+  // Stop polling when no active/pending jobs remain
+  useEffect(() => {
+    if (!hasActiveJobs(jobs) && pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    } else if (hasActiveJobs(jobs) && !pollingRef.current && !document.hidden) {
+      pollingRef.current = setInterval(fetchJobs, 5000);
+    }
+  }, [jobs, fetchJobs]);
 
   useEffect(() => {
     if (expandedJob !== null) {
@@ -210,7 +238,7 @@ export default function PipelinePage() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.gutenberg.org/ebooks/28054"
-              className="flex-1 bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] text-sm transition-colors"
+              className="flex-1 bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] text-sm transition-colors"
             />
             <button
               type="submit"
@@ -226,7 +254,7 @@ export default function PipelinePage() {
             <select
               value={maxChars}
               onChange={(e) => setMaxChars(Number(e.target.value))}
-              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-xs focus:outline-none focus:border-[#C9A84C] transition-colors"
+              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
             >
               {CHAR_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>

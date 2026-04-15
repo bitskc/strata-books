@@ -3,13 +3,14 @@ import { db } from "@/lib/db";
 import { users } from "../../shared/schema";
 import { eq } from "drizzle-orm";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { ensureUserProfileFromAuthUser } from "@/lib/user-profile";
+import { DEFAULT_PREFERRED_VOICE, type PreferredVoice } from "@/lib/voice-options";
 
 export interface SessionPayload {
   userId: string;
   email: string;
   tier: "free" | "pro";
   isAdmin: boolean;
+  preferredVoice: PreferredVoice;
 }
 
 /**
@@ -31,12 +32,15 @@ export async function getSession(): Promise<SessionPayload | null> {
 
   if (error || !user) return null;
 
-  await ensureUserProfileFromAuthUser(user);
+  // ensureUserProfileFromAuthUser is intentionally NOT called here.
+  // Profile creation happens only at signup (src/app/api/auth/signup/route.ts).
+  // Calling it on every authenticated request causes unnecessary DB writes.
 
   const [profile] = await db
     .select({
       tier: users.tier,
       isAdmin: users.isAdmin,
+      preferredVoice: users.preferredVoice,
     })
     .from(users)
     .where(eq(users.authId, user.id))
@@ -49,5 +53,6 @@ export async function getSession(): Promise<SessionPayload | null> {
     email: user.email ?? "",
     tier: profile.tier,
     isAdmin: profile.isAdmin,
+    preferredVoice: (profile.preferredVoice as PreferredVoice) ?? DEFAULT_PREFERRED_VOICE,
   };
 }

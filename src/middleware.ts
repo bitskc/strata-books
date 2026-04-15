@@ -68,14 +68,13 @@ export async function middleware(req: NextRequest) {
 
     if (authUser) {
       // Middleware runs in Edge runtime; avoid direct DB access here.
-      const metaTier = authUser.user_metadata?.tier;
-      if (metaTier === "pro") {
+      // Read tier from app_metadata (server-set by Stripe webhook), not user_metadata.
+      if (authUser.app_metadata?.tier === "pro") {
         tier = "pro";
       }
 
-      const appIsAdmin = authUser.app_metadata?.isAdmin;
-      const userIsAdmin = authUser.user_metadata?.isAdmin;
-      isAdmin = appIsAdmin === true || userIsAdmin === true;
+      // Only trust app_metadata (server-set) — never user_metadata (user-writable)
+      isAdmin = authUser.app_metadata?.isAdmin === true;
     }
   }
 

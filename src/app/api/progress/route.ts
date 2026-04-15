@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
-import { userProgress, users } from "../../../../shared/schema";
+import { requireAuth } from "@/lib/api-auth";
+import { episodes, userProgress, users } from "../../../../shared/schema";
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAuth();
+  if (response) return response;
 
   const body = await req.json();
   const { bookId, episodeId, positionSeconds, completed = false } = body;
@@ -34,37 +32,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
-  const [existing] = await db
-    .select({ id: userProgress.id })
-    .from(userProgress)
-    .where(
-      and(
-        eq(userProgress.userId, profile.id),
-        eq(userProgress.bookId, bookId),
-        eq(userProgress.episodeId, episodeId)
-      )
-    )
+  // Verify episode belongs to the specified book
+  const [episode] = await db
+    .select({ id: episodes.id })
+    .from(episodes)
+    .where(and(eq(episodes.id, episodeId), eq(episodes.bookId, bookId)))
     .limit(1);
 
-  if (existing) {
-    await db
-      .update(userProgress)
-      .set({
-        positionSeconds,
-        completed,
-        updatedAt: new Date(),
-      })
-      .where(eq(userProgress.id, existing.id));
-  } else {
-    await db.insert(userProgress).values({
+  if (!episode) {
+    return NextResponse.json({ error: "Episode not found in this book" }, { status: 404 });
+  }
+
+  await db
+    .insert(userProgress)
+    .values({
       userId: profile.id,
       bookId,
       episodeId,
       positionSeconds,
       completed,
       updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [userProgress.userId, userProgress.bookId, userProgress.episodeId],
+      set: { positionSeconds, completed, updatedAt: new Date() },
     });
-  }
 
   return NextResponse.json({ success: true });
 }

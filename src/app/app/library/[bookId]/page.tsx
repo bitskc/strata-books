@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
 
@@ -14,6 +15,7 @@ interface EpisodeDetail {
   durationSeconds: number | null;
   status: string;
   mustRead: boolean;
+  mostQuotedPassages: string[];
   sceneMood: string | null;
   audioUrlFull: string | null;
   publishedAt: string | null;
@@ -47,6 +49,7 @@ export default function BookDetailPage() {
   const [detail, setDetail] = useState<BookDetailResponse | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
+  const [mustReadOnly, setMustReadOnly] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -103,6 +106,21 @@ export default function BookDetailPage() {
 
   if (!user) return null;
 
+  const visibleEpisodes = mustReadOnly
+    ? (detail?.episodes ?? []).filter((episode) => episode.mustRead)
+    : detail?.episodes ?? [];
+
+  const featuredQuotes = (detail?.episodes ?? [])
+    .flatMap((episode) =>
+      episode.mostQuotedPassages.slice(0, 2).map((passage) => ({
+        episodeId: episode.id,
+        episodeNumber: episode.episodeNumber,
+        episodeTitle: episode.title,
+        passage,
+      }))
+    )
+    .slice(0, 6);
+
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
       <AppNav active="library" />
@@ -146,6 +164,9 @@ export default function BookDetailPage() {
                 <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
                   {detail.book.totalEpisodes || detail.episodes.length} total episodes
                 </span>
+                <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
+                  {detail.episodes.filter((episode) => episode.mustRead).length} must-read moments
+                </span>
                 {detail.book.isSleepRated && (
                   <span className="bg-[#C9A84C]/10 text-[#C9A84C] text-xs px-3 py-1 rounded-full border border-[#C9A84C]/20">
                     Sleep-rated
@@ -159,13 +180,68 @@ export default function BookDetailPage() {
               </div>
             </header>
 
+            {featuredQuotes.length > 0 && (
+              <section className="mb-8 bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                <div className="flex items-center justify-between gap-4 mb-5">
+                  <div>
+                    <h2 className="text-xl font-serif font-semibold text-[#F5F0E8]">
+                      Most quoted passages
+                    </h2>
+                    <p className="text-sm text-[#8B7D6B] mt-1">
+                      Landmark lines surfaced by the pipeline for quick re-entry points.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {featuredQuotes.map((quote) => (
+                    <Link
+                      key={`${quote.episodeId}-${quote.passage}`}
+                      href={`/app/library/${params.bookId}/episodes/${quote.episodeId}`}
+                      className="block rounded-lg border border-[#2C1810] bg-[#15100C] px-4 py-4 hover:border-[#C9A84C]/40 transition-colors"
+                    >
+                      <p className="text-sm leading-7 text-[#D7CCBF]">&ldquo;{quote.passage}&rdquo;</p>
+                      <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mt-3">
+                        Episode {quote.episodeNumber}: {quote.episodeTitle}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <section className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-serif font-semibold text-[#F5F0E8]">Episodes</h2>
+                  <p className="text-sm text-[#8B7D6B] mt-1">
+                    Browse the full sequence or focus only on pivotal scenes.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMustReadOnly((current) => !current)}
+                  className={`rounded-full border px-4 py-2 text-xs uppercase tracking-widest transition-colors ${
+                    mustReadOnly
+                      ? "border-[#C9A84C] bg-[#C9A84C]/10 text-[#C9A84C]"
+                      : "border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8]"
+                  }`}
+                >
+                  {mustReadOnly ? "Showing Must Read" : "Show Must Read Only"}
+                </button>
+              </div>
+
               {detail.episodes.length === 0 ? (
                 <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 text-sm text-[#8B7D6B]">
                   This book doesn&apos;t have episode records yet.
                 </div>
+              ) : visibleEpisodes.length === 0 ? (
+                <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 text-sm text-[#8B7D6B]">
+                  No episodes in this book are tagged as must-read yet.
+                </div>
               ) : (
-                detail.episodes.map((episode) => (
+                visibleEpisodes.map((episode) => (
                   <article
                     key={episode.id}
                     className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
@@ -193,6 +269,11 @@ export default function BookDetailPage() {
                           {episode.progress.completed
                             ? "Completed"
                             : `Resume from ${formatTime(episode.progress.positionSeconds)}`}
+                        </p>
+                      )}
+                      {episode.mostQuotedPassages.length > 0 && (
+                        <p className="text-sm text-[#D7CCBF] mt-3 line-clamp-2">
+                          &ldquo;{episode.mostQuotedPassages[0]}&rdquo;
                         </p>
                       )}
                     </div>
@@ -224,15 +305,4 @@ export default function BookDetailPage() {
       </main>
     </div>
   );
-}
-
-function formatTime(positionSeconds: number): string {
-  const hours = Math.floor(positionSeconds / 3600);
-  const minutes = Math.floor((positionSeconds % 3600) / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  return `${minutes}m`;
 }
