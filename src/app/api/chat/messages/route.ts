@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { chatMessages, chatThreads, episodes, users } from "../../../../../shared/schema";
+import { books, chatMessages, chatThreads, episodes, users } from "../../../../../shared/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const MAX_PROMPT_LENGTH = 5_000;
@@ -13,6 +13,14 @@ const CHAT_WINDOW_MS = 60_000;
 
 const MAX_MESSAGES_LIMIT = 200;
 const DEFAULT_MESSAGES_LIMIT = 100;
+
+// How many recent turns to include as conversation history
+const HISTORY_TURNS = 20;
+// Total character cap for book knowledge injected into the system prompt
+const MAX_BOOK_CONTEXT_CHARS = 80_000;
+// Per-episode caps
+const MAX_TRANSCRIPT_CHARS_PER_EPISODE = 3_000;
+const MAX_COMMENTARY_CHARS_PER_EPISODE = 1_000;
 
 async function getProfileId(authUserId: string): Promise<number | null> {
   const [profile] = await db
@@ -35,24 +43,44 @@ function buildFallbackReply(userPrompt: string): string {
   ].join("\n");
 }
 
-async function generateAssistantReply(prompt: string, context?: string): Promise<string> {
+function buildSystemPrompt(bookTitle: string, author: string, bookContext: string): string {
+  return [
+    `You are a literary guide and intellectual companion for "${bookTitle}" by ${author}, available through Strata.`,
+    "",
+    "You have studied this book in depth — every episode, passage, character arc, philosophical argument, and piece of commentary in Strata's processed edition is known to you. The full book content is provided below so you can answer specific questions with precision and textual grounding.",
+    "",
+    "Your role:",
+    `- Answer questions about "${bookTitle}" with depth, specificity, and textual evidence drawn from the passages below`,
+    "- Help readers apply the book's ideas to their own lives, relationships, faith, work, and modern circumstances",
+    "- Connect the book's themes to other literature, philosophy, history, theology, or current events when it enriches the conversation",
+    "- Draw freely on your broad general knowledge — you are not restricted to the book alone",
+    "- Be warm, thoughtful, and Socratic; ask a good follow-up question when it would help the reader go deeper",
+    "- Keep responses focused: 2–4 paragraphs unless the question genuinely demands more",
+    "",
+    "---",
+    "",
+    `FULL BOOK KNOWLEDGE — "${bookTitle}"`,
+    "",
+    bookContext,
+  ].join("\n");
+}
+
+async function generateAssistantReply(
+  conversationMessages: { role: "user" | "assistant"; content: string }[],
+  systemPrompt: string,
+): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
-    return buildFallbackReply(prompt);
+    const lastUser = [...conversationMessages].reverse().find((m) => m.role === "user");
+    return buildFallbackReply(lastUser?.content ?? "");
   }
 
   const client = new Anthropic({ apiKey });
   const response = await client.messages.create({
     model: "claude-haiku-4-5",
-    max_tokens: 800,
-    messages: [
-      {
-        role: "user",
-        content: context
-          ? `Episode context:\n${context}\n\nUser question: ${prompt}`
-          : prompt,
-      },
-    ],
+    max_tokens: 1_024,
+    system: systemPrompt,
+    messages: conversationMessages,
   });
 
   const first = response.content[0];
@@ -149,6 +177,7 @@ export async function POST(req: NextRequest) {
   const [thread] = await db
     .select({
       id: chatThreads.id,
+      bookId: chatThreads.bookId,
       episodeId: chatThreads.episodeId,
     })
     .from(chatThreads)
@@ -169,34 +198,78 @@ export async function POST(req: NextRequest) {
     content: trimmedPrompt,
   });
 
-  let episodeContext = "";
-  if (thread.episodeId) {
-    const [episode] = await db
+  // --- Build book-level knowledge for the system prompt ---
+  let bookTitle = "this book";
+  let bookAuthor = "the author";
+  let bookContext = "";
+
+  if (thread.bookId) {
+    const [book] = await db
+      .select({ title: books.title, author: books.author })
+      .from(books)
+      .where(eq(books.id, thread.bookId))
+      .limit(1);
+
+    if (book) {
+      bookTitle = book.title;
+      bookAuthor = book.author;
+    }
+
+    // Load all episodes for this book, ordered, and build context up to the char cap
+    const allEpisodes = await db
       .select({
+        episodeNumber: episodes.episodeNumber,
         title: episodes.title,
         transcriptEssentials: episodes.transcriptEssentials,
+        transcript: episodes.transcript,
         commentary: episodes.commentary,
       })
       .from(episodes)
-      .where(eq(episodes.id, thread.episodeId))
-      .limit(1);
+      .where(eq(episodes.bookId, thread.bookId))
+      .orderBy(asc(episodes.episodeNumber));
 
-    if (episode) {
-      episodeContext = [
-        `Episode: ${episode.title}`,
-        episode.transcriptEssentials
-          ? `Essentials:\n${episode.transcriptEssentials.slice(0, 2000)}`
-          : "",
-        episode.commentary
-          ? `Commentary:\n${episode.commentary.slice(0, 1000)}`
-          : "",
+    const parts: string[] = [];
+    let totalChars = 0;
+
+    for (const ep of allEpisodes) {
+      const rawText = ep.transcriptEssentials ?? ep.transcript ?? "";
+      const transcriptSnip = rawText.slice(0, MAX_TRANSCRIPT_CHARS_PER_EPISODE);
+      const commentarySnip = ep.commentary
+        ? ep.commentary.slice(0, MAX_COMMENTARY_CHARS_PER_EPISODE)
+        : "";
+
+      const piece = [
+        `[Episode ${ep.episodeNumber}: ${ep.title}]`,
+        transcriptSnip,
+        commentarySnip ? `Commentary: ${commentarySnip}` : "",
       ]
         .filter(Boolean)
-        .join("\n\n");
+        .join("\n");
+
+      if (totalChars + piece.length > MAX_BOOK_CONTEXT_CHARS) break;
+      parts.push(piece);
+      totalChars += piece.length;
     }
+
+    bookContext = parts.join("\n\n---\n\n");
   }
 
-  const assistantReply = await generateAssistantReply(trimmedPrompt, episodeContext);
+  const systemPrompt = buildSystemPrompt(bookTitle, bookAuthor, bookContext);
+
+  // --- Fetch recent conversation history (includes the user message just inserted) ---
+  const recentRows = await db
+    .select({ role: chatMessages.role, content: chatMessages.content })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId))
+    .orderBy(asc(chatMessages.createdAt))
+    .limit(HISTORY_TURNS);
+
+  const conversationMessages = recentRows.map((row) => ({
+    role: row.role as "user" | "assistant",
+    content: row.content,
+  }));
+
+  const assistantReply = await generateAssistantReply(conversationMessages, systemPrompt);
 
   const [assistantMessage] = await db
     .insert(chatMessages)
