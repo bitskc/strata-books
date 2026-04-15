@@ -38,6 +38,8 @@ export default function AccountPage() {
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState("");
   const [roleUpdateLoading, setRoleUpdateLoading] = useState(false);
   const [roleUpdateMessage, setRoleUpdateMessage] = useState("");
 
@@ -93,6 +95,34 @@ export default function AccountPage() {
       );
     } finally {
       setRoleUpdateLoading(false);
+    }
+  }
+
+  async function startCheckout() {
+    setCheckoutLoading(true);
+    setCheckoutMessage("");
+
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to start checkout");
+      }
+
+      if (!data.checkoutUrl || typeof data.checkoutUrl !== "string") {
+        throw new Error("Checkout URL missing from response");
+      }
+
+      window.location.href = data.checkoutUrl;
+    } catch (error) {
+      setCheckoutMessage(
+        error instanceof Error ? error.message : "Unable to start checkout"
+      );
+    } finally {
+      setCheckoutLoading(false);
     }
   }
 
@@ -196,11 +226,21 @@ export default function AccountPage() {
                 </p>
               </div>
               {tier === "free" && (
-                <button className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors">
-                  Upgrade to Pro
+                <button
+                  type="button"
+                  onClick={() => {
+                    void startCheckout();
+                  }}
+                  disabled={checkoutLoading}
+                  className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {checkoutLoading ? "Opening checkout..." : "Upgrade to Pro"}
                 </button>
               )}
             </div>
+            {tier === "free" && checkoutMessage && (
+              <p className="text-xs text-[#8B7D6B] mt-3">{checkoutMessage}</p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
