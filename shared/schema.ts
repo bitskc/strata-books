@@ -115,6 +115,7 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   episodesDone: integer("episodes_done").notNull().default(0),
   errorMessage: text("error_message"),
   maxChars: integer("max_chars"),
+  llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

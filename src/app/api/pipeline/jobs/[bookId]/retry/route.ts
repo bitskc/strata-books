@@ -45,15 +45,16 @@ export async function POST(
     .set({ status: "pending", updatedAt: new Date() })
     .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
 
-  // Look up maxChars from the most recent job for this book so retries use the same scope
+  // Look up maxChars and llmProvider from the most recent job for this book so retries use the same config
   const [prevJob] = await db
-    .select({ maxChars: pipelineJobs.maxChars })
+    .select({ maxChars: pipelineJobs.maxChars, llmProvider: pipelineJobs.llmProvider })
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
     .orderBy(desc(pipelineJobs.createdAt))
     .limit(1);
 
   const maxChars = prevJob?.maxChars ?? null;
+  const llmProvider = prevJob?.llmProvider ?? "anthropic";
 
   // Create a new job record for this retry
   const [job] = await db
@@ -64,13 +65,14 @@ export async function POST(
       currentStep: "queued",
       stepsLog: [],
       maxChars,
+      llmProvider,
     })
     .returning({ id: pipelineJobs.id });
 
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId, jobId: job.id, ...(maxChars ? { maxChars } : {}) },
+      data: { bookId, jobId: job.id, ...(maxChars ? { maxChars } : {}), llmProvider },
     });
   } catch {
     await db

@@ -101,6 +101,9 @@ export default function PipelinePage() {
   const [showFullBookConfirm, setShowFullBookConfirm] = useState(false);
   const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null }[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
+  const [llmProvider, setLlmProvider] = useState("anthropic");
+  const [llmProviders, setLlmProviders] = useState<{ value: string; label: string; description: string; available: boolean }[]>([]);
+  const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
@@ -131,6 +134,26 @@ export default function PipelinePage() {
       // ignore
     } finally {
       setVoicesLoading(false);
+    }
+  }, []);
+
+  const fetchLlmProviders = useCallback(async () => {
+    setLlmProvidersLoading(true);
+    try {
+      const res = await fetch("/api/admin/llm-providers");
+      if (res.ok) {
+        const data = await res.json();
+        setLlmProviders(data.providers ?? []);
+        // Auto-select first available provider if anthropic isn't available
+        const available = (data.providers ?? []).filter((p: { available: boolean }) => p.available);
+        if (available.length > 0 && !available.some((p: { value: string }) => p.value === "anthropic")) {
+          setLlmProvider(available[0].value);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLlmProvidersLoading(false);
     }
   }, []);
 
@@ -167,6 +190,7 @@ export default function PipelinePage() {
   useEffect(() => {
     fetchJobs();
     fetchVoices();
+    fetchLlmProviders();
     pollingRef.current = setInterval(fetchJobs, 5000);
 
     // Stop polling when tab is backgrounded; resume when it becomes visible again
@@ -186,7 +210,7 @@ export default function PipelinePage() {
       if (pollingRef.current) clearInterval(pollingRef.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchJobs, fetchVoices]);
+  }, [fetchJobs, fetchVoices, fetchLlmProviders]);
 
   // Stop polling when no active/pending jobs remain
   useEffect(() => {
@@ -221,6 +245,7 @@ export default function PipelinePage() {
           gutenbergUrl: url.trim(),
           maxChars: maxChars || undefined,
           voiceId: voiceId || undefined,
+          llmProvider,
         }),
       });
       const data = await res.json();
@@ -356,6 +381,31 @@ export default function PipelinePage() {
                   Yes, proceed
                 </button>
               </div>
+            )}
+          </div>
+
+          {/* LLM Provider */}
+          <div>
+            <label className="block text-xs text-[#8B7D6B] mb-1">LLM Provider</label>
+            <select
+              value={llmProvider}
+              onChange={(e) => setLlmProvider(e.target.value)}
+              disabled={llmProvidersLoading}
+              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
+            >
+              {llmProviders.length > 0
+                ? llmProviders.map((p) => (
+                    <option key={p.value} value={p.value} disabled={!p.available}>
+                      {p.label}{p.available ? "" : " (no API key)"}
+                    </option>
+                  ))
+                : <option value="anthropic">Anthropic (Claude)</option>
+              }
+            </select>
+            {llmProviders.length > 0 && (
+              <p className="mt-1.5 text-xs text-[#8B7D6B]">
+                {llmProviders.find((p) => p.value === llmProvider)?.description ?? "Select the AI model provider for segmentation and commentary."}
+              </p>
             )}
           </div>
 

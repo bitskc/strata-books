@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs } from "../../../shared/schema";
 import { eq, ne, and } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, type LLMConfig } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -94,11 +94,14 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
+      llmProvider?: string;
     };
+
+    const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
 
     let stepsLog: StepLog[] = [];
 
@@ -152,7 +155,7 @@ export const pipelineRun = inngest.createFunction(
 
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author);
+      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
@@ -211,13 +214,13 @@ export const pipelineRun = inngest.createFunction(
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
         try {
-          commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author);
+          commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig);
         } catch (err) {
           console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
         }
 
         try {
-          abridgments = await generateAbridgments(seg);
+          abridgments = await generateAbridgments(seg, llmConfig);
         } catch (err) {
           console.error(`[Pipeline] abridgment:ep${i + 1} error:`, err);
         }

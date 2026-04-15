@@ -1,21 +1,27 @@
 /**
- * Claude-powered segmentation, commentary, and abridgment generation.
+ * LLM-powered segmentation, commentary, and abridgment generation.
+ *
+ * Supports multiple providers via the llm.ts abstraction layer.
+ * Defaults to Anthropic/Claude when no provider is specified.
  *
  * Segmentation strategy:
- *  - Claude returns ONLY metadata (no transcript text) to stay within token limits.
+ *  - The LLM returns ONLY metadata (no transcript text) to stay within token limits.
  *  - Each segment includes a `startMarker` (first 60 chars) so we can locate it
  *    in the original text and slice out the actual transcript ourselves.
- *  - This keeps Claude's JSON output tiny (< 2K tokens) regardless of book length.
+ *  - This keeps the JSON output tiny (< 2K tokens) regardless of book length.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { llmComplete, type LLMConfig } from "./llm";
+
+export type { LLMConfig };
+
+const DEFAULT_CONFIG: LLMConfig = { provider: "anthropic" };
 
 /**
- * Extract the first JSON value (array or object) from a Claude response.
+ * Extract the first JSON value (array or object) from an LLM response.
  * Handles bare JSON and markdown fenced code blocks (```json ... ```).
  */
 function extractJson(text: string, arrayMode: boolean): string | null {
-  // Prefer content inside a markdown code fence
   const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/);
   const candidate = fenceMatch ? fenceMatch[1].trim() : text;
   const pattern = arrayMode ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/;
@@ -23,15 +29,7 @@ function extractJson(text: string, arrayMode: boolean): string | null {
   return match ? match[0] : null;
 }
 
-function getClient(): Anthropic {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    throw new Error("ANTHROPIC_API_KEY is not set");
-  }
-  return new Anthropic({ apiKey });
-}
-
-/** Raw metadata Claude returns (no transcript). */
+/** Raw metadata the LLM returns (no transcript). */
 interface SegmentMeta {
   episodeNumber: number;
   title: string;
@@ -145,17 +143,15 @@ function attachTranscripts(
 
 /**
  * Segment the text into episodes.
- * Claude returns only metadata; we extract transcripts ourselves.
+ * The LLM returns only metadata; we extract transcripts ourselves.
  */
 export async function segmentBook(
   cleanText: string,
   bookTitle: string,
-  author: string
+  author: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
 ): Promise<EpisodeSegment[]> {
-  const client = getClient();
-
   // Split into ~50,000 char chunks so each call stays well within context limits.
-  // Claude's response is tiny (metadata only), so 50K input ≈ 1 API call per chunk.
   const CHUNK_SIZE = 50000;
   const chunks: string[] = [];
   for (let i = 0; i < cleanText.length; i += CHUNK_SIZE) {
@@ -167,20 +163,10 @@ export async function segmentBook(
 
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    const msg = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 4096,   // metadata only — 4K is plenty for 50K input
-      messages: [
-        {
-          role: "user",
-          content: `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}\n\n${SEGMENTATION_PROMPT}`,
-        },
-      ],
-    });
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}\n\n${SEGMENTATION_PROMPT}`;
 
-    const text =
-      msg.content[0].type === "text" ? msg.content[0].text : "";
-    const jsonStr = extractJson(text, true);
+    const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
+    const jsonStr = extractJson(raw, true);
     if (!jsonStr) {
       console.error(`Segmentation chunk ${i + 1}: no JSON array found in response`);
       continue;
@@ -213,45 +199,26 @@ export async function segmentBook(
 export async function generateCommentary(
   segment: EpisodeSegment,
   bookTitle: string,
-  author: string
+  author: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
 ): Promise<string> {
-  const client = getClient();
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}\n\n${COMMENTARY_PROMPT}`;
 
-  const msg = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 1024,
-    messages: [
-      {
-        role: "user",
-        content: `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}\n\n${COMMENTARY_PROMPT}`,
-      },
-    ],
-  });
-
-  return msg.content[0].type === "text" ? msg.content[0].text.trim() : "";
+  const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
+  return raw.trim();
 }
 
 /**
  * Generate three abridgment levels for a single episode.
  */
 export async function generateAbridgments(
-  segment: EpisodeSegment
+  segment: EpisodeSegment,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
 ): Promise<AbridgmentResult> {
-  const client = getClient();
+  const prompt = `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}\n\n${ABRIDGMENT_PROMPT}`;
 
-  const msg = await client.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 4096,
-    messages: [
-      {
-        role: "user",
-        content: `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}\n\n${ABRIDGMENT_PROMPT}`,
-      },
-    ],
-  });
-
-  const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-  const jsonStr = extractJson(text, false);
+  const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
+  const jsonStr = extractJson(raw, false);
   if (!jsonStr) {
     return {
       standard: segment.transcript,
