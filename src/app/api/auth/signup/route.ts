@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { ensureUserProfileFromAuthUser } from "@/lib/user-profile";
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = createClient();
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email: email.toLowerCase(),
       password,
       options: {
@@ -48,6 +49,10 @@ export async function POST(req: NextRequest) {
         );
       }
       return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    if (data.user) {
+      await ensureUserProfileFromAuthUser(data.user);
     }
 
     return NextResponse.json({ success: true });

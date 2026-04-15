@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { users } from "../../shared/schema";
 import { eq } from "drizzle-orm";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { ensureUserProfileFromAuthUser } from "@/lib/user-profile";
 
 export interface SessionPayload {
   userId: string;
@@ -29,6 +30,8 @@ export async function getSession(): Promise<SessionPayload | null> {
   } = await supabase.auth.getUser();
 
   if (error || !user) return null;
+
+  await ensureUserProfileFromAuthUser(user);
 
   const [profile] = await db
     .select({
