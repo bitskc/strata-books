@@ -357,6 +357,13 @@ export default function EpisodePlayerPage() {
     };
   }, [isSleepMode]);
 
+  // Cleanup sleep timer on unmount to prevent stale callbacks
+  useEffect(() => {
+    return () => {
+      if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+    };
+  }, []);
+
   // Focus Mode: auto-advance to next episode when audio ends
   useEffect(() => {
     const audio = audioRef.current;
@@ -681,6 +688,7 @@ export default function EpisodePlayerPage() {
             <section className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 mb-8">
               {activeAudioUrl ? (
                 <>
+                  {!isFocusMode && !isSleepMode && (
                   <div className="mb-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
                     {PLAYBACK_MODES.map((mode) => {
                       const active = playbackMode === mode.key;
@@ -714,6 +722,7 @@ export default function EpisodePlayerPage() {
                       );
                     })}
                   </div>
+                  )}
 
                   <audio
                     ref={audioRef}

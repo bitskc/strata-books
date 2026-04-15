@@ -22,6 +22,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const clampedPositionSeconds = Math.max(0, positionSeconds);
+
   const [profile] = await db
     .select({ id: users.id })
     .from(users)
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
       userId: profile.id,
       bookId,
       episodeId,
-      positionSeconds,
+      positionSeconds: clampedPositionSeconds,
       completed,
       sleepPosition: typeof sleepPosition === "number" ? sleepPosition : null,
       updatedAt: new Date(),
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
     .onConflictDoUpdate({
       target: [userProgress.userId, userProgress.bookId, userProgress.episodeId],
       set: {
-        positionSeconds,
+        positionSeconds: clampedPositionSeconds,
         completed,
         ...(sleepPosition === null || typeof sleepPosition === "number"
           ? { sleepPosition }
