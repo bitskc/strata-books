@@ -142,14 +142,15 @@ export async function generateEpisodeNarration(
   transcript: string,
   commentary: string,
   bookId: number,
-  episodeId: number
+  episodeId: number,
+  voiceId?: string
 ): Promise<{ narrationUrl: string }> {
   // Combine transcript + brief natural pause + commentary.
   // A literal ellipsis causes ElevenLabs to insert a short pause rather than
   // speaking "[pause]" aloud.
   const fullText = `${transcript}\n\n...\n\n${commentary}`;
 
-  const buffer = await generateSpeech(fullText);
+  const buffer = await generateSpeech(fullText, voiceId);
   const narrationUrl = await saveAudioFile(
     buffer,
     bookId,

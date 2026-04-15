@@ -93,6 +93,10 @@ const CHAR_PRESETS = [
 export default function PipelinePage() {
   const [url, setUrl] = useState("");
   const [maxChars, setMaxChars] = useState(50000);
+  const [voiceId, setVoiceId] = useState("");
+  const [voiceSearch, setVoiceSearch] = useState("");
+  const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null }[]>([]);
+  const [voicesLoading, setVoicesLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
@@ -109,6 +113,21 @@ export default function PipelinePage() {
     stepsLog?: StepLog[];
   } | null>(null);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
+
+  const fetchVoices = useCallback(async () => {
+    setVoicesLoading(true);
+    try {
+      const res = await fetch("/api/admin/voices");
+      if (res.ok) {
+        const data = await res.json();
+        setVoices(data.voices ?? []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setVoicesLoading(false);
+    }
+  }, []);
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -142,6 +161,7 @@ export default function PipelinePage() {
 
   useEffect(() => {
     fetchJobs();
+    fetchVoices();
     pollingRef.current = setInterval(fetchJobs, 5000);
 
     // Stop polling when tab is backgrounded; resume when it becomes visible again
@@ -161,7 +181,7 @@ export default function PipelinePage() {
       if (pollingRef.current) clearInterval(pollingRef.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchJobs]);
+  }, [fetchJobs, fetchVoices]);
 
   // Stop polling when no active/pending jobs remain
   useEffect(() => {
@@ -195,6 +215,7 @@ export default function PipelinePage() {
         body: JSON.stringify({
           gutenbergUrl: url.trim(),
           maxChars: maxChars || undefined,
+          voiceId: voiceId || undefined,
         }),
       });
       const data = await res.json();
@@ -265,6 +286,64 @@ export default function PipelinePage() {
             <span className="text-xs text-[#8B7D6B]">
               Limit how much text is sent to the AI to save API credits.
             </span>
+          </div>
+
+          {/* Voice picker */}
+          <div className="space-y-2">
+            <label className="text-xs text-[#8B7D6B]">Narrator Voice</label>
+            <input
+              type="text"
+              value={voiceSearch}
+              onChange={(e) => setVoiceSearch(e.target.value)}
+              placeholder={voicesLoading ? "Loading voices…" : "Search voices by name, gender, or accent…"}
+              disabled={voicesLoading}
+              className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] placeholder-[#8B7D6B] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
+            />
+            {voices.length > 0 && (
+              <div className="max-h-48 overflow-y-auto border border-[#2C1810] rounded bg-[#0F0B08] divide-y divide-[#2C1810]">
+                {voices
+                  .filter((v) => {
+                    if (!voiceSearch.trim()) return true;
+                    const q = voiceSearch.toLowerCase();
+                    return (
+                      v.name.toLowerCase().includes(q) ||
+                      (v.gender?.toLowerCase().includes(q) ?? false) ||
+                      (v.accent?.toLowerCase().includes(q) ?? false) ||
+                      v.category.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 20)
+                  .map((v) => (
+                    <button
+                      key={v.voiceId}
+                      type="button"
+                      onClick={() => {
+                        setVoiceId(v.voiceId);
+                        setVoiceSearch(v.name);
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-[#1A1410] ${voiceId === v.voiceId ? "bg-[#C9A84C]/10 text-[#C9A84C]" : "text-[#F5F0E8]"}`}
+                    >
+                      <span className="font-medium">{v.name}</span>
+                      <span className="text-[#8B7D6B] shrink-0 ml-4">
+                        {[v.category, v.gender, v.accent].filter(Boolean).join(" · ")}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
+            {voiceId && (
+              <p className="text-xs text-[#8B7D6B]">
+                Selected ID: <span className="font-mono text-[#C9A84C]">{voiceId}</span>
+                {" — "}
+                <button
+                  type="button"
+                  onClick={() => { setVoiceId(""); setVoiceSearch(""); }}
+                  className="underline hover:text-[#F5F0E8]"
+                >
+                  clear (use default)
+                </button>
+              </p>
+            )}
           </div>
         </form>
 

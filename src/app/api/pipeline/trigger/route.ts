@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars } = body;
+  const { gutenbergUrl, maxChars, voiceId } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
       author: "Processing…",
       gutenbergUrl,
       gutenbergId,
+      voiceId: typeof voiceId === "string" && voiceId.trim() ? voiceId.trim() : null,
       status: "processing",
       processingStage: "queued",
     })

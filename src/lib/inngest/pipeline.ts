@@ -261,12 +261,19 @@ export const pipelineRun = inngest.createFunction(
             .where(eq(episodes.id, episodeId))
             .limit(1);
 
+          const [book] = await db
+            .select({ voiceId: books.voiceId })
+            .from(books)
+            .where(eq(books.id, bookId))
+            .limit(1);
+
           try {
             ({ narrationUrl } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
-              episodeId
+              episodeId,
+              book?.voiceId ?? undefined
             ));
           } catch (err) {
             console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
