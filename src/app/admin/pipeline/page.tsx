@@ -95,9 +95,14 @@ export default function PipelinePage() {
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
   const [voiceSearch, setVoiceSearch] = useState("");
+  const [voiceFocused, setVoiceFocused] = useState(false);
+  const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [showFullBookConfirm, setShowFullBookConfirm] = useState(false);
   const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null }[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [retrying, setRetrying] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -232,6 +237,59 @@ export default function PipelinePage() {
     }
   }
 
+  function handlePreview(url: string | null, vid: string) {
+    if (!url) return;
+    if (previewAudio) {
+      previewAudio.pause();
+      previewAudio.src = "";
+    }
+    if (playingVoiceId === vid) {
+      setPlayingVoiceId(null);
+      setPreviewAudio(null);
+      return;
+    }
+    const audio = new Audio(url);
+    audio.onended = () => setPlayingVoiceId(null);
+    audio.play();
+    setPreviewAudio(audio);
+    setPlayingVoiceId(vid);
+  }
+
+  async function handleRetry(bookId: number) {
+    setRetrying(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/retry`, { method: "POST" });
+      if (res.ok) {
+        fetchJobs();
+        setExpandedJob(bookId);
+      }
+    } catch {
+      // ignore — jobs list will reflect state on next poll
+    } finally {
+      setRetrying(null);
+    }
+  }
+
+  function formatStep(step: string | null): string {
+    if (!step) return "—";
+    const match = step.match(/^(commentary|audio):(\d+)\/(\d+)$/);
+    if (match) {
+      const label = match[1] === "commentary" ? "Generating commentary" : "Rendering audio";
+      return `${label} — Episode ${match[2]} of ${match[3]}`;
+    }
+    const labels: Record<string, string> = {
+      queued: "Queued",
+      ingest: "Fetching from Gutenberg",
+      segmentation: "Segmenting chapters",
+      "insert-episodes": "Saving episodes",
+      commentary: "Generating commentary",
+      audio_generation: "Audio generation",
+      complete: "Complete",
+      enqueue_failed: "Failed to enqueue",
+    };
+    return labels[step] ?? step;
+  }
+
   const activeJobs = jobs.filter(
     (j) => j.jobStatus === "running" || j.jobStatus === "pending"
   );
@@ -252,30 +310,33 @@ export default function PipelinePage() {
         <h2 className="text-sm font-medium uppercase tracking-widest text-[#8B7D6B] mb-4">
           Add New Book
         </h2>
-        <form onSubmit={handleTrigger} className="space-y-3">
-          <div className="flex gap-3">
+        <form onSubmit={handleTrigger} className="space-y-4">
+          {/* URL */}
+          <div>
+            <label className="block text-xs text-[#8B7D6B] mb-1">Gutenberg URL or ID</label>
             <input
               type="text"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.gutenberg.org/ebooks/28054"
-              className="flex-1 bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] text-sm transition-colors"
+              className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] text-sm transition-colors"
             />
-            <button
-              type="submit"
-              disabled={submitting || !url.trim()}
-              className="bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap text-sm"
-            >
-              {submitting ? "Starting…" : "Run Pipeline"}
-            </button>
+            <p className="mt-1.5 text-xs text-[#8B7D6B]">
+              Also accepts: <span className="font-mono">/files/28054/28054-0.txt</span> or bare ID <span className="font-mono">28054</span>
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <label className="text-xs text-[#8B7D6B] whitespace-nowrap">Scope:</label>
+          {/* Scope */}
+          <div>
+            <label className="block text-xs text-[#8B7D6B] mb-1">Scope</label>
             <select
               value={maxChars}
-              onChange={(e) => setMaxChars(Number(e.target.value))}
-              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setMaxChars(val);
+                if (val !== 0) setShowFullBookConfirm(false);
+              }}
+              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
             >
               {CHAR_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -283,73 +344,114 @@ export default function PipelinePage() {
                 </option>
               ))}
             </select>
-            <span className="text-xs text-[#8B7D6B]">
-              Limit how much text is sent to the AI to save API credits.
-            </span>
+            <p className="mt-1.5 text-xs text-[#8B7D6B]">Limit AI characters to control API cost. Use a small scope for testing.</p>
+            {maxChars === 0 && !showFullBookConfirm && (
+              <div className="mt-2 flex items-center gap-3 bg-yellow-500/10 border border-yellow-500/20 rounded px-3 py-2">
+                <span className="text-xs text-yellow-400">⚠ Full book processing is slow and expensive. Are you sure?</span>
+                <button
+                  type="button"
+                  onClick={() => setShowFullBookConfirm(true)}
+                  className="text-xs font-semibold text-yellow-400 underline hover:text-yellow-300 whitespace-nowrap"
+                >
+                  Yes, proceed
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Voice picker */}
-          <div className="space-y-2">
-            <label className="text-xs text-[#8B7D6B]">Narrator Voice</label>
-            <input
-              type="text"
-              value={voiceSearch}
-              onChange={(e) => setVoiceSearch(e.target.value)}
-              placeholder={voicesLoading ? "Loading voices…" : "Search voices by name, gender, or accent…"}
-              disabled={voicesLoading}
-              className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] placeholder-[#8B7D6B] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
-            />
-            {voices.length > 0 && (
-              <div className="max-h-48 overflow-y-auto border border-[#2C1810] rounded bg-[#0F0B08] divide-y divide-[#2C1810]">
-                {voices
-                  .filter((v) => {
-                    if (!voiceSearch.trim()) return true;
-                    const q = voiceSearch.toLowerCase();
-                    return (
-                      v.name.toLowerCase().includes(q) ||
-                      (v.gender?.toLowerCase().includes(q) ?? false) ||
-                      (v.accent?.toLowerCase().includes(q) ?? false) ||
-                      v.category.toLowerCase().includes(q)
-                    );
-                  })
-                  .slice(0, 20)
-                  .map((v) => (
-                    <button
-                      key={v.voiceId}
-                      type="button"
-                      onClick={() => {
-                        setVoiceId(v.voiceId);
-                        setVoiceSearch(v.name);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-[#1A1410] ${voiceId === v.voiceId ? "bg-[#C9A84C]/10 text-[#C9A84C]" : "text-[#F5F0E8]"}`}
-                    >
-                      <span className="font-medium">{v.name}</span>
-                      <span className="text-[#8B7D6B] shrink-0 ml-4">
-                        {[v.category, v.gender, v.accent].filter(Boolean).join(" · ")}
-                      </span>
-                    </button>
-                  ))}
-              </div>
-            )}
-            {voiceId && (
-              <p className="text-xs text-[#8B7D6B]">
-                Selected ID: <span className="font-mono text-[#C9A84C]">{voiceId}</span>
-                {" — "}
+          <div>
+            <label className="block text-xs text-[#8B7D6B] mb-1">Narrator Voice</label>
+            <div className="relative">
+              <input
+                type="text"
+                value={voiceSearch}
+                onChange={(e) => { setVoiceSearch(e.target.value); setVoiceId(""); }}
+                onFocus={() => setVoiceFocused(true)}
+                onBlur={() => setTimeout(() => setVoiceFocused(false), 150)}
+                placeholder={voicesLoading ? "Loading voices…" : "Search by name, gender, or accent…"}
+                disabled={voicesLoading}
+                className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] placeholder-[#8B7D6B] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
+              />
+              {voiceFocused && voices.length > 0 && (
+                <div className="absolute z-10 left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto border border-[#2C1810] rounded bg-[#0F0B08] shadow-xl divide-y divide-[#2C1810]">
+                  {voices
+                    .filter((v) => {
+                      if (!voiceSearch.trim()) return true;
+                      const q = voiceSearch.toLowerCase();
+                      return (
+                        v.name.toLowerCase().includes(q) ||
+                        (v.gender?.toLowerCase().includes(q) ?? false) ||
+                        (v.accent?.toLowerCase().includes(q) ?? false) ||
+                        v.category.toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 20)
+                    .map((v) => (
+                      <div
+                        key={v.voiceId}
+                        className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer transition-colors hover:bg-[#1A1410] ${voiceId === v.voiceId ? "bg-[#C9A84C]/10" : ""}`}
+                      >
+                        <button
+                          type="button"
+                          className="flex-1 flex items-center justify-between text-left"
+                          onMouseDown={(e) => {
+                            e.preventDefault(); // prevent blur before click registers
+                            setVoiceId(v.voiceId);
+                            setVoiceSearch(v.name);
+                            setVoiceFocused(false);
+                          }}
+                        >
+                          <span className={`font-medium ${voiceId === v.voiceId ? "text-[#C9A84C]" : "text-[#F5F0E8]"}`}>{v.name}</span>
+                          <span className="text-[#8B7D6B] shrink-0 ml-4">
+                            {[v.category, v.gender, v.accent].filter(Boolean).join(" · ")}
+                          </span>
+                        </button>
+                        {v.previewUrl && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => { e.preventDefault(); handlePreview(v.previewUrl, v.voiceId); }}
+                            className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full border border-[#2C1810] hover:border-[#C9A84C] text-[#8B7D6B] hover:text-[#C9A84C] transition-colors"
+                            title="Preview voice"
+                          >
+                            {playingVoiceId === v.voiceId ? "■" : "▶"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+            {voiceId ? (
+              <p className="mt-1.5 text-xs text-[#8B7D6B]">
+                Voice: <span className="text-[#C9A84C]">{voiceSearch}</span>
+                {" · "}
                 <button
                   type="button"
                   onClick={() => { setVoiceId(""); setVoiceSearch(""); }}
                   className="underline hover:text-[#F5F0E8]"
                 >
-                  clear (use default)
+                  clear
                 </button>
               </p>
+            ) : (
+              <p className="mt-1.5 text-xs text-[#8B7D6B]">Leave blank to use the default narrator voice.</p>
             )}
           </div>
+
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={submitting || !url.trim() || (maxChars === 0 && !showFullBookConfirm)}
+            className="w-full bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          >
+            {submitting ? "Starting…" : "Run Pipeline"}
+          </button>
         </form>
 
         {triggerResult && (
           <div
-            className={`mt-3 text-sm px-4 py-3 rounded ${
+            className={`mt-4 text-sm px-4 py-3 rounded ${
               triggerResult.success
                 ? "bg-green-500/10 border border-green-500/20 text-green-400"
                 : "bg-red-500/10 border border-red-500/20 text-red-400"
@@ -360,15 +462,6 @@ export default function PipelinePage() {
               : triggerResult.error}
           </div>
         )}
-
-        <div className="mt-4 text-xs text-[#8B7D6B] space-y-1">
-          <p>Accepted formats:</p>
-          <ul className="list-disc list-inside space-y-0.5 ml-2">
-            <li>https://www.gutenberg.org/ebooks/28054</li>
-            <li>https://www.gutenberg.org/files/28054/28054-0.txt</li>
-            <li>Bare ID: 28054</li>
-          </ul>
-        </div>
       </div>
 
       {/* Active jobs */}
@@ -392,7 +485,7 @@ export default function PipelinePage() {
                   <StatusBadge status={job.jobStatus} />
                 </div>
                 <p className="text-xs text-[#8B7D6B] mt-1">
-                  Step: {job.currentStep || "—"}
+                  {formatStep(job.currentStep)}
                 </p>
                 <ProgressBar done={job.episodesDone} total={job.totalEpisodes} />
               </div>
@@ -448,7 +541,7 @@ export default function PipelinePage() {
                     </span>
                     {job.currentStep && (
                       <span className="text-xs text-[#8B7D6B]">
-                        Step: {job.currentStep}
+                        {formatStep(job.currentStep)}
                       </span>
                     )}
                     <span className="text-xs text-[#8B7D6B]">
@@ -462,14 +555,37 @@ export default function PipelinePage() {
                     />
                   )}
                   {job.errorMessage && (
-                    <p className="text-xs text-red-400 mt-1 truncate">
-                      Error: {job.errorMessage}
+                    <p className="text-xs text-red-400 mt-1">
+                      {job.errorMessage}
                     </p>
                   )}
                 </button>
 
+                {/* Retry button for error jobs */}
+                {job.jobStatus === "error" && (
+                  <div className="px-6 py-2 border-t border-[#2C1810] flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleRetry(job.bookId)}
+                      disabled={retrying === job.bookId}
+                      className="text-xs font-semibold text-[#C9A84C] hover:text-[#A88B3A] disabled:opacity-50 transition-colors"
+                    >
+                      {retrying === job.bookId ? "Requeueing…" : "↻ Retry pipeline"}
+                    </button>
+                    <span className="text-xs text-[#8B7D6B]">Resets incomplete episodes and re-runs from the start.</span>
+                  </div>
+                )}
+
                 {expandedJob === job.bookId && jobDetail && (
                   <div className="px-6 pb-6 border-t border-[#2C1810]">
+                    {/* Full error message */}
+                    {job.errorMessage && (
+                      <div className="mt-4 bg-red-500/10 border border-red-500/20 rounded p-3">
+                        <p className="text-xs font-semibold text-red-400 mb-1">Error</p>
+                        <p className="text-xs text-red-300 font-mono whitespace-pre-wrap break-all">{job.errorMessage}</p>
+                      </div>
+                    )}
+
                     {/* Episodes table */}
                     {jobDetail.episodes.length > 0 && (
                       <div className="mt-4">

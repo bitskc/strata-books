@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
 
@@ -12,6 +12,7 @@ export default function AdminLayout({
 }) {
   const { user, loading } = useSession();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!loading && (!user || !user.isAdmin)) {
@@ -43,7 +44,7 @@ export default function AdminLayout({
         <div className="flex items-center gap-6 text-sm">
           <Link
             href="/admin/pipeline"
-            className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+            className={`transition-colors ${pathname?.startsWith("/admin/pipeline") ? "text-[#C9A84C]" : "text-[#8B7D6B] hover:text-[#F5F0E8]"}`}
           >
             Pipeline
           </Link>
