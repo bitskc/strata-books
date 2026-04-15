@@ -71,6 +71,12 @@ export async function GET(
     .orderBy(asc(episodes.episodeNumber));
 
   const episodeIndex = bookEpisodes.findIndex((row) => row.id === episodeId);
+  if (episodeIndex === -1) {
+    return NextResponse.json(
+      { error: "Episode not found in book" },
+      { status: 404 }
+    );
+  }
   const canAccess = session.tier === "pro" || episodeIndex < 3;
 
   if (!canAccess) {

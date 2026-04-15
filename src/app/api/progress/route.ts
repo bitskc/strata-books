@@ -59,7 +59,9 @@ export async function POST(req: NextRequest) {
       set: {
         positionSeconds,
         completed,
-        ...(typeof sleepPosition === "number" ? { sleepPosition } : {}),
+        ...(sleepPosition === null || typeof sleepPosition === "number"
+          ? { sleepPosition }
+          : {}),
         updatedAt: new Date(),
       },
     });

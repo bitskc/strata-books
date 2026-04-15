@@ -81,10 +81,27 @@ export async function POST(req: NextRequest) {
     .returning({ id: pipelineJobs.id });
 
   // Enqueue pipeline job via Inngest (survives server restarts, auto-retries)
-  await inngest.send({
-    name: "pipeline/run",
-    data: { bookId: book.id, jobId: job.id, maxChars: charLimit },
-  });
+  try {
+    await inngest.send({
+      name: "pipeline/run",
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit },
+    });
+  } catch {
+    await db
+      .update(pipelineJobs)
+      .set({ status: "error", currentStep: "enqueue_failed" })
+      .where(eq(pipelineJobs.id, job.id));
+
+    await db
+      .update(books)
+      .set({ status: "error", processingStage: "enqueue_failed" })
+      .where(eq(books.id, book.id));
+
+    return NextResponse.json(
+      { error: "Failed to enqueue pipeline job" },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({
     success: true,

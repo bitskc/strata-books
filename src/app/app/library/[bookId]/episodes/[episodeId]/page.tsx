@@ -103,7 +103,7 @@ export default function EpisodePlayerPage() {
   const [sleepScreenActive, setSleepScreenActive] = useState(false);
   const [showSleepPrompt, setShowSleepPrompt] = useState(false);
   const sleepScreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastInteractionRef = useRef(Date.now());
+  const prevPlaybackRateRef = useRef(1);
   const [noteText, setNoteText] = useState("");
   const [notesMessage, setNotesMessage] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -390,6 +390,7 @@ export default function EpisodePlayerPage() {
     const audio = audioRef.current;
     if (!audio) return;
     audio.playbackRate = rate;
+    if (atmosphereRef.current) atmosphereRef.current.playbackRate = rate;
     setPlaybackRate(rate);
   }
 
@@ -441,7 +442,14 @@ export default function EpisodePlayerPage() {
     setIsFocusMode(entering);
     if (entering) {
       setIsSleepMode(false);
-      if (playbackRate === 1) changePlaybackRate(1.25);
+      const focusSpeeds = [1.25, 1.5, 1.75];
+      if (!focusSpeeds.includes(playbackRate)) {
+        // Clamp to nearest focus speed
+        const closest = focusSpeeds.reduce((a, b) =>
+          Math.abs(b - playbackRate) < Math.abs(a - playbackRate) ? b : a
+        );
+        changePlaybackRate(closest);
+      }
     }
   }
 
@@ -450,7 +458,10 @@ export default function EpisodePlayerPage() {
     setIsSleepMode(entering);
     if (entering) {
       setIsFocusMode(false);
+      prevPlaybackRateRef.current = playbackRate;
       changePlaybackRate(0.65);
+    } else {
+      changePlaybackRate(prevPlaybackRateRef.current);
     }
   }
 
@@ -713,6 +724,24 @@ export default function EpisodePlayerPage() {
                     }}
                     onEnded={() => {
                       void syncProgress(true);
+                      // Save sleep bookmark if "End of episode" timer was set
+                      if (sleepTimerLabel === "End of episode") {
+                        const pos = Math.round(audioRef.current?.currentTime ?? 0);
+                        if (dataRef.current && pos > 0) {
+                          const ep = dataRef.current.episode;
+                          void fetch("/api/progress", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              bookId: ep.bookId,
+                              episodeId: ep.id,
+                              positionSeconds: pos,
+                              sleepPosition: pos,
+                            }),
+                          });
+                        }
+                        setSleepTimerLabel(null);
+                      }
                     }}
                     onTimeUpdate={() => {
                       const audio = audioRef.current;
@@ -723,16 +752,14 @@ export default function EpisodePlayerPage() {
                     }}
                   />
 
-                  {/* Atmosphere track (Pro dual-track only) */}
-                  {isDualTrack && (
-                    <audio
-                      ref={atmosphereRef}
-                      src={data.episode.audioUrlAtmosphere ?? undefined}
-                      preload="metadata"
-                      loop
-                      className="hidden"
-                    />
-                  )}
+                  {/* Atmosphere track (Pro dual-track) — always mounted so ref stays connected */}
+                  <audio
+                    ref={atmosphereRef}
+                    src={isDualTrack ? (data.episode.audioUrlAtmosphere ?? undefined) : undefined}
+                    preload="metadata"
+                    loop
+                    className="hidden"
+                  />
 
                   {/* Custom player shell */}
                   <div className="space-y-3">
@@ -871,6 +898,28 @@ export default function EpisodePlayerPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Mode active banner */}
+                  {(isFocusMode || isSleepMode) && (
+                    <div className={`mt-3 px-4 py-2 rounded text-xs flex items-center justify-between gap-3 ${
+                      isFocusMode
+                        ? "bg-[#C9A84C]/10 text-[#C9A84C] border border-[#C9A84C]/20"
+                        : "bg-[#8B7D6B]/10 text-[#8B7D6B] border border-[#8B7D6B]/20"
+                    }`}>
+                      <span>
+                        {isFocusMode
+                          ? "◎ Focus Mode — commentary and panels hidden, auto-advance enabled"
+                          : "☽ Sleep Mode — slowed playback, screen dims after 5 s"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={isFocusMode ? toggleFocusMode : toggleSleepMode}
+                        className="underline hover:no-underline whitespace-nowrap"
+                      >
+                        Exit
+                      </button>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-3 mt-4 text-sm">
                     <span className="text-[#8B7D6B]">
@@ -1119,7 +1168,7 @@ export default function EpisodePlayerPage() {
             if (e.key === "Enter" || e.key === " ") setSleepScreenActive(false);
           }}
         >
-          <p className="text-[#1a1a1a] text-sm select-none">Tap to wake</p>
+          <p className="text-white/10 text-sm select-none">Tap to wake</p>
         </div>
       )}
     </div>

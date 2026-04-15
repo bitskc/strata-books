@@ -28,35 +28,37 @@ export async function mixEpisodeAudio(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "strata-mix-"));
   const outputPath = path.join(tmpDir, "full.mp3");
 
-  await new Promise<void>((resolve, reject) => {
-    ffmpeg()
-      .input(narrationUrl)
-      .input(atmosphereUrl)
-      .complexFilter([
-        // Loop atmosphere to match narration length, then reduce volume
-        `[1:a]aloop=loop=-1:size=2e+09[looped]`,
-        `[looped]volume=${atmosphereVolume}[quiet_atmos]`,
-        // Mix narration + quiet atmosphere; shortest= stops when narration ends
-        `[0:a][quiet_atmos]amix=inputs=2:duration=shortest:dropout_transition=2[out]`,
-      ])
-      .outputOptions(["-map [out]", "-codec:a libmp3lame", "-b:a 128k"])
-      .output(outputPath)
-      .on("end", () => resolve())
-      .on("error", (err: Error) => reject(err))
-      .run();
-  });
-
-  // Upload to Supabase Storage (uploadAudioFile deletes the local file after upload)
-  const publicUrl = await uploadAudioFile(outputPath, bookId, episodeId, "full.mp3");
-
-  // Clean up temp dir
   try {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  } catch {
-    // Non-fatal
-  }
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg()
+        .input(narrationUrl)
+        .input(atmosphereUrl)
+        .complexFilter([
+          // Loop atmosphere to match narration length, then reduce volume
+          `[1:a]aloop=loop=-1:size=2e+09[looped]`,
+          `[looped]volume=${atmosphereVolume}[quiet_atmos]`,
+          // Mix narration + quiet atmosphere; shortest= stops when narration ends
+          `[0:a][quiet_atmos]amix=inputs=2:duration=shortest:dropout_transition=2[out]`,
+        ])
+        .outputOptions(["-map [out]", "-codec:a libmp3lame", "-b:a 128k"])
+        .output(outputPath)
+        .on("end", () => resolve())
+        .on("error", (err: Error) => reject(err))
+        .run();
+    });
 
-  return publicUrl;
+    // Upload to Supabase Storage (uploadAudioFile deletes the local file after upload)
+    const publicUrl = await uploadAudioFile(outputPath, bookId, episodeId, "full.mp3");
+
+    return publicUrl;
+  } finally {
+    // Always clean up temp dir, even on ffmpeg or upload failure
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Non-fatal
+    }
+  }
 }
 
 /**
