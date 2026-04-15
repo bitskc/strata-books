@@ -118,8 +118,8 @@ export default function LibraryPage() {
                 Pro unlocks chat, notes, and highlights.
               </p>
               <p className="text-sm text-[#8B7D6B] mt-1">
-                You were redirected from a pro-only area. Billing is not wired yet,
-                but the entitlement gates are ready.
+                You were redirected from a pro-only area. Upgrade from your
+                account page to unlock this section.
               </p>
             </div>
             <Link

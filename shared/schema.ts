@@ -26,6 +26,13 @@ export const users = pgTable("users", {
   // UUID from Supabase auth.users — populated by DB trigger on signup
   authId: uuid("auth_id").unique(),
   email: varchar("email", { length: 255 }).notNull().unique(),
+  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+  stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
+  stripeSubscriptionStatus: varchar("stripe_subscription_status", {
+    length: 50,
+  })
+    .notNull()
+    .default("inactive"),
   passwordHash: text("password_hash"),
   name: varchar("name", { length: 255 }),
   tier: tierEnum("tier").notNull().default("free"),
