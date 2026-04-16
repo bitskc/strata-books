@@ -96,7 +96,7 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
@@ -105,6 +105,7 @@ export const pipelineRun = inngest.createFunction(
       skipCommentary?: boolean;
       customInstructions?: string;
       episodeLength?: EpisodeLength;
+      multiVoice?: boolean;
     };
 
     const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
@@ -206,6 +207,7 @@ export const pipelineRun = inngest.createFunction(
     });
 
     // ── Step 3b: Collect unique characters → character_voices ─────────
+    if (multiVoice) {
     await step.run("collect-characters", async () => {
       const allChars = new Set<string>();
       for (const seg of segments) {
@@ -228,6 +230,7 @@ export const pipelineRun = inngest.createFunction(
           .onConflictDoNothing();
       }
     });
+    } // end multiVoice
 
     // ── Step 4: Commentary + Abridgments ──────────────────────────────
     for (let i = 0; i < segments.length; i++) {
@@ -275,7 +278,8 @@ export const pipelineRun = inngest.createFunction(
 
     await updateBook(bookId, { processingStage: "speaker_annotation" });
 
-    // ── Step 4a: Speaker annotation ───────────────────────────────────
+    // ── Step 4a: Speaker annotation (multi-voice only) ────────────────
+    if (multiVoice) {
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       const { id: episodeId } = insertedEpisodes[i];
@@ -302,6 +306,9 @@ export const pipelineRun = inngest.createFunction(
     }
 
     stepsLog = log(stepsLog, "speakers", "ok", `${segments.length} episodes annotated`);
+    } else {
+      stepsLog = log(stepsLog, "speakers", "skip", "Single narrator mode — speaker annotation skipped");
+    }
     await updateJob(jobId, { stepsLog });
     await updateBook(bookId, { processingStage: "image_generation" });
 

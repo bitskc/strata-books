@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -84,6 +84,7 @@ export async function POST(req: NextRequest) {
       customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
       episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long",
       llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
+      multiVoice: multiVoice === true,
     })
     .returning({ id: pipelineJobs.id });
 
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long" },
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true },
     });
   } catch {
     await db

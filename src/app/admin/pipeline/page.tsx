@@ -442,6 +442,7 @@ export default function PipelinePage() {
   const [submitting, setSubmitting] = useState(false);
   const [textOnly, setTextOnly] = useState(false);
   const [skipCommentary, setSkipCommentary] = useState(false);
+  const [multiVoice, setMultiVoice] = useState(false);
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
@@ -657,6 +658,7 @@ export default function PipelinePage() {
           llmProvider,
           textOnly,
           skipCommentary,
+          multiVoice,
           episodeLength,
           customInstructions: customInstructions.trim() || undefined,
         }),
@@ -1275,6 +1277,53 @@ export default function PipelinePage() {
             </div>
           )}
 
+          {/* ElevenLabs API setup guide */}
+          <details className="bg-gray-900 border border-gray-700 rounded-lg">
+            <summary className="px-4 py-3 text-sm font-medium text-gray-300 cursor-pointer hover:text-gray-100 transition-colors select-none">
+              ElevenLabs API setup guide
+            </summary>
+            <div className="px-4 pb-4 space-y-3 text-sm text-gray-400 border-t border-gray-700 pt-3">
+              <p className="text-gray-300 font-medium">What you need enabled on your ElevenLabs account:</p>
+              <ol className="list-decimal list-inside space-y-2">
+                <li>
+                  <span className="text-gray-200 font-medium">API key</span> — Generate one in{" "}
+                  <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
+                    Settings → API Keys
+                  </a>. Paste it into the Admin Settings page.
+                </li>
+                <li>
+                  <span className="text-gray-200 font-medium">Sufficient character quota</span> — A full book can use 50K–500K+ characters. Check your{" "}
+                  <a href="https://elevenlabs.io/app/subscription" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
+                    subscription tier
+                  </a>{" "}
+                  for monthly limits. The Starter plan (30K chars/mo) is enough for testing; Scale or higher is recommended for full books.
+                </li>
+                <li>
+                  <span className="text-gray-200 font-medium">Text-to-Speech API access</span> — Enabled by default on all paid plans. The pipeline uses the{" "}
+                  <code className="text-sm bg-gray-800 px-1 rounded">v1/text-to-speech</code> endpoint.
+                </li>
+                <li>
+                  <span className="text-gray-200 font-medium">Sound effects API</span> <span className="text-gray-500">(optional)</span> — Used for ambient atmosphere tracks. Requires a plan that includes the{" "}
+                  <code className="text-sm bg-gray-800 px-1 rounded">v1/sound-generation</code> endpoint (Starter+).
+                </li>
+                {multiVoice && (
+                  <li>
+                    <span className="text-gray-200 font-medium">Projects / Studio API</span> <span className="text-gray-500">(for multi-voice export)</span> — If you plan to export to ElevenLabs Studio for multi-character rendering,
+                    ensure your plan includes <a href="https://elevenlabs.io/docs/api-reference/studio" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Projects API</a> access (Scale plan or higher).
+                  </li>
+                )}
+              </ol>
+              <div className="bg-gray-800 rounded px-3 py-2 mt-2">
+                <p className="text-gray-300 font-medium mb-1">Recommended plans by use case:</p>
+                <ul className="space-y-1">
+                  <li><span className="text-amber-300">Testing:</span> Starter ($5/mo) — 30K chars, basic TTS + sound effects</li>
+                  <li><span className="text-blue-300">Single books:</span> Creator ($22/mo) — 100K chars, all voices</li>
+                  <li><span className="text-violet-300">Production:</span> Scale ($99/mo) — 500K chars, Projects/Studio API, commercial license</li>
+                </ul>
+              </div>
+            </div>
+          </details>
+
           {/* Text-only toggle */}
           <div className="flex items-center gap-3">
             <button
@@ -1313,6 +1362,27 @@ export default function PipelinePage() {
               <span className="text-sm font-medium text-gray-100">Skip commentary</span>
               <p className="text-sm text-gray-400">
                 Omit AI-generated literary commentary after each episode. Best for books where commentary doesn{"'"}t add value.
+              </p>
+            </div>
+          </div>
+
+          {/* Multi-voice toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={multiVoice}
+              onClick={() => setMultiVoice((v) => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${multiVoice ? "bg-blue-500" : "bg-gray-600"}`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${multiVoice ? "translate-x-5" : "translate-x-1"}`}
+              />
+            </button>
+            <div>
+              <span className="text-sm font-medium text-gray-100">Multi-character voices</span>
+              <p className="text-sm text-gray-400">
+                Detect characters and annotate speaker tags for multi-voice export. When off, uses a single narrator voice for the entire book. Adds an extra LLM pass per episode.
               </p>
             </div>
           </div>
