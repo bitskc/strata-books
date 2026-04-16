@@ -4,5 +4,5 @@ alter table public.users
 alter table public.users
   alter column password_hash drop not null;
 
-create unique index if not exists users_auth_id_unique_idx
-  on public.users (auth_id);
+-- Note: auth_id already has a unique constraint from 000_initial_schema.sql,
+-- so no additional index is needed here.

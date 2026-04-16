@@ -73,6 +73,26 @@ create trigger on_public_user_synced_to_auth
   after insert or update of tier, is_admin, name on public.users
   for each row execute procedure public.sync_auth_metadata_from_public_user();
 
+-- Backfill: create public.users rows for any auth.users missing one.
+insert into public.users (auth_id, email, name, tier, is_admin)
+select
+  au.id,
+  au.email,
+  coalesce(au.raw_user_meta_data ->> 'name', null),
+  coalesce(
+    nullif(au.raw_user_meta_data ->> 'tier', '')::public.tier,
+    'free'::public.tier
+  ),
+  coalesce(
+    (au.raw_app_meta_data ->> 'isAdmin')::boolean,
+    false
+  )
+from auth.users au
+where not exists (
+  select 1 from public.users pu where pu.auth_id = au.id
+)
+on conflict (auth_id) do nothing;
+
 -- Backfill metadata for existing users after introducing this sync.
 update public.users
 set updated_at = now()
