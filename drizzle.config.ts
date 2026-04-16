@@ -5,6 +5,7 @@ export default {
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    // drizzle-kit (push/migrate) needs the direct connection, not the pooler
+    url: process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL!,
   },
 } satisfies Config;

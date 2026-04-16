@@ -3,12 +3,68 @@
 @tailwind utilities;
 
 :root {
-  --background: #0F0B08;
-  --foreground: #F5F0E8;
+  --background: #111827;
+  --foreground: #F3F4F6;
+  --muted: #9CA3AF;
+  --sab: env(safe-area-inset-bottom, 0px);
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
   font-family: Georgia, Cambria, "Times New Roman", serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Prevent pull-to-refresh in PWA mode */
+  overscroll-behavior-y: contain;
+}
+
+/* Safe-area bottom padding for PWA on notched iPhones */
+.pb-safe {
+  padding-bottom: var(--sab);
+}
+
+/* Better range input styling for touch */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #2C1810;
+}
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #2C1810;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  background: #C9A84C;
+  margin-top: -7px;
+  border: none;
+}
+input[type="range"]::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  background: #C9A84C;
+  border: none;
+}
+@media (min-width: 768px) {
+  input[type="range"]::-webkit-slider-thumb {
+    height: 14px;
+    width: 14px;
+    margin-top: -4px;
+  }
+  input[type="range"]::-moz-range-thumb {
+    height: 14px;
+    width: 14px;
+  }
 }

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { getClearCookieOptions } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function POST() {
-  const { name: cookieName, domain, ...cookieOpts } = getClearCookieOptions();
-  const response = NextResponse.json({ success: true });
-  response.cookies.set(cookieName, "", {
-    ...cookieOpts,
-    ...(domain ? { domain } : {}),
-  });
-  return response;
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ success: true });
+  }
+
+  const supabase = createClient();
+  await supabase.auth.signOut();
+  return NextResponse.json({ success: true });
 }

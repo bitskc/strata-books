@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from "react";
 import Link from "next/link";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 interface AuthFormProps {
   mode: "signin" | "signup";
@@ -9,6 +10,7 @@ interface AuthFormProps {
 }
 
 export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
+  const authReady = isSupabaseConfigured();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -48,34 +50,39 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
     <form onSubmit={handleSubmit} className="space-y-4">
       {mode === "signup" && (
         <div>
-          <label className="block text-sm text-[#8B7D6B] mb-1">
-            Name <span className="text-[#8B7D6B] text-xs">(optional)</span>
+          <label htmlFor="auth-name" className="block text-sm text-[#A69A8A] mb-1">
+            Name <span className="text-[#A69A8A] text-xs">(optional)</span>
           </label>
           <input
+            id="auth-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
-            className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] transition-colors"
+            autoComplete="name"
+            className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
           />
         </div>
       )}
 
       <div>
-        <label className="block text-sm text-[#8B7D6B] mb-1">Email</label>
+        <label htmlFor="auth-email" className="block text-sm text-[#A69A8A] mb-1">Email</label>
         <input
+          id="auth-email"
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
           placeholder="you@example.com"
-          className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] transition-colors"
+          autoComplete={mode === "signin" ? "email" : "email"}
+          className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
         />
       </div>
 
       <div>
-        <label className="block text-sm text-[#8B7D6B] mb-1">Password</label>
+        <label htmlFor="auth-password" className="block text-sm text-[#A69A8A] mb-1">Password</label>
         <input
+          id="auth-password"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -83,7 +90,8 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
           placeholder={
             mode === "signup" ? "At least 8 characters" : "Your password"
           }
-          className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C] transition-colors"
+          autoComplete={mode === "signin" ? "current-password" : "new-password"}
+          className="w-full bg-[#1A1410] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
         />
       </div>
 
@@ -95,7 +103,7 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || !authReady}
         className="w-full bg-[#C9A84C] text-[#0F0B08] font-semibold py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {loading

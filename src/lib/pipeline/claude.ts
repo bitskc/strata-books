@@ -1,24 +1,35 @@
 /**
- * Claude-powered segmentation, commentary, and abridgment generation.
+ * LLM-powered segmentation, commentary, and abridgment generation.
+ *
+ * Supports multiple providers via the llm.ts abstraction layer.
+ * Defaults to Anthropic/Claude when no provider is specified.
  *
  * Segmentation strategy:
- *  - Claude returns ONLY metadata (no transcript text) to stay within token limits.
+ *  - The LLM returns ONLY metadata (no transcript text) to stay within token limits.
  *  - Each segment includes a `startMarker` (first 60 chars) so we can locate it
  *    in the original text and slice out the actual transcript ourselves.
- *  - This keeps Claude's JSON output tiny (< 2K tokens) regardless of book length.
+ *  - This keeps the JSON output tiny (< 2K tokens) regardless of book length.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { llmComplete, type LLMConfig } from "./llm";
 
-function getClient(): Anthropic {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    throw new Error("ANTHROPIC_API_KEY is not set");
-  }
-  return new Anthropic({ apiKey });
+export type { LLMConfig };
+
+const DEFAULT_CONFIG: LLMConfig = { provider: "anthropic" };
+
+/**
+ * Extract the first JSON value (array or object) from an LLM response.
+ * Handles bare JSON and markdown fenced code blocks (```json ... ```).
+ */
+export function extractJson(text: string, arrayMode: boolean): string | null {
+  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : text;
+  const pattern = arrayMode ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/;
+  const match = candidate.match(pattern);
+  return match ? match[0] : null;
 }
 
-/** Raw metadata Claude returns (no transcript). */
+/** Raw metadata the LLM returns (no transcript). */
 interface SegmentMeta {
   episodeNumber: number;
   title: string;
@@ -44,13 +55,28 @@ export interface AbridgmentResult {
 }
 
 // ---------------------------------------------------------------------------
+// Episode length presets
+// ---------------------------------------------------------------------------
+
+export type EpisodeLength = "short" | "medium" | "long";
+
+const EPISODE_LENGTH_CONFIG: Record<EpisodeLength, { minutes: string; words: string; guidance: string }> = {
+  short:  { minutes: "3–7",   words: "600–1,400",   guidance: "Break at scene or chapter boundaries. Prefer shorter, bite-sized episodes." },
+  medium: { minutes: "10–18", words: "1,800–3,200",  guidance: "Align episodes to chapter boundaries where possible. Combine short chapters; split very long chapters at natural scene breaks." },
+  long:   { minutes: "20–30", words: "3,600–5,400",  guidance: "Each episode should ideally correspond to one or more full chapters. Only split mid-chapter if a chapter exceeds ~35 minutes of narration. Always break at a scene or paragraph boundary, never mid-sentence." },
+};
+
+// ---------------------------------------------------------------------------
 // Prompts
 // ---------------------------------------------------------------------------
 
-const SEGMENTATION_PROMPT = `You are segmenting a classic novel into 3–7 minute listening episodes for an audio platform.
+function buildSegmentationPrompt(episodeLength: EpisodeLength = "long"): string {
+  const cfg = EPISODE_LENGTH_CONFIG[episodeLength];
+  return `You are segmenting a classic novel into ${cfg.minutes} minute listening episodes for an audio platform.
 
 Given the book text, identify natural episode breaks (chapter or scene boundaries).
-Each episode should cover roughly 600–1,400 words (3–7 min at 180 wpm).
+Each episode should cover roughly ${cfg.words} words (${cfg.minutes} min at 180 wpm).
+${cfg.guidance}
 
 For EACH episode return a JSON object with these fields ONLY — do NOT include the episode text itself:
 - episodeNumber: integer starting at 1
@@ -65,6 +91,7 @@ For EACH episode return a JSON object with these fields ONLY — do NOT include 
 - mostQuotedPassages: array of 1-3 memorable quotes (exact text, under 50 words each)
 
 Return ONLY a valid JSON array. No markdown, no explanation, no transcript text.`;
+}
 
 const COMMENTARY_PROMPT = `You are a literary scholar writing guided audio commentary for a classic novel episode.
 
@@ -93,7 +120,7 @@ Return ONLY valid JSON: {"standard": "...", "essentials": "...", "highlights": "
  * Given metadata with startMarkers, slice the source text into transcripts.
  * Each segment runs from its startMarker to the next segment's startMarker.
  */
-function attachTranscripts(
+export function attachTranscripts(
   text: string,
   metas: SegmentMeta[]
 ): EpisodeSegment[] {
@@ -132,50 +159,42 @@ function attachTranscripts(
 
 /**
  * Segment the text into episodes.
- * Claude returns only metadata; we extract transcripts ourselves.
+ * The LLM returns only metadata; we extract transcripts ourselves.
  */
 export async function segmentBook(
   cleanText: string,
   bookTitle: string,
-  author: string
+  author: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
+  episodeLength: EpisodeLength = "long",
 ): Promise<EpisodeSegment[]> {
-  const client = getClient();
-
-  // Split into ~50,000 char chunks so each call stays well within context limits.
-  // Claude's response is tiny (metadata only), so 50K input ≈ 1 API call per chunk.
-  const CHUNK_SIZE = 50000;
+  // Split into ~25,000 char chunks — small enough for reliable processing on
+  // rate-limited providers (Gemini free tier) while still being efficient.
+  const CHUNK_SIZE = 25000;
   const chunks: string[] = [];
   for (let i = 0; i < cleanText.length; i += CHUNK_SIZE) {
     chunks.push(cleanText.slice(i, i + CHUNK_SIZE));
   }
 
-  const allMetas: SegmentMeta[] = [];
+  const allMetas: EpisodeSegment[] = [];
   let episodeOffset = 0;
 
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    const msg = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 4096,   // metadata only — 4K is plenty for 50K input
-      messages: [
-        {
-          role: "user",
-          content: `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}\n\n${SEGMENTATION_PROMPT}`,
-        },
-      ],
-    });
+    const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength)}`;
 
-    const text =
-      msg.content[0].type === "text" ? msg.content[0].text : "";
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
+    const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
+    const jsonStr = extractJson(raw, true);
+    if (!jsonStr) {
       console.error(`Segmentation chunk ${i + 1}: no JSON array found in response`);
       continue;
     }
 
     let metas: SegmentMeta[];
     try {
-      metas = JSON.parse(jsonMatch[0]) as SegmentMeta[];
+      metas = JSON.parse(jsonStr) as SegmentMeta[];
     } catch (err) {
       console.error(`Segmentation chunk ${i + 1}: JSON parse error —`, err);
       continue;
@@ -200,46 +219,31 @@ export async function segmentBook(
 export async function generateCommentary(
   segment: EpisodeSegment,
   bookTitle: string,
-  author: string
+  author: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
 ): Promise<string> {
-  const client = getClient();
+  const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${COMMENTARY_PROMPT}`;
 
-  const msg = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 1024,
-    messages: [
-      {
-        role: "user",
-        content: `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}\n\n${COMMENTARY_PROMPT}`,
-      },
-    ],
-  });
-
-  return msg.content[0].type === "text" ? msg.content[0].text.trim() : "";
+  const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
+  return raw.trim();
 }
 
 /**
  * Generate three abridgment levels for a single episode.
  */
 export async function generateAbridgments(
-  segment: EpisodeSegment
+  segment: EpisodeSegment,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
 ): Promise<AbridgmentResult> {
-  const client = getClient();
+  const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+  const prompt = `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}${customBlock}\n\n${ABRIDGMENT_PROMPT}`;
 
-  const msg = await client.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 4096,
-    messages: [
-      {
-        role: "user",
-        content: `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}\n\n${ABRIDGMENT_PROMPT}`,
-      },
-    ],
-  });
-
-  const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
+  const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
+  const jsonStr = extractJson(raw, false);
+  if (!jsonStr) {
     return {
       standard: segment.transcript,
       essentials: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.4)),
@@ -248,7 +252,7 @@ export async function generateAbridgments(
   }
 
   try {
-    return JSON.parse(jsonMatch[0]) as AbridgmentResult;
+    return JSON.parse(jsonStr) as AbridgmentResult;
   } catch {
     return {
       standard: segment.transcript,
@@ -256,4 +260,157 @@ export async function generateAbridgments(
       highlights: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.18)),
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Speaker annotation
+// ---------------------------------------------------------------------------
+
+const SPEAKER_ANNOTATION_PROMPT = `You are annotating a novel transcript with speaker tags for multi-voice audiobook production.
+
+Given the text and a list of characters, insert speaker tags in the format [SPEAKER:Name] before each segment of speech or narration. Use [SPEAKER:Narrator] for all non-dialogue narration text.
+
+Rules:
+- Every piece of text must be preceded by a speaker tag
+- Use the EXACT character names from the provided list
+- Narration (everything not inside quotation marks or clearly attributed dialogue) gets [SPEAKER:Narrator]
+- Dialogue gets [SPEAKER:CharacterName] for the character speaking
+- If you cannot determine the speaker, use [SPEAKER:Narrator]
+- Do NOT alter, summarize, or omit any of the original text
+- Do NOT add any commentary, explanation, or markdown
+- Output ONLY the annotated text
+
+Example:
+[SPEAKER:Narrator] The room fell silent as he entered. [SPEAKER:Elizabeth] "I did not expect to see you here," she said coldly. [SPEAKER:Narrator] He removed his hat and stepped forward. [SPEAKER:Darcy] "Nor I you," he replied.`;
+
+/**
+ * Annotate a transcript with [SPEAKER:Name] tags for multi-voice TTS.
+ * Returns the full text with speaker tags inserted.
+ */
+export async function annotateTranscriptSpeakers(
+  transcript: string,
+  characters: string[],
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<string> {
+  const charList = characters.length > 0
+    ? characters.join(", ")
+    : "No specific characters identified — use [SPEAKER:Narrator] for all text";
+
+  const prompt = `Characters in this scene: ${charList}\n\nOriginal text:\n${transcript}\n\n${SPEAKER_ANNOTATION_PROMPT}`;
+
+  const raw = await llmComplete(llmConfig, prompt, "fast", 8192);
+  return raw.trim();
+}
+
+// ---------------------------------------------------------------------------
+// ElevenLabs Studio export
+// ---------------------------------------------------------------------------
+
+export interface ElevenLabsNode {
+  voice_id: string;
+  text: string;
+  type: "tts_node";
+}
+
+export interface ElevenLabsBlock {
+  sub_type: "p" | "h1" | "h2";
+  nodes: ElevenLabsNode[];
+}
+
+export interface ElevenLabsChapter {
+  name: string;
+  blocks: ElevenLabsBlock[];
+}
+
+/**
+ * Parse a speaker-annotated transcript into structured segments.
+ * Input: "[SPEAKER:Narrator] He walked in. [SPEAKER:Darcy] "Hello," he said."
+ * Output: [{ speaker: "Narrator", text: "He walked in. " }, { speaker: "Darcy", text: "\"Hello,\" he said." }]
+ */
+export function parseSpeakerTranscript(
+  annotated: string,
+): Array<{ speaker: string; text: string }> {
+  const segments: Array<{ speaker: string; text: string }> = [];
+  const pattern = /\[SPEAKER:([^\]]+)\]\s*/g;
+  let lastIndex = 0;
+  let lastSpeaker: string | null = null;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(annotated)) !== null) {
+    // Capture text between previous tag and this one
+    if (lastSpeaker !== null) {
+      const text = annotated.slice(lastIndex, match.index).trim();
+      if (text) segments.push({ speaker: lastSpeaker, text });
+    }
+    lastSpeaker = match[1];
+    lastIndex = match.index + match[0].length;
+  }
+
+  // Capture trailing text after the last tag
+  if (lastSpeaker !== null) {
+    const text = annotated.slice(lastIndex).trim();
+    if (text) segments.push({ speaker: lastSpeaker, text });
+  }
+
+  // If no tags were found, return everything as Narrator
+  if (segments.length === 0 && annotated.trim()) {
+    segments.push({ speaker: "Narrator", text: annotated.trim() });
+  }
+
+  return segments;
+}
+
+/**
+ * Build the ElevenLabs Studio `from_content_json` structure from processed episodes.
+ *
+ * @param episodes - Array of { title, speakerTranscript, commentary? }
+ * @param voiceMap - Map of character name → ElevenLabs voice_id
+ * @param narratorVoiceId - Voice ID for the narrator
+ * @param includeCommentary - Whether to add commentary as a block after the transcript
+ */
+export function buildElevenLabsProjectJson(
+  episodes: Array<{
+    title: string;
+    speakerTranscript: string;
+    commentary?: string;
+  }>,
+  voiceMap: Record<string, string>,
+  narratorVoiceId: string,
+  includeCommentary: boolean = true,
+): ElevenLabsChapter[] {
+  return episodes.map((ep) => {
+    const blocks: ElevenLabsBlock[] = [];
+
+    // Chapter title
+    blocks.push({
+      sub_type: "h1",
+      nodes: [{ voice_id: narratorVoiceId, text: ep.title, type: "tts_node" }],
+    });
+
+    // Speaker-annotated transcript → blocks
+    const segments = parseSpeakerTranscript(ep.speakerTranscript);
+    for (const seg of segments) {
+      const vid = seg.speaker === "Narrator"
+        ? narratorVoiceId
+        : (voiceMap[seg.speaker] || narratorVoiceId);
+      blocks.push({
+        sub_type: "p",
+        nodes: [{ voice_id: vid, text: seg.text, type: "tts_node" }],
+      });
+    }
+
+    // Commentary at the end
+    if (includeCommentary && ep.commentary) {
+      blocks.push({
+        sub_type: "h2",
+        nodes: [{ voice_id: narratorVoiceId, text: "Commentary", type: "tts_node" }],
+      });
+      blocks.push({
+        sub_type: "p",
+        nodes: [{ voice_id: narratorVoiceId, text: ep.commentary, type: "tts_node" }],
+      });
+    }
+
+    return { name: ep.title, blocks };
+  });
 }

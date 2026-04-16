@@ -1,0 +1,243 @@
+/**
+ * Multi-provider LLM abstraction for the pipeline.
+ *
+ * Supports:
+ *  - anthropic  — Claude (requires ANTHROPIC_API_KEY)
+ *  - gemini     — Google Gemini (requires GEMINI_API_KEY)
+ *  - groq       — Groq (requires GROQ_API_KEY)
+ *  - openrouter — OpenRouter (requires OPENROUTER_API_KEY)
+ *
+ * Each provider exposes the same `complete(system, user) → string` interface
+ * so the pipeline functions don't care which backend is running.
+ */
+
+import { getSetting } from "@/lib/settings";
+
+export type LLMProvider = "anthropic" | "gemini" | "groq" | "openrouter";
+
+export interface LLMConfig {
+  provider: LLMProvider;
+  /** Override the default model for this provider */
+  model?: string;
+}
+
+/** Default models per provider (good free-tier or cost-effective choices) */
+const DEFAULT_MODELS: Record<LLMProvider, { fast: string; quality: string }> = {
+  anthropic: { fast: "claude-haiku-4-5", quality: "claude-sonnet-4-5" },
+  gemini: { fast: "gemini-2.0-flash", quality: "gemini-2.5-pro-preview-05-06" },
+  groq: { fast: "llama-3.3-70b-versatile", quality: "llama-3.3-70b-versatile" },
+  openrouter: { fast: "meta-llama/llama-3.3-70b-instruct:free", quality: "meta-llama/llama-3.3-70b-instruct:free" },
+};
+
+/** Human-readable labels for the admin UI */
+export const LLM_PROVIDER_OPTIONS: Array<{
+  value: LLMProvider;
+  label: string;
+  description: string;
+}> = [
+  { value: "anthropic", label: "Anthropic (Claude)", description: "Best quality — requires ANTHROPIC_API_KEY" },
+  { value: "gemini", label: "Google Gemini", description: "Strong free tier — requires GEMINI_API_KEY" },
+  { value: "groq", label: "Groq", description: "Fast inference, free tier — requires GROQ_API_KEY" },
+  { value: "openrouter", label: "OpenRouter", description: "Many free models — requires OPENROUTER_API_KEY" },
+];
+
+function getEnvKey(provider: LLMProvider): string {
+  const keys: Record<LLMProvider, string> = {
+    anthropic: "ANTHROPIC_API_KEY",
+    gemini: "GEMINI_API_KEY",
+    groq: "GROQ_API_KEY",
+    openrouter: "OPENROUTER_API_KEY",
+  };
+  return keys[provider];
+}
+
+async function requireKey(provider: LLMProvider): Promise<string> {
+  const envName = getEnvKey(provider);
+  const key = await getSetting(envName);
+  if (!key) throw new Error(`${envName} is not set`);
+  return key;
+}
+
+// ---------------------------------------------------------------------------
+// Provider-specific completion implementations
+// ---------------------------------------------------------------------------
+
+async function completeAnthropic(
+  userContent: string,
+  model: string,
+  maxTokens: number,
+): Promise<string> {
+  // Dynamic import so we don't require the SDK if using a different provider
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const client = new Anthropic({ apiKey: await requireKey("anthropic") });
+
+  const msg = await client.messages.create({
+    model,
+    max_tokens: maxTokens,
+    messages: [{ role: "user", content: userContent }],
+  });
+
+  const first = msg.content[0];
+  return first.type === "text" ? first.text : "";
+}
+
+async function completeGemini(
+  userContent: string,
+  model: string,
+  maxTokens: number,
+): Promise<string> {
+  const apiKey = await requireKey("gemini");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: userContent }] }],
+      generationConfig: { maxOutputTokens: maxTokens },
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Gemini API error (${res.status}): ${err}`);
+  }
+
+  const data = await res.json();
+  return data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+}
+
+async function completeOpenAICompat(
+  baseUrl: string,
+  apiKey: string,
+  userContent: string,
+  model: string,
+  maxTokens: number,
+): Promise<string> {
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content: userContent }],
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`LLM API error (${res.status}): ${err}`);
+  }
+
+  const data = await res.json();
+  return data?.choices?.[0]?.message?.content ?? "";
+}
+
+// ---------------------------------------------------------------------------
+// Retry helper — exponential backoff for transient API errors (429, 503, etc.)
+// ---------------------------------------------------------------------------
+
+const MAX_RETRIES = 4;
+const BASE_DELAY_MS = 2000;
+const RETRYABLE_STATUS = /429|500|502|503|529/;
+
+async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+  let lastError: Error | undefined;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      const msg = lastError.message || "";
+      const isRetryable =
+        RETRYABLE_STATUS.test(msg) ||
+        msg.includes("RESOURCE_EXHAUSTED") ||
+        msg.includes("rate") ||
+        msg.includes("overloaded") ||
+        msg.includes("capacity");
+
+      if (!isRetryable || attempt === MAX_RETRIES) {
+        throw lastError;
+      }
+
+      const delay = BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 1000;
+      console.warn(
+        `[LLM] ${label} attempt ${attempt + 1}/${MAX_RETRIES + 1} failed: ${msg.slice(0, 120)}. Retrying in ${Math.round(delay / 1000)}s…`
+      );
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  throw lastError!;
+}
+
+// ---------------------------------------------------------------------------
+// Unified completion interface
+// ---------------------------------------------------------------------------
+
+/**
+ * Send a prompt to the configured LLM and get a text response.
+ * Automatically retries on transient errors (429, 503, rate limits) with
+ * exponential backoff up to 4 retries.
+ *
+ * @param config   Provider + optional model override
+ * @param content  The full user message (prompts are inlined here, not system)
+ * @param tier     "fast" for segmentation/abridgment, "quality" for commentary
+ * @param maxTokens  Max output tokens
+ */
+export async function llmComplete(
+  config: LLMConfig,
+  content: string,
+  tier: "fast" | "quality" = "fast",
+  maxTokens = 4096,
+): Promise<string> {
+  const { provider } = config;
+  const model = config.model || DEFAULT_MODELS[provider][tier];
+
+  return withRetry(async () => {
+    switch (provider) {
+      case "anthropic":
+        return completeAnthropic(content, model, maxTokens);
+
+      case "gemini":
+        return completeGemini(content, model, maxTokens);
+
+      case "groq":
+        return completeOpenAICompat(
+          "https://api.groq.com/openai/v1",
+          await requireKey("groq"),
+          content,
+          model,
+          maxTokens,
+        );
+
+      case "openrouter":
+        return completeOpenAICompat(
+          "https://openrouter.ai/api/v1",
+          await requireKey("openrouter"),
+          content,
+          model,
+          maxTokens,
+        );
+
+      default:
+        throw new Error(`Unsupported LLM provider: ${provider}`);
+    }
+  }, `${provider}/${model}`);
+}
+
+/**
+ * Check which providers have API keys configured (DB or env).
+ */
+export async function getAvailableProviders(): Promise<LLMProvider[]> {
+  const all: LLMProvider[] = ["anthropic", "gemini", "groq", "openrouter"];
+  const results = await Promise.all(
+    all.map(async (p) => {
+      const key = await getSetting(getEnvKey(p));
+      return key ? p : null;
+    })
+  );
+  return results.filter((p): p is LLMProvider => p !== null);
+}

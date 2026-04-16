@@ -8,6 +8,8 @@ import {
   integer,
   jsonb,
   pgEnum,
+  uuid,
+  unique,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -22,9 +24,20 @@ export const pipelineStatusEnum = pgEnum("pipeline_status", [
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
+  // UUID from Supabase auth.users — populated by DB trigger on signup
+  authId: uuid("auth_id").unique(),
   email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+  stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
+  stripeSubscriptionStatus: varchar("stripe_subscription_status", {
+    length: 50,
+  })
+    .notNull()
+    .default("inactive"),
   name: varchar("name", { length: 255 }),
+  preferredVoice: varchar("preferred_voice", { length: 30 })
+    .notNull()
+    .default("adam"),
   tier: tierEnum("tier").notNull().default("free"),
   isAdmin: boolean("is_admin").notNull().default(false),
   streakDays: integer("streak_days").notNull().default(0),
@@ -46,6 +59,7 @@ export const books = pgTable("books", {
   processingStage: varchar("processing_stage", { length: 100 }),
   status: varchar("status", { length: 50 }).notNull().default("processing"),
   isSleepRated: boolean("is_sleep_rated").notNull().default(false),
+  voiceId: varchar("voice_id", { length: 255 }),
   totalEpisodes: integer("total_episodes").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -61,6 +75,11 @@ export const episodes = pgTable("episodes", {
   episodeNumber: integer("episode_number").notNull(),
   chapterRef: varchar("chapter_ref", { length: 255 }),
   durationSeconds: integer("duration_seconds"),
+  // Per-segment durations (for Podcast 2.0 chapters and YouTube chapter markers)
+  durationNarrationSecs: integer("duration_narration_secs"),
+  durationCommentarySecs: integer("duration_commentary_secs"),
+  durationIntroSecs: integer("duration_intro_secs"),
+  durationOutroSecs: integer("duration_outro_secs"),
   // Audio URLs
   audioUrlFull: text("audio_url_full"),
   audioUrlNarration: text("audio_url_narration"),
@@ -81,11 +100,33 @@ export const episodes = pgTable("episodes", {
   mustRead: boolean("must_read").notNull().default(false),
   mostQuotedPassages: text("most_quoted_passages"),
   characters: text("characters"),
+  // Speaker-annotated transcript (e.g. "[NARRATOR] He spoke. [DARCY] ...")
+  speakerTranscript: text("speaker_transcript"),
+  // Visual assets
+  imageUrl: text("image_url"),
+  imagePrompt: text("image_prompt"),
+  videoShortUrl: text("video_short_url"),
   publishedAt: timestamp("published_at"),
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => ([
+  unique("episodes_book_episode_number_key").on(t.bookId, t.episodeNumber),
+]));
+
+export const characterVoices = pgTable("character_voices", {
+  id: serial("id").primaryKey(),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  characterName: text("character_name").notNull(),
+  voiceId: varchar("voice_id", { length: 255 }),
+  isNarrator: boolean("is_narrator").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ([
+  unique("character_voices_book_character_key").on(t.bookId, t.characterName),
+]));
 
 export const pipelineJobs = pgTable("pipeline_jobs", {
   id: serial("id").primaryKey(),
@@ -98,6 +139,13 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   totalEpisodes: integer("total_episodes").notNull().default(0),
   episodesDone: integer("episodes_done").notNull().default(0),
   errorMessage: text("error_message"),
+  maxChars: integer("max_chars"),
+  textOnly: boolean("text_only").notNull().default(false),
+  skipCommentary: boolean("skip_commentary").notNull().default(false),
+  customInstructions: text("custom_instructions"),
+  multiVoice: boolean("multi_voice").notNull().default(false),
+  episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
+  llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -107,12 +155,18 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
 export const usersRelations = relations(users, ({ many }) => ({
   progress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
+  chatThreads: many(chatThreads),
+  chatMessages: many(chatMessages),
 }));
 
 export const booksRelations = relations(books, ({ many }) => ({
   episodes: many(episodes),
+  characterVoices: many(characterVoices),
   userProgress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
+  chatThreads: many(chatThreads),
   pipelineJobs: many(pipelineJobs),
 }));
 
@@ -120,10 +174,17 @@ export const episodesRelations = relations(episodes, ({ one, many }) => ({
   book: one(books, { fields: [episodes.bookId], references: [books.id] }),
   userProgress: many(userProgress),
   notes: many(notes),
+  highlights: many(highlights),
+  chatThreads: many(chatThreads),
+  chatMessages: many(chatMessages),
 }));
 
 export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
   book: one(books, { fields: [pipelineJobs.bookId], references: [books.id] }),
+}));
+
+export const characterVoicesRelations = relations(characterVoices, ({ one }) => ({
+  book: one(books, { fields: [characterVoices.bookId], references: [books.id] }),
 }));
 
 export const userProgress = pgTable("user_progress", {
@@ -141,7 +202,9 @@ export const userProgress = pgTable("user_progress", {
   completed: boolean("completed").notNull().default(false),
   sleepPosition: integer("sleep_position"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => ([
+  unique("user_progress_user_book_episode_key").on(t.userId, t.bookId, t.episodeId),
+]));
 
 export const notes = pgTable("notes", {
   id: serial("id").primaryKey(),
@@ -159,6 +222,54 @@ export const notes = pgTable("notes", {
   annotation: text("annotation"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const highlights = pgTable("highlights", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id")
+    .notNull()
+    .references(() => episodes.id, { onDelete: "cascade" }),
+  positionSeconds: integer("position_seconds").notNull(),
+  textSnippet: text("text_snippet").notNull(),
+  annotation: text("annotation"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const chatThreads = pgTable("chat_threads", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: integer("book_id").references(() => books.id, { onDelete: "set null" }),
+  episodeId: integer("episode_id").references(() => episodes.id, {
+    onDelete: "set null",
+  }),
+  title: varchar("title", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const chatMessages = pgTable("chat_messages", {
+  id: serial("id").primaryKey(),
+  threadId: integer("thread_id")
+    .notNull()
+    .references(() => chatThreads.id, { onDelete: "cascade" }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  episodeId: integer("episode_id").references(() => episodes.id, {
+    onDelete: "set null",
+  }),
+  role: varchar("role", { length: 20 }).notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
 export const userProgressRelations = relations(userProgress, ({ one }) => ({
@@ -179,6 +290,37 @@ export const notesRelations = relations(notes, ({ one }) => ({
   }),
 }));
 
+export const highlightsRelations = relations(highlights, ({ one }) => ({
+  user: one(users, { fields: [highlights.userId], references: [users.id] }),
+  book: one(books, { fields: [highlights.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [highlights.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
+export const chatThreadsRelations = relations(chatThreads, ({ one, many }) => ({
+  user: one(users, { fields: [chatThreads.userId], references: [users.id] }),
+  book: one(books, { fields: [chatThreads.bookId], references: [books.id] }),
+  episode: one(episodes, {
+    fields: [chatThreads.episodeId],
+    references: [episodes.id],
+  }),
+  messages: many(chatMessages),
+}));
+
+export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({
+  thread: one(chatThreads, {
+    fields: [chatMessages.threadId],
+    references: [chatThreads.id],
+  }),
+  user: one(users, { fields: [chatMessages.userId], references: [users.id] }),
+  episode: one(episodes, {
+    fields: [chatMessages.episodeId],
+    references: [episodes.id],
+  }),
+}));
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type Book = typeof books.$inferSelect;
@@ -189,3 +331,31 @@ export type PipelineJob = typeof pipelineJobs.$inferSelect;
 export type InsertPipelineJob = typeof pipelineJobs.$inferInsert;
 export type UserProgress = typeof userProgress.$inferSelect;
 export type Note = typeof notes.$inferSelect;
+export type Highlight = typeof highlights.$inferSelect;
+export type ChatThread = typeof chatThreads.$inferSelect;
+export type ChatMessage = typeof chatMessages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Admin-configurable app settings (API keys etc.)
+// ---------------------------------------------------------------------------
+
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type AppSetting = typeof appSettings.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Stripe webhook idempotency
+// ---------------------------------------------------------------------------
+
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  eventId: text("event_id").primaryKey(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at").notNull().defaultNow(),
+});
+
+export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
+

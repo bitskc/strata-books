@@ -1,11 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { users } from "../../../../../shared/schema";
-import { hashPassword, createToken, getSessionCookieOptions } from "@/lib/auth";
-import { eq } from "drizzle-orm";
+import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { ensureUserProfileFromAuthUser } from "@/lib/user-profile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+// 10 sign-up attempts per IP per minute
+const SIGNUP_RATE_LIMIT = 10;
+const SIGNUP_WINDOW_MS = 60_000;
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const { allowed } = checkRateLimit(`signup:${ip}`, SIGNUP_RATE_LIMIT, SIGNUP_WINDOW_MS);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: 429 }
+      );
+    }
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { error: "Auth is not configured yet. Add Supabase env vars to enable sign up." },
+        { status: 503 }
+      );
+    }
+
     const { email, password, name } = await req.json();
 
     if (!email || !password) {
@@ -22,51 +41,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email.toLowerCase()))
-      .limit(1);
+    const supabase = createClient();
+    const { data, error } = await supabase.auth.signUp({
+      email: email.toLowerCase(),
+      password,
+      options: {
+        data: {
+          name: name || null,
+          tier: "free",
+          isAdmin: false,
+        },
+      },
+    });
 
-    if (existing.length > 0) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 }
-      );
+    if (error) {
+      if (error.message.toLowerCase().includes("already registered")) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    const passwordHash = await hashPassword(password);
+    if (data.user) {
+      await ensureUserProfileFromAuthUser(data.user);
+    }
 
-    const [user] = await db
-      .insert(users)
-      .values({
-        email: email.toLowerCase(),
-        passwordHash,
-        name: name || null,
-        tier: "free",
-        isAdmin: false,
-      })
-      .returning({
-        id: users.id,
-        email: users.email,
-        tier: users.tier,
-        isAdmin: users.isAdmin,
-      });
-
-    const token = await createToken({
-      userId: user.id,
-      email: user.email,
-      tier: user.tier,
-      isAdmin: user.isAdmin,
-    });
-
-    const { name: cookieName, domain, ...cookieOpts } = getSessionCookieOptions();
-    const response = NextResponse.json({ success: true });
-    response.cookies.set(cookieName, token, {
-      ...cookieOpts,
-      ...(domain ? { domain } : {}),
-    });
-    return response;
+    return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Signup error:", err);
     return NextResponse.json(

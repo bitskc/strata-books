@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs } from "../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
-import { runPipeline } from "@/lib/pipeline/runner";
+import { requireAdmin } from "@/lib/api-auth";
+import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
 
@@ -10,13 +10,11 @@ import { eq } from "drizzle-orm";
 const DEFAULT_MAX_CHARS = 50000;
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAdmin();
+  if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -66,6 +64,7 @@ export async function POST(req: NextRequest) {
       author: "Processing…",
       gutenbergUrl,
       gutenbergId,
+      voiceId: typeof voiceId === "string" && voiceId.trim() ? voiceId.trim() : null,
       status: "processing",
       processingStage: "queued",
     })
@@ -79,15 +78,38 @@ export async function POST(req: NextRequest) {
       status: "pending",
       currentStep: "queued",
       stepsLog: [],
+      maxChars: charLimit || null,
+      textOnly: textOnly === true,
+      skipCommentary: skipCommentary === true,
+      customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
+      episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long",
+      llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
+      multiVoice: multiVoice === true,
     })
     .returning({ id: pipelineJobs.id });
 
-  // Fire-and-forget: start pipeline in the background
-  setImmediate(() => {
-    runPipeline(book.id, job.id, { maxChars: charLimit }).catch((err) => {
-      console.error("[Pipeline trigger] Unhandled error:", err);
+  // Enqueue pipeline job via Inngest (survives server restarts, auto-retries)
+  try {
+    await inngest.send({
+      name: "pipeline/run",
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true },
     });
-  });
+  } catch {
+    await db
+      .update(pipelineJobs)
+      .set({ status: "error", currentStep: "enqueue_failed" })
+      .where(eq(pipelineJobs.id, job.id));
+
+    await db
+      .update(books)
+      .set({ status: "error", processingStage: "enqueue_failed" })
+      .where(eq(books.id, book.id));
+
+    return NextResponse.json(
+      { error: "Failed to enqueue pipeline job" },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({
     success: true,
