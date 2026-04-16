@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractJson, attachTranscripts } from "@/lib/pipeline/claude";
+import { extractJson, attachTranscripts, parseSpeakerTranscript, buildElevenLabsProjectJson } from "@/lib/pipeline/claude";
 
 describe("extractJson", () => {
   describe("array mode", () => {
@@ -121,5 +121,66 @@ describe("attachTranscripts", () => {
     expect(result[0].transcript).toBe(seg1);
     expect(result[1].transcript).toBe(seg2);
     expect(result[2].transcript).toBe(seg3);
+  });
+});
+
+describe("parseSpeakerTranscript", () => {
+  it("splits tagged text into speaker segments", () => {
+    const input = '[SPEAKER:Narrator] He walked in. [SPEAKER:Darcy] "Hello," he said.';
+    const result = parseSpeakerTranscript(input);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ speaker: "Narrator", text: "He walked in." });
+    expect(result[1]).toEqual({ speaker: "Darcy", text: '"Hello," he said.' });
+  });
+
+  it("returns everything as Narrator when no tags present", () => {
+    const result = parseSpeakerTranscript("Just plain text.");
+    expect(result).toEqual([{ speaker: "Narrator", text: "Just plain text." }]);
+  });
+
+  it("handles multiple consecutive speakers", () => {
+    const input = '[SPEAKER:Narrator] Intro. [SPEAKER:Alice] "Hi!" [SPEAKER:Bob] "Hey!" [SPEAKER:Narrator] The end.';
+    const result = parseSpeakerTranscript(input);
+    expect(result).toHaveLength(4);
+    expect(result[0].speaker).toBe("Narrator");
+    expect(result[1].speaker).toBe("Alice");
+    expect(result[2].speaker).toBe("Bob");
+    expect(result[3].speaker).toBe("Narrator");
+  });
+
+  it("returns empty array for empty string", () => {
+    expect(parseSpeakerTranscript("")).toEqual([]);
+  });
+});
+
+describe("buildElevenLabsProjectJson", () => {
+  it("builds correct chapter/block structure", () => {
+    const episodes = [
+      {
+        title: "Episode 1",
+        speakerTranscript: '[SPEAKER:Narrator] He spoke. [SPEAKER:Darcy] "Indeed."',
+        commentary: "A great scene.",
+      },
+    ];
+    const voiceMap = { Darcy: "voice-darcy" };
+    const result = buildElevenLabsProjectJson(episodes, voiceMap, "voice-narrator", true);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].name).toBe("Episode 1");
+    // h1 title + 2 speaker paragraphs + h2 commentary header + commentary paragraph
+    expect(result[0].blocks).toHaveLength(5);
+    expect(result[0].blocks[0].sub_type).toBe("h1");
+    expect(result[0].blocks[1].nodes[0].voice_id).toBe("voice-narrator");
+    expect(result[0].blocks[2].nodes[0].voice_id).toBe("voice-darcy");
+    expect(result[0].blocks[3].sub_type).toBe("h2");
+    expect(result[0].blocks[4].nodes[0].text).toBe("A great scene.");
+  });
+
+  it("falls back to narrator voice for unknown characters", () => {
+    const episodes = [
+      { title: "Ep", speakerTranscript: '[SPEAKER:Unknown] "Who am I?"' },
+    ];
+    const result = buildElevenLabsProjectJson(episodes, {}, "narrator-v", false);
+    expect(result[0].blocks[1].nodes[0].voice_id).toBe("narrator-v");
   });
 });

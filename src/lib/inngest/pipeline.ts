@@ -1,9 +1,9 @@
 import { inngest } from "@/lib/inngest/client";
 import { db } from "@/lib/db";
-import { books, episodes, pipelineJobs } from "../../../shared/schema";
+import { books, episodes, pipelineJobs, characterVoices } from "../../../shared/schema";
 import { eq, ne, and } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, type LLMConfig, type EpisodeLength } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -205,6 +205,30 @@ export const pipelineRun = inngest.createFunction(
       return result;
     });
 
+    // ── Step 3b: Collect unique characters → character_voices ─────────
+    await step.run("collect-characters", async () => {
+      const allChars = new Set<string>();
+      for (const seg of segments) {
+        for (const c of seg.characters) {
+          if (c.trim()) allChars.add(c.trim());
+        }
+      }
+
+      // Insert a "Narrator" row first, then each character
+      const charArray = Array.from(allChars);
+      const entries = [
+        { bookId, characterName: "Narrator", isNarrator: true },
+        ...charArray.map((name) => ({ bookId, characterName: name, isNarrator: false })),
+      ];
+
+      for (const entry of entries) {
+        await db
+          .insert(characterVoices)
+          .values(entry)
+          .onConflictDoNothing();
+      }
+    });
+
     // ── Step 4: Commentary + Abridgments ──────────────────────────────
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
@@ -249,6 +273,36 @@ export const pipelineRun = inngest.createFunction(
       await updateJob(jobId, { stepsLog });
     }
 
+    await updateBook(bookId, { processingStage: "speaker_annotation" });
+
+    // ── Step 4a: Speaker annotation ───────────────────────────────────
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const { id: episodeId } = insertedEpisodes[i];
+
+      await step.run(`speakers-${i + 1}`, async () => {
+        await updateJob(jobId, {
+          currentStep: `speakers:${i + 1}/${segments.length}`,
+        });
+
+        try {
+          const annotated = await annotateTranscriptSpeakers(
+            seg.transcript,
+            seg.characters,
+            llmConfig,
+          );
+          await db.update(episodes).set({
+            speakerTranscript: annotated,
+            updatedAt: new Date(),
+          }).where(eq(episodes.id, episodeId));
+        } catch (err) {
+          console.error(`[Pipeline] speakers:ep${i + 1} error:`, err);
+        }
+      });
+    }
+
+    stepsLog = log(stepsLog, "speakers", "ok", `${segments.length} episodes annotated`);
+    await updateJob(jobId, { stepsLog });
     await updateBook(bookId, { processingStage: "image_generation" });
 
     // ── Step 4b: Episode artwork ──────────────────────────────────────

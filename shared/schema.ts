@@ -100,6 +100,8 @@ export const episodes = pgTable("episodes", {
   mustRead: boolean("must_read").notNull().default(false),
   mostQuotedPassages: text("most_quoted_passages"),
   characters: text("characters"),
+  // Speaker-annotated transcript (e.g. "[NARRATOR] He spoke. [DARCY] ...")
+  speakerTranscript: text("speaker_transcript"),
   // Visual assets
   imageUrl: text("image_url"),
   imagePrompt: text("image_prompt"),
@@ -110,6 +112,20 @@ export const episodes = pgTable("episodes", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ([
   unique("episodes_book_episode_number_key").on(t.bookId, t.episodeNumber),
+]));
+
+export const characterVoices = pgTable("character_voices", {
+  id: serial("id").primaryKey(),
+  bookId: integer("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  characterName: text("character_name").notNull(),
+  voiceId: varchar("voice_id", { length: 255 }),
+  isNarrator: boolean("is_narrator").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ([
+  unique("character_voices_book_character_key").on(t.bookId, t.characterName),
 ]));
 
 export const pipelineJobs = pgTable("pipeline_jobs", {
@@ -145,6 +161,7 @@ export const usersRelations = relations(users, ({ many }) => ({
 
 export const booksRelations = relations(books, ({ many }) => ({
   episodes: many(episodes),
+  characterVoices: many(characterVoices),
   userProgress: many(userProgress),
   notes: many(notes),
   highlights: many(highlights),
@@ -163,6 +180,10 @@ export const episodesRelations = relations(episodes, ({ one, many }) => ({
 
 export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
   book: one(books, { fields: [pipelineJobs.bookId], references: [books.id] }),
+}));
+
+export const characterVoicesRelations = relations(characterVoices, ({ one }) => ({
+  book: one(books, { fields: [characterVoices.bookId], references: [books.id] }),
 }));
 
 export const userProgress = pgTable("user_progress", {

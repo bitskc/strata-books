@@ -182,6 +182,205 @@ function DistributionPanel({ bookId }: { bookId: number }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Character Voices Panel
+// ---------------------------------------------------------------------------
+
+interface CharacterVoice {
+  id: number;
+  characterName: string;
+  voiceId: string | null;
+  isNarrator: boolean;
+}
+
+function CharacterVoicesPanel({ bookId }: { bookId: number }) {
+  const [characters, setCharacters] = useState<CharacterVoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/admin/character-voices?bookId=${bookId}`)
+      .then((r) => r.json())
+      .then((data) => {
+        setCharacters(Array.isArray(data) ? data : []);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [bookId]);
+
+  async function handleVoiceChange(cv: CharacterVoice, newVoiceId: string) {
+    setSaving(cv.id);
+    try {
+      await fetch("/api/admin/character-voices", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: cv.id, voiceId: newVoiceId || null }),
+      });
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === cv.id ? { ...c, voiceId: newVoiceId || null } : c)),
+      );
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  if (loading) return <p className="text-sm text-gray-400 mt-4">Loading characters…</p>;
+  if (characters.length === 0) return null;
+
+  const narrator = characters.find((c) => c.isNarrator);
+  const others = characters.filter((c) => !c.isNarrator);
+
+  return (
+    <div className="mt-6">
+      <h3 className="text-base font-medium uppercase tracking-widest text-gray-400 mb-3">
+        Character Voices
+      </h3>
+      <p className="text-sm text-gray-400 mb-3">
+        Assign ElevenLabs voice IDs to each character for multi-voice export. Leave empty to use the narrator voice.
+      </p>
+      <div className="space-y-2">
+        {narrator && (
+          <div className="flex items-center gap-3">
+            <span className="w-36 text-sm font-medium text-blue-300 truncate">
+              Narrator ★
+            </span>
+            <input
+              type="text"
+              value={narrator.voiceId || ""}
+              onChange={(e) => handleVoiceChange(narrator, e.target.value)}
+              placeholder="voice_id (default narrator)"
+              className="flex-1 px-3 py-1.5 text-sm rounded bg-gray-900 border border-gray-700 text-gray-100 focus:border-blue-400 focus:outline-none"
+              disabled={saving === narrator.id}
+            />
+          </div>
+        )}
+        {others.map((cv) => (
+          <div key={cv.id} className="flex items-center gap-3">
+            <span className="w-36 text-sm text-gray-300 truncate" title={cv.characterName}>
+              {cv.characterName}
+            </span>
+            <input
+              type="text"
+              value={cv.voiceId || ""}
+              onChange={(e) => handleVoiceChange(cv, e.target.value)}
+              placeholder="voice_id (falls back to narrator)"
+              className="flex-1 px-3 py-1.5 text-sm rounded bg-gray-900 border border-gray-700 text-gray-100 focus:border-blue-400 focus:outline-none"
+              disabled={saving === cv.id}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ElevenLabs Export Panel
+// ---------------------------------------------------------------------------
+
+function ExportPanel({ bookId, bookTitle }: { bookId: number; bookTitle: string }) {
+  const [exporting, setExporting] = useState(false);
+  const [includeCommentary, setIncludeCommentary] = useState(true);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function handleExport() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/books/${bookId}/export/elevenlabs?includeCommentary=${includeCommentary}`,
+      );
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || `Export failed (${res.status})`);
+      }
+      const data = await res.json();
+      // Download as JSON file
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${bookTitle.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-elevenlabs-export.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleCopyJson() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/books/${bookId}/export/elevenlabs?includeCommentary=${includeCommentary}`,
+      );
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || `Export failed (${res.status})`);
+      }
+      const data = await res.json();
+      // Copy just the from_content_json value for pasting into the API
+      await navigator.clipboard.writeText(JSON.stringify(data.from_content_json));
+      setExportError(null);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Copy failed");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <div className="mt-6">
+      <h3 className="text-base font-medium uppercase tracking-widest text-gray-400 mb-3">
+        ElevenLabs Studio Export
+      </h3>
+      <p className="text-sm text-gray-400 mb-3">
+        Export episodes with multi-voice speaker annotations in ElevenLabs Studio format.
+        Upload the JSON to <a href="https://elevenlabs.io/app/studio" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Studio</a> or
+        use the <code className="text-sm">from_content_json</code> value with
+        the <a href="https://elevenlabs.io/docs/api-reference/studio/create-project" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Projects API</a>.
+      </p>
+
+      <div className="flex items-center gap-3 mb-3">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={includeCommentary}
+          onClick={() => setIncludeCommentary((v) => !v)}
+          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${includeCommentary ? "bg-blue-500" : "bg-gray-600"}`}
+        >
+          <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${includeCommentary ? "translate-x-5" : "translate-x-1"}`} />
+        </button>
+        <span className="text-sm text-gray-300">Include commentary sections</span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={exporting}
+          className="px-4 py-2 text-sm rounded bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition-colors"
+        >
+          {exporting ? "Exporting…" : "Download JSON"}
+        </button>
+        <button
+          type="button"
+          onClick={handleCopyJson}
+          disabled={exporting}
+          className="px-4 py-2 text-sm rounded border border-gray-600 hover:border-blue-400 text-gray-300 hover:text-gray-100 disabled:opacity-50 transition-colors"
+        >
+          Copy from_content_json
+        </button>
+      </div>
+
+      {exportError && <p className="mt-2 text-sm text-red-400">{exportError}</p>}
+    </div>
+  );
+}
+
 const CHAR_PRESETS = [
   { label: "~2 chapters (50K chars) — quick test", value: 50000 },
   { label: "~5 chapters (120K chars)", value: 120000 },
@@ -1382,6 +1581,14 @@ export default function PipelinePage() {
                     {/* Distribution */}
                     {job.jobStatus === "done" && (
                       <DistributionPanel bookId={job.bookId} />
+                    )}
+
+                    {/* Character voices + ElevenLabs export */}
+                    {job.jobStatus === "done" && (
+                      <>
+                        <CharacterVoicesPanel bookId={job.bookId} />
+                        <ExportPanel bookId={job.bookId} bookTitle={job.bookTitle} />
+                      </>
                     )}
                   </div>
                 )}

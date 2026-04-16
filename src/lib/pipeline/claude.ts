@@ -261,3 +261,156 @@ export async function generateAbridgments(
     };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Speaker annotation
+// ---------------------------------------------------------------------------
+
+const SPEAKER_ANNOTATION_PROMPT = `You are annotating a novel transcript with speaker tags for multi-voice audiobook production.
+
+Given the text and a list of characters, insert speaker tags in the format [SPEAKER:Name] before each segment of speech or narration. Use [SPEAKER:Narrator] for all non-dialogue narration text.
+
+Rules:
+- Every piece of text must be preceded by a speaker tag
+- Use the EXACT character names from the provided list
+- Narration (everything not inside quotation marks or clearly attributed dialogue) gets [SPEAKER:Narrator]
+- Dialogue gets [SPEAKER:CharacterName] for the character speaking
+- If you cannot determine the speaker, use [SPEAKER:Narrator]
+- Do NOT alter, summarize, or omit any of the original text
+- Do NOT add any commentary, explanation, or markdown
+- Output ONLY the annotated text
+
+Example:
+[SPEAKER:Narrator] The room fell silent as he entered. [SPEAKER:Elizabeth] "I did not expect to see you here," she said coldly. [SPEAKER:Narrator] He removed his hat and stepped forward. [SPEAKER:Darcy] "Nor I you," he replied.`;
+
+/**
+ * Annotate a transcript with [SPEAKER:Name] tags for multi-voice TTS.
+ * Returns the full text with speaker tags inserted.
+ */
+export async function annotateTranscriptSpeakers(
+  transcript: string,
+  characters: string[],
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<string> {
+  const charList = characters.length > 0
+    ? characters.join(", ")
+    : "No specific characters identified — use [SPEAKER:Narrator] for all text";
+
+  const prompt = `Characters in this scene: ${charList}\n\nOriginal text:\n${transcript}\n\n${SPEAKER_ANNOTATION_PROMPT}`;
+
+  const raw = await llmComplete(llmConfig, prompt, "fast", 8192);
+  return raw.trim();
+}
+
+// ---------------------------------------------------------------------------
+// ElevenLabs Studio export
+// ---------------------------------------------------------------------------
+
+export interface ElevenLabsNode {
+  voice_id: string;
+  text: string;
+  type: "tts_node";
+}
+
+export interface ElevenLabsBlock {
+  sub_type: "p" | "h1" | "h2";
+  nodes: ElevenLabsNode[];
+}
+
+export interface ElevenLabsChapter {
+  name: string;
+  blocks: ElevenLabsBlock[];
+}
+
+/**
+ * Parse a speaker-annotated transcript into structured segments.
+ * Input: "[SPEAKER:Narrator] He walked in. [SPEAKER:Darcy] "Hello," he said."
+ * Output: [{ speaker: "Narrator", text: "He walked in. " }, { speaker: "Darcy", text: "\"Hello,\" he said." }]
+ */
+export function parseSpeakerTranscript(
+  annotated: string,
+): Array<{ speaker: string; text: string }> {
+  const segments: Array<{ speaker: string; text: string }> = [];
+  const pattern = /\[SPEAKER:([^\]]+)\]\s*/g;
+  let lastIndex = 0;
+  let lastSpeaker: string | null = null;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(annotated)) !== null) {
+    // Capture text between previous tag and this one
+    if (lastSpeaker !== null) {
+      const text = annotated.slice(lastIndex, match.index).trim();
+      if (text) segments.push({ speaker: lastSpeaker, text });
+    }
+    lastSpeaker = match[1];
+    lastIndex = match.index + match[0].length;
+  }
+
+  // Capture trailing text after the last tag
+  if (lastSpeaker !== null) {
+    const text = annotated.slice(lastIndex).trim();
+    if (text) segments.push({ speaker: lastSpeaker, text });
+  }
+
+  // If no tags were found, return everything as Narrator
+  if (segments.length === 0 && annotated.trim()) {
+    segments.push({ speaker: "Narrator", text: annotated.trim() });
+  }
+
+  return segments;
+}
+
+/**
+ * Build the ElevenLabs Studio `from_content_json` structure from processed episodes.
+ *
+ * @param episodes - Array of { title, speakerTranscript, commentary? }
+ * @param voiceMap - Map of character name → ElevenLabs voice_id
+ * @param narratorVoiceId - Voice ID for the narrator
+ * @param includeCommentary - Whether to add commentary as a block after the transcript
+ */
+export function buildElevenLabsProjectJson(
+  episodes: Array<{
+    title: string;
+    speakerTranscript: string;
+    commentary?: string;
+  }>,
+  voiceMap: Record<string, string>,
+  narratorVoiceId: string,
+  includeCommentary: boolean = true,
+): ElevenLabsChapter[] {
+  return episodes.map((ep) => {
+    const blocks: ElevenLabsBlock[] = [];
+
+    // Chapter title
+    blocks.push({
+      sub_type: "h1",
+      nodes: [{ voice_id: narratorVoiceId, text: ep.title, type: "tts_node" }],
+    });
+
+    // Speaker-annotated transcript → blocks
+    const segments = parseSpeakerTranscript(ep.speakerTranscript);
+    for (const seg of segments) {
+      const vid = seg.speaker === "Narrator"
+        ? narratorVoiceId
+        : (voiceMap[seg.speaker] || narratorVoiceId);
+      blocks.push({
+        sub_type: "p",
+        nodes: [{ voice_id: vid, text: seg.text, type: "tts_node" }],
+      });
+    }
+
+    // Commentary at the end
+    if (includeCommentary && ep.commentary) {
+      blocks.push({
+        sub_type: "h2",
+        nodes: [{ voice_id: narratorVoiceId, text: "Commentary", type: "tts_node" }],
+      });
+      blocks.push({
+        sub_type: "p",
+        nodes: [{ voice_id: narratorVoiceId, text: ep.commentary, type: "tts_node" }],
+      });
+    }
+
+    return { name: ep.title, blocks };
+  });
+}
