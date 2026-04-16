@@ -11,6 +11,8 @@
  * so the pipeline functions don't care which backend is running.
  */
 
+import { getSetting } from "@/lib/settings";
+
 export type LLMProvider = "anthropic" | "gemini" | "groq" | "openrouter";
 
 export interface LLMConfig {
@@ -49,9 +51,9 @@ function getEnvKey(provider: LLMProvider): string {
   return keys[provider];
 }
 
-function requireKey(provider: LLMProvider): string {
+async function requireKey(provider: LLMProvider): Promise<string> {
   const envName = getEnvKey(provider);
-  const key = process.env[envName];
+  const key = await getSetting(envName);
   if (!key) throw new Error(`${envName} is not set`);
   return key;
 }
@@ -67,7 +69,7 @@ async function completeAnthropic(
 ): Promise<string> {
   // Dynamic import so we don't require the SDK if using a different provider
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  const client = new Anthropic({ apiKey: requireKey("anthropic") });
+  const client = new Anthropic({ apiKey: await requireKey("anthropic") });
 
   const msg = await client.messages.create({
     model,
@@ -84,7 +86,7 @@ async function completeGemini(
   model: string,
   maxTokens: number,
 ): Promise<string> {
-  const apiKey = requireKey("gemini");
+  const apiKey = await requireKey("gemini");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const res = await fetch(url, {
@@ -165,7 +167,7 @@ export async function llmComplete(
     case "groq":
       return completeOpenAICompat(
         "https://api.groq.com/openai/v1",
-        requireKey("groq"),
+        await requireKey("groq"),
         content,
         model,
         maxTokens,
@@ -174,7 +176,7 @@ export async function llmComplete(
     case "openrouter":
       return completeOpenAICompat(
         "https://openrouter.ai/api/v1",
-        requireKey("openrouter"),
+        await requireKey("openrouter"),
         content,
         model,
         maxTokens,
@@ -186,10 +188,15 @@ export async function llmComplete(
 }
 
 /**
- * Check which providers have API keys configured.
+ * Check which providers have API keys configured (DB or env).
  */
-export function getAvailableProviders(): LLMProvider[] {
-  return (["anthropic", "gemini", "groq", "openrouter"] as LLMProvider[]).filter(
-    (p) => !!process.env[getEnvKey(p)]
+export async function getAvailableProviders(): Promise<LLMProvider[]> {
+  const all: LLMProvider[] = ["anthropic", "gemini", "groq", "openrouter"];
+  const results = await Promise.all(
+    all.map(async (p) => {
+      const key = await getSetting(getEnvKey(p));
+      return key ? p : null;
+    })
   );
+  return results.filter((p): p is LLMProvider => p !== null);
 }

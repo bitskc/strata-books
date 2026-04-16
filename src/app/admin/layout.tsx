@@ -22,8 +22,8 @@ export default function AdminLayout({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
+        <div className="text-gray-400 text-base animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -31,26 +31,32 @@ export default function AdminLayout({
   if (!user?.isAdmin) return null;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
-      <nav className="border-b border-[#2C1810] px-6 py-4 flex items-center justify-between">
+    <div className="min-h-screen bg-gray-900 text-gray-100 font-sans">
+      <nav className="border-b border-gray-700 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-6">
-          <Link href="/" className="text-lg font-serif font-bold text-[#C9A84C]">
+          <Link href="/" className="text-lg font-serif font-bold text-blue-400">
             Strata
           </Link>
-          <span className="text-[#8B7D6B] text-xs uppercase tracking-widest">
+          <span className="text-gray-400 text-sm uppercase tracking-widest">
             Admin
           </span>
         </div>
-        <div className="flex items-center gap-6 text-sm">
+        <div className="flex items-center gap-6 text-base">
           <Link
             href="/admin/pipeline"
-            className={`transition-colors ${pathname?.startsWith("/admin/pipeline") ? "text-[#C9A84C]" : "text-[#8B7D6B] hover:text-[#F5F0E8]"}`}
+            className={`transition-colors ${pathname?.startsWith("/admin/pipeline") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
             Pipeline
           </Link>
           <Link
+            href="/admin/settings"
+            className={`transition-colors ${pathname?.startsWith("/admin/settings") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Settings
+          </Link>
+          <Link
             href="/app/library"
-            className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+            className="text-gray-400 hover:text-gray-100 transition-colors"
           >
             Back to App
           </Link>

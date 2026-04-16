@@ -9,6 +9,8 @@ import {
   generateEpisodeAtmosphere,
 } from "@/lib/pipeline/elevenlabs";
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
+import { getSetting } from "@/lib/settings";
+import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
 import type { StepLog } from "@/lib/pipeline/types";
 
 // ---------------------------------------------------------------------------
@@ -94,11 +96,12 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, textOnly } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
       llmProvider?: string;
+      textOnly?: boolean;
     };
 
     const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
@@ -230,19 +233,76 @@ export const pipelineRun = inngest.createFunction(
           transcriptStandard: abridgments.standard,
           transcriptEssentials: abridgments.essentials,
           transcriptHighlights: abridgments.highlights,
-          status: "commentary_done",
+          status: textOnly ? "text_ready" : "commentary_done",
           updatedAt: new Date(),
         }).where(eq(episodes.id, episodeId));
       });
     }
 
+    await updateBook(bookId, { processingStage: "image_generation" });
+
+    // ── Step 4b: Episode artwork ──────────────────────────────────────
+    const hasGeminiKey = await step.run("check-gemini-key", async () => {
+      return !!(await getSetting("GEMINI_API_KEY"));
+    });
+
+    if (!hasGeminiKey) {
+      stepsLog = log(stepsLog, "images", "skip", "GEMINI_API_KEY not set — image generation skipped");
+      await updateJob(jobId, { stepsLog });
+    } else {
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        const { id: episodeId } = insertedEpisodes[i];
+
+        await step.run(`image-${i + 1}`, async () => {
+          await updateJob(jobId, {
+            currentStep: `image:${i + 1}/${segments.length}`,
+          });
+
+          try {
+            const prompt = buildImagePrompt({
+              bookTitle: gutenbergMeta.title,
+              author: gutenbergMeta.author,
+              episodeTitle: seg.title,
+              sceneMood: seg.sceneMood,
+              atmospherePrompt: seg.atmospherePrompt,
+              segmentType: seg.segmentType,
+              characters: seg.characters.join(", "),
+              mostQuotedPassages: seg.mostQuotedPassages.join("\n---\n"),
+            });
+
+            const result = await generateEpisodeImage(prompt, bookId, episodeId);
+            if (result) {
+              await db.update(episodes).set({
+                imageUrl: result.imageUrl,
+                imagePrompt: result.prompt,
+                updatedAt: new Date(),
+              }).where(eq(episodes.id, episodeId));
+            }
+          } catch (err) {
+            console.error(`[Pipeline] image:ep${i + 1} error:`, err);
+          }
+        });
+      }
+      stepsLog = log(stepsLog, "images", "ok", `${segments.length} episode images generated`);
+      await updateJob(jobId, { stepsLog });
+    }
+
     await updateBook(bookId, { processingStage: "audio_generation" });
 
     // ── Step 5: Audio generation ──────────────────────────────────────
-    if (!process.env.ELEVENLABS_API_KEY) {
-      stepsLog = log(stepsLog, "audio", "skip", "ELEVENLABS_API_KEY not set");
+    if (textOnly) {
+      stepsLog = log(stepsLog, "audio", "skip", "Text-only mode — audio generation skipped");
       await updateJob(jobId, { stepsLog });
     } else {
+      const elevenLabsKey = await step.run("check-elevenlabs-key", async () => {
+        return !!(await getSetting("ELEVENLABS_API_KEY"));
+      });
+
+      if (!elevenLabsKey) {
+        stepsLog = log(stepsLog, "audio", "skip", "ELEVENLABS_API_KEY not set");
+        await updateJob(jobId, { stepsLog });
+      } else {
       for (let i = 0; i < insertedEpisodes.length; i++) {
         const { id: episodeId } = insertedEpisodes[i];
         const seg = segments[i];
@@ -257,6 +317,8 @@ export const pipelineRun = inngest.createFunction(
           let atmosphereUrl: string | null = null;
           let audioUrlFull: string | null = null;
           let durationSeconds: number | null = null;
+          let durationNarrationSecs: number | null = null;
+          let durationCommentarySecs: number | null = null;
 
           const [ep] = await db
             .select({ commentary: episodes.commentary })
@@ -271,7 +333,7 @@ export const pipelineRun = inngest.createFunction(
             .limit(1);
 
           try {
-            ({ narrationUrl } = await generateEpisodeNarration(
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
@@ -318,13 +380,16 @@ export const pipelineRun = inngest.createFunction(
             audioUrlAtmosphere: atmosphereUrl,
             audioUrlFull,
             durationSeconds,
+            durationNarrationSecs,
+            durationCommentarySecs,
             status: audioUrlFull ? "ready" : "audio_error",
             publishedAt: audioUrlFull ? new Date() : null,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
         });
       }
-    }
+    } // end: elevenLabsKey
+    } // end: !textOnly
 
     // ── Mark done ─────────────────────────────────────────────────────
     stepsLog = log(stepsLog, "pipeline", "ok", "All steps complete");

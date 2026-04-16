@@ -75,6 +75,11 @@ export const episodes = pgTable("episodes", {
   episodeNumber: integer("episode_number").notNull(),
   chapterRef: varchar("chapter_ref", { length: 255 }),
   durationSeconds: integer("duration_seconds"),
+  // Per-segment durations (for Podcast 2.0 chapters and YouTube chapter markers)
+  durationNarrationSecs: integer("duration_narration_secs"),
+  durationCommentarySecs: integer("duration_commentary_secs"),
+  durationIntroSecs: integer("duration_intro_secs"),
+  durationOutroSecs: integer("duration_outro_secs"),
   // Audio URLs
   audioUrlFull: text("audio_url_full"),
   audioUrlNarration: text("audio_url_narration"),
@@ -95,6 +100,10 @@ export const episodes = pgTable("episodes", {
   mustRead: boolean("must_read").notNull().default(false),
   mostQuotedPassages: text("most_quoted_passages"),
   characters: text("characters"),
+  // Visual assets
+  imageUrl: text("image_url"),
+  imagePrompt: text("image_prompt"),
+  videoShortUrl: text("video_short_url"),
   publishedAt: timestamp("published_at"),
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -115,6 +124,7 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   episodesDone: integer("episodes_done").notNull().default(0),
   errorMessage: text("error_message"),
   maxChars: integer("max_chars"),
+  textOnly: boolean("text_only").notNull().default(false),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
@@ -299,6 +309,18 @@ export type Note = typeof notes.$inferSelect;
 export type Highlight = typeof highlights.$inferSelect;
 export type ChatThread = typeof chatThreads.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Admin-configurable app settings (API keys etc.)
+// ---------------------------------------------------------------------------
+
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type AppSetting = typeof appSettings.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // Stripe webhook idempotency

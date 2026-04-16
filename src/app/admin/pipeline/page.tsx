@@ -39,19 +39,24 @@ interface EpisodeRow {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = {
-    pending: "bg-yellow-500/20 text-yellow-400",
-    running: "bg-blue-500/20 text-blue-400 animate-pulse",
-    done: "bg-green-500/20 text-green-400",
-    error: "bg-red-500/20 text-red-400",
-    ready: "bg-green-500/20 text-green-400",
-    processing: "bg-blue-500/20 text-blue-400",
-    queued: "bg-yellow-500/20 text-yellow-400",
+  const config: Record<string, { bg: string; icon: string }> = {
+    pending: { bg: "bg-amber-500/15 text-amber-300", icon: "○" },
+    running: { bg: "bg-violet-500/15 text-violet-300 animate-pulse", icon: "⟳" },
+    done: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
+    error: { bg: "bg-red-500/15 text-red-300", icon: "✗" },
+    ready: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
+    text_ready: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
+    processing: { bg: "bg-violet-500/15 text-violet-300", icon: "⟳" },
+    queued: { bg: "bg-amber-500/15 text-amber-300", icon: "○" },
+    commentary_done: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
+    audio_error: { bg: "bg-red-500/15 text-red-300", icon: "✗" },
   };
+  const c = config[status] || { bg: "bg-gray-700 text-gray-400", icon: "?" };
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${colors[status] || "bg-[#2C1810] text-[#8B7D6B]"}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-sm font-medium ${c.bg}`}
     >
+      <span aria-hidden="true">{c.icon}</span>
       {status}
     </span>
   );
@@ -67,18 +72,112 @@ function ProgressBar({
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
     <div className="mt-2">
-      <div className="flex justify-between text-xs text-[#8B7D6B] mb-1">
+      <div className="flex justify-between text-sm text-gray-400 mb-1">
         <span>
           {done} / {total} episodes
         </span>
         <span>{pct}%</span>
       </div>
-      <div className="h-1.5 bg-[#2C1810] rounded-full overflow-hidden">
+      <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
         <div
-          className="h-full bg-[#C9A84C] rounded-full transition-all duration-500"
+          className="h-full bg-blue-500 rounded-full transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>
+    </div>
+  );
+}
+
+const DIRECTORIES = [
+  {
+    name: "Podcast Index",
+    url: "https://podcastindex.org/podcast/new",
+    note: "Open, free — indexes within minutes. Anchors V4V + Podcast 2.0 support.",
+  },
+  {
+    name: "Apple Podcasts Connect",
+    url: "https://podcastsconnect.apple.com/my-podcasts/new-feed",
+    note: "Largest directory. Requires Apple ID. Review takes 1–2 business days.",
+  },
+  {
+    name: "Spotify for Podcasters",
+    url: "https://podcasters.spotify.com/submit",
+    note: "Second largest. Review takes a few hours.",
+  },
+  {
+    name: "Overcast",
+    url: "https://overcast.fm/podcasterinfo",
+    note: "Popular iOS app. Ingests directly from RSS.",
+  },
+  {
+    name: "Player.fm",
+    url: "https://player.fm/importer/feed",
+    note: "Paste your RSS URL to claim the feed.",
+  },
+];
+
+function DistributionPanel({ bookId }: { bookId: number }) {
+  const [copied, setCopied] = useState(false);
+  const feedUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/api/podcast/feed/${bookId}`;
+
+  function handleCopy() {
+    void navigator.clipboard.writeText(feedUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  return (
+    <div className="mt-6">
+      <h3 className="text-base font-medium uppercase tracking-widest text-gray-400 mb-3">
+        Distribution
+      </h3>
+
+      {/* RSS URL */}
+      <div className="mb-4">
+        <p className="text-sm text-gray-400 mb-1.5">RSS feed URL — paste into any podcast app or directory</p>
+        <div className="flex items-center gap-2">
+          <code className="flex-1 text-sm font-mono text-blue-400 bg-gray-900 border border-gray-700 rounded px-3 py-2 truncate">
+            {feedUrl}
+          </code>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="shrink-0 text-sm px-3 py-2 rounded border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-blue-400 transition-colors"
+          >
+            {copied ? "Copied!" : "Copy"}
+          </button>
+          <a
+            href={feedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 text-sm px-3 py-2 rounded border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-blue-400 transition-colors"
+          >
+            Preview ↗
+          </a>
+        </div>
+      </div>
+
+      {/* Directory links */}
+      <div className="space-y-2">
+        {DIRECTORIES.map((dir) => (
+          <div key={dir.name} className="flex items-start gap-3 text-sm">
+            <a
+              href={dir.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 w-44 text-blue-400 hover:underline font-medium"
+            >
+              {dir.name} ↗
+            </a>
+            <span className="text-gray-400">{dir.note}</span>
+          </div>
+        ))}
+      </div>
+
+      <p className="mt-3 text-sm text-gray-400 italic">
+        Copy the RSS feed URL above and paste it into each directory&apos;s submission form.
+      </p>
     </div>
   );
 }
@@ -95,16 +194,21 @@ export default function PipelinePage() {
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
   const [voiceSearch, setVoiceSearch] = useState("");
-  const [voiceFocused, setVoiceFocused] = useState(false);
+  const [voiceDropdownOpen, setVoiceDropdownOpen] = useState(false);
   const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [ttsPreviewLoading, setTtsPreviewLoading] = useState<string | null>(null);
   const [showFullBookConfirm, setShowFullBookConfirm] = useState(false);
-  const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null }[]>([]);
+  const voiceDropdownRef = useRef<HTMLDivElement>(null);
+  const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null; description: string | null; own: boolean }[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
+  const [voicesError, setVoicesError] = useState<string | null>(null);
+  const [ttsQuota, setTtsQuota] = useState<{ tier: string; characterCount: number; characterLimit: number; nextResetUnix: number | null } | null>(null);
   const [llmProvider, setLlmProvider] = useState("anthropic");
   const [llmProviders, setLlmProviders] = useState<{ value: string; label: string; description: string; available: boolean }[]>([]);
   const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [textOnly, setTextOnly] = useState(false);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
@@ -124,16 +228,35 @@ export default function PipelinePage() {
 
   const fetchVoices = useCallback(async () => {
     setVoicesLoading(true);
+    setVoicesError(null);
     try {
       const res = await fetch("/api/admin/voices");
       if (res.ok) {
         const data = await res.json();
         setVoices(data.voices ?? []);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setVoicesError(
+          res.status === 503
+            ? "ElevenLabs API key not configured — set it in Settings."
+            : data.error || `Failed to load voices (${res.status})`
+        );
       }
     } catch {
-      // ignore
+      setVoicesError("Failed to connect to voices API.");
     } finally {
       setVoicesLoading(false);
+    }
+  }, []);
+
+  const fetchQuota = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/voices/quota");
+      if (res.ok) {
+        setTtsQuota(await res.json());
+      }
+    } catch {
+      // non-critical — just won't show quota
     }
   }, []);
 
@@ -190,6 +313,7 @@ export default function PipelinePage() {
   useEffect(() => {
     fetchJobs();
     fetchVoices();
+    fetchQuota();
     fetchLlmProviders();
     pollingRef.current = setInterval(fetchJobs, 5000);
 
@@ -210,7 +334,7 @@ export default function PipelinePage() {
       if (pollingRef.current) clearInterval(pollingRef.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchJobs, fetchVoices, fetchLlmProviders]);
+  }, [fetchJobs, fetchVoices, fetchQuota, fetchLlmProviders]);
 
   // Stop polling when no active/pending jobs remain
   useEffect(() => {
@@ -246,6 +370,7 @@ export default function PipelinePage() {
           maxChars: maxChars || undefined,
           voiceId: voiceId || undefined,
           llmProvider,
+          textOnly,
         }),
       });
       const data = await res.json();
@@ -262,8 +387,8 @@ export default function PipelinePage() {
     }
   }
 
-  function handlePreview(url: string | null, vid: string) {
-    if (!url) return;
+  function handlePreview(audioUrl: string | null, vid: string) {
+    if (!audioUrl) return;
     if (previewAudio) {
       previewAudio.pause();
       previewAudio.src = "";
@@ -273,12 +398,61 @@ export default function PipelinePage() {
       setPreviewAudio(null);
       return;
     }
-    const audio = new Audio(url);
-    audio.onended = () => setPlayingVoiceId(null);
+    const audio = new Audio(audioUrl);
+    audio.onended = () => { setPlayingVoiceId(null); setPreviewAudio(null); };
     audio.play();
     setPreviewAudio(audio);
     setPlayingVoiceId(vid);
   }
+
+  async function handleTtsPreview(vid: string, sampleText?: string) {
+    if (previewAudio) {
+      previewAudio.pause();
+      previewAudio.src = "";
+    }
+    if (playingVoiceId === vid && !ttsPreviewLoading) {
+      setPlayingVoiceId(null);
+      setPreviewAudio(null);
+      return;
+    }
+    setTtsPreviewLoading(vid);
+    setPlayingVoiceId(null);
+    try {
+      const res = await fetch("/api/admin/voices/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voiceId: vid, text: sampleText || "" }),
+      });
+      if (!res.ok) {
+        setTtsPreviewLoading(null);
+        return;
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const audio = new Audio(blobUrl);
+      audio.onended = () => { setPlayingVoiceId(null); setPreviewAudio(null); URL.revokeObjectURL(blobUrl); };
+      audio.play();
+      setPreviewAudio(audio);
+      setPlayingVoiceId(vid);
+    } catch {
+      // ignore
+    } finally {
+      setTtsPreviewLoading(null);
+    }
+  }
+
+  // Close voice dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (voiceDropdownRef.current && !voiceDropdownRef.current.contains(e.target as Node)) {
+        setVoiceDropdownOpen(false);
+      }
+    }
+    if (voiceDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      return () => document.removeEventListener("mousedown", handleClickOutside);
+    }
+  }, [voiceDropdownOpen]);
 
   async function handleRetry(bookId: number) {
     setRetrying(bookId);
@@ -297,9 +471,12 @@ export default function PipelinePage() {
 
   function formatStep(step: string | null): string {
     if (!step) return "—";
-    const match = step.match(/^(commentary|audio):(\d+)\/(\d+)$/);
+    const match = step.match(/^(commentary|audio|image):(\d+)\/(\d+)$/);
     if (match) {
-      const label = match[1] === "commentary" ? "Generating commentary" : "Rendering audio";
+      const label =
+        match[1] === "commentary" ? "Generating commentary" :
+        match[1] === "image" ? "Generating artwork" :
+        "Rendering audio";
       return `${label} — Episode ${match[2]} of ${match[3]}`;
     }
     const labels: Record<string, string> = {
@@ -308,11 +485,46 @@ export default function PipelinePage() {
       segmentation: "Segmenting chapters",
       "insert-episodes": "Saving episodes",
       commentary: "Generating commentary",
+      image_generation: "Generating artwork",
       audio_generation: "Audio generation",
       complete: "Complete",
       enqueue_failed: "Failed to enqueue",
     };
     return labels[step] ?? step;
+  }
+
+  function timeAgo(iso: string): string {
+    const secs = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (secs < 60) return "just now";
+    const mins = Math.floor(secs / 60);
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ${mins % 60}m ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+  }
+
+  function formatElapsed(startIso: string, endIso: string): string {
+    const secs = Math.max(0, Math.floor((new Date(endIso).getTime() - new Date(startIso).getTime()) / 1000));
+    if (secs < 60) return `${secs}s`;
+    const mins = Math.floor(secs / 60);
+    const remSecs = secs % 60;
+    if (mins < 60) return `${mins}m ${remSecs}s`;
+    const hrs = Math.floor(mins / 60);
+    return `${hrs}h ${mins % 60}m`;
+  }
+
+  function jobTimestamp(job: Job): string {
+    if (job.jobStatus === "done" && job.startedAt && job.completedAt) {
+      return `Completed ${timeAgo(job.completedAt)} · took ${formatElapsed(job.startedAt, job.completedAt)}`;
+    }
+    if (job.jobStatus === "running" && job.startedAt) {
+      return `Started ${timeAgo(job.startedAt)}`;
+    }
+    if (job.jobStatus === "error" && job.completedAt) {
+      return `Failed ${timeAgo(job.completedAt)}`;
+    }
+    return `Queued ${timeAgo(job.createdAt)}`;
   }
 
   const activeJobs = jobs.filter(
@@ -322,38 +534,38 @@ export default function PipelinePage() {
   return (
     <div>
       <div className="mb-8">
-        <h1 className="text-3xl font-serif font-bold text-[#F5F0E8]">
+        <h1 className="text-3xl font-serif font-bold text-gray-100">
           Content Pipeline
         </h1>
-        <p className="text-[#8B7D6B] mt-2 text-sm">
+        <p className="text-gray-400 mt-2 text-base">
           Paste a Project Gutenberg URL to kick off the full processing pipeline.
         </p>
       </div>
 
       {/* Trigger form */}
-      <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 mb-8">
-        <h2 className="text-sm font-medium uppercase tracking-widest text-[#8B7D6B] mb-4">
+      <div className="bg-gray-800 border border-gray-700 rounded-lg p-6 mb-8">
+        <h2 className="text-base font-medium uppercase tracking-widest text-gray-400 mb-4">
           Add New Book
         </h2>
-        <form onSubmit={handleTrigger} className="space-y-4">
+        <form onSubmit={handleTrigger} className="space-y-5">
           {/* URL */}
           <div>
-            <label className="block text-xs text-[#8B7D6B] mb-1">Gutenberg URL or ID</label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Gutenberg URL or ID</label>
             <input
               type="text"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.gutenberg.org/ebooks/28054"
-              className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-4 py-3 text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] text-sm transition-colors"
+              className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-base transition-colors"
             />
-            <p className="mt-1.5 text-xs text-[#8B7D6B]">
+            <p className="mt-1.5 text-sm text-gray-400">
               Also accepts: <span className="font-mono">/files/28054/28054-0.txt</span> or bare ID <span className="font-mono">28054</span>
             </p>
           </div>
 
           {/* Scope */}
           <div>
-            <label className="block text-xs text-[#8B7D6B] mb-1">Scope</label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Scope</label>
             <select
               value={maxChars}
               onChange={(e) => {
@@ -361,7 +573,7 @@ export default function PipelinePage() {
                 setMaxChars(val);
                 if (val !== 0) setShowFullBookConfirm(false);
               }}
-              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors"
+              className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
             >
               {CHAR_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -369,14 +581,14 @@ export default function PipelinePage() {
                 </option>
               ))}
             </select>
-            <p className="mt-1.5 text-xs text-[#8B7D6B]">Limit AI characters to control API cost. Use a small scope for testing.</p>
+            <p className="mt-1.5 text-sm text-gray-400">Limit AI characters to control API cost. Use a small scope for testing.</p>
             {maxChars === 0 && !showFullBookConfirm && (
-              <div className="mt-2 flex items-center gap-3 bg-yellow-500/10 border border-yellow-500/20 rounded px-3 py-2">
-                <span className="text-xs text-yellow-400">⚠ Full book processing is slow and expensive. Are you sure?</span>
+              <div className="mt-2 flex items-center gap-3 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2">
+                <span className="text-sm text-amber-300">⚠ Full book processing is slow and expensive. Are you sure?</span>
                 <button
                   type="button"
                   onClick={() => setShowFullBookConfirm(true)}
-                  className="text-xs font-semibold text-yellow-400 underline hover:text-yellow-300 whitespace-nowrap"
+                  className="text-sm font-semibold text-amber-300 underline hover:text-amber-200 whitespace-nowrap"
                 >
                   Yes, proceed
                 </button>
@@ -386,12 +598,12 @@ export default function PipelinePage() {
 
           {/* LLM Provider */}
           <div>
-            <label className="block text-xs text-[#8B7D6B] mb-1">LLM Provider</label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">LLM Provider</label>
             <select
               value={llmProvider}
               onChange={(e) => setLlmProvider(e.target.value)}
               disabled={llmProvidersLoading}
-              className="bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
+              className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors disabled:opacity-50"
             >
               {llmProviders.length > 0
                 ? llmProviders.map((p) => (
@@ -403,7 +615,7 @@ export default function PipelinePage() {
               }
             </select>
             {llmProviders.length > 0 && (
-              <p className="mt-1.5 text-xs text-[#8B7D6B]">
+              <p className="mt-1.5 text-sm text-gray-400">
                 {llmProviders.find((p) => p.value === llmProvider)?.description ?? "Select the AI model provider for segmentation and commentary."}
               </p>
             )}
@@ -411,89 +623,272 @@ export default function PipelinePage() {
 
           {/* Voice picker */}
           <div>
-            <label className="block text-xs text-[#8B7D6B] mb-1">Narrator Voice</label>
-            <div className="relative">
-              <input
-                type="text"
-                value={voiceSearch}
-                onChange={(e) => { setVoiceSearch(e.target.value); setVoiceId(""); }}
-                onFocus={() => setVoiceFocused(true)}
-                onBlur={() => setTimeout(() => setVoiceFocused(false), 150)}
-                placeholder={voicesLoading ? "Loading voices…" : "Search by name, gender, or accent…"}
+            <label className="block text-sm font-medium text-gray-300 mb-1">Narrator Voice</label>
+            <div className="relative" ref={voiceDropdownRef}>
+              {/* Dropdown trigger */}
+              <button
+                type="button"
+                onClick={() => setVoiceDropdownOpen((v) => !v)}
                 disabled={voicesLoading}
-                className="w-full bg-[#0F0B08] border border-[#2C1810] rounded px-3 py-2 text-[#F5F0E8] placeholder-[#8B7D6B] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] transition-colors disabled:opacity-50"
-              />
-              {voiceFocused && voices.length > 0 && (
-                <div className="absolute z-10 left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto border border-[#2C1810] rounded bg-[#0F0B08] shadow-xl divide-y divide-[#2C1810]">
-                  {voices
-                    .filter((v) => {
-                      if (!voiceSearch.trim()) return true;
-                      const q = voiceSearch.toLowerCase();
-                      return (
-                        v.name.toLowerCase().includes(q) ||
-                        (v.gender?.toLowerCase().includes(q) ?? false) ||
-                        (v.accent?.toLowerCase().includes(q) ?? false) ||
-                        v.category.toLowerCase().includes(q)
-                      );
-                    })
-                    .slice(0, 20)
-                    .map((v) => (
-                      <div
-                        key={v.voiceId}
-                        className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer transition-colors hover:bg-[#1A1410] ${voiceId === v.voiceId ? "bg-[#C9A84C]/10" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className="flex-1 flex items-center justify-between text-left"
-                          onMouseDown={(e) => {
-                            e.preventDefault(); // prevent blur before click registers
-                            setVoiceId(v.voiceId);
-                            setVoiceSearch(v.name);
-                            setVoiceFocused(false);
-                          }}
+                className="w-full flex items-center justify-between bg-gray-900 border border-gray-700 rounded px-3 py-2.5 text-base text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors disabled:opacity-50"
+              >
+                {voiceId ? (
+                  <span className="text-gray-100">
+                    {voices.find((v) => v.voiceId === voiceId)?.name ?? voiceId}
+                    <span className="text-gray-400 ml-2">
+                      {(() => {
+                        const v = voices.find((v) => v.voiceId === voiceId);
+                        return v ? [v.category, v.gender, v.accent].filter(Boolean).join(" · ") : "";
+                      })()}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-gray-500">
+                    {voicesLoading ? "Loading voices…" : "Select a narrator voice…"}
+                  </span>
+                )}
+                <span className="text-gray-400 ml-2 shrink-0">{voiceDropdownOpen ? "▲" : "▼"}</span>
+              </button>
+
+              {/* Dropdown panel */}
+              {voiceDropdownOpen && (
+                <div className="absolute z-20 left-0 right-0 top-full mt-1 border border-gray-700 rounded-lg bg-gray-900 shadow-2xl overflow-hidden">
+                  {/* Search */}
+                  <div className="p-2 border-b border-gray-700">
+                    <input
+                      type="text"
+                      value={voiceSearch}
+                      onChange={(e) => setVoiceSearch(e.target.value)}
+                      placeholder="Filter by name, gender, or accent…"
+                      className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-400 transition-colors"
+                      autoFocus
+                    />
+                  </div>
+
+                  {/* Voice list */}
+                  <div className="max-h-72 overflow-y-auto">
+                    {/* Error / empty state */}
+                    {voicesError && (
+                      <div className="px-4 py-3 text-sm text-amber-300 bg-amber-500/10 border-b border-gray-800">
+                        ⚠ {voicesError}
+                      </div>
+                    )}
+                    {!voicesError && !voicesLoading && voices.length === 0 && (
+                      <div className="px-4 py-3 text-sm text-gray-400 border-b border-gray-800">
+                        No voices available. Check your ElevenLabs API key in Settings.
+                      </div>
+                    )}
+
+                    {/* Default option */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoiceId("");
+                        setVoiceSearch("");
+                        setVoiceDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-3 text-sm transition-colors hover:bg-gray-800 border-b border-gray-800 ${!voiceId ? "bg-blue-500/10" : ""}`}
+                    >
+                      <span className={`font-medium ${!voiceId ? "text-blue-400" : "text-gray-300"}`}>Default narrator voice</span>
+                      <span className="block text-sm text-gray-500 mt-0.5">Uses the voice configured in settings (Adam)</span>
+                    </button>
+
+                    {voices
+                      .filter((v) => {
+                        if (!voiceSearch.trim()) return true;
+                        const q = voiceSearch.toLowerCase();
+                        return (
+                          v.name.toLowerCase().includes(q) ||
+                          (v.gender?.toLowerCase().includes(q) ?? false) ||
+                          (v.accent?.toLowerCase().includes(q) ?? false) ||
+                          v.category.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((v) => (
+                        <div
+                          key={v.voiceId}
+                          className={`flex items-center gap-3 px-4 py-3 border-b border-gray-800 transition-colors hover:bg-gray-800 ${voiceId === v.voiceId ? "bg-blue-500/10" : ""}`}
                         >
-                          <span className={`font-medium ${voiceId === v.voiceId ? "text-[#C9A84C]" : "text-[#F5F0E8]"}`}>{v.name}</span>
-                          <span className="text-[#8B7D6B] shrink-0 ml-4">
-                            {[v.category, v.gender, v.accent].filter(Boolean).join(" · ")}
-                          </span>
-                        </button>
-                        {v.previewUrl && (
+                          {/* Voice info — clickable to select */}
                           <button
                             type="button"
-                            onMouseDown={(e) => { e.preventDefault(); handlePreview(v.previewUrl, v.voiceId); }}
-                            className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full border border-[#2C1810] hover:border-[#C9A84C] text-[#8B7D6B] hover:text-[#C9A84C] transition-colors"
-                            title="Preview voice"
+                            className="flex-1 text-left min-w-0"
+                            onClick={() => {
+                              setVoiceId(v.voiceId);
+                              setVoiceSearch("");
+                              setVoiceDropdownOpen(false);
+                            }}
                           >
-                            {playingVoiceId === v.voiceId ? "■" : "▶"}
+                            <span className={`font-medium text-sm ${voiceId === v.voiceId ? "text-blue-400" : "text-gray-100"}`}>
+                              {v.name}
+                            </span>
+                            <span className="block text-sm text-gray-400 mt-0.5">
+                              {v.own && <span className="inline-block text-blue-400 bg-blue-500/15 px-1.5 py-0 rounded text-xs mr-1.5">Your voice</span>}
+                              {[v.gender, v.accent, v.category].filter(Boolean).join(" · ")}
+                            </span>
+                            {v.description && (
+                              <span className="block text-sm text-gray-500 mt-0.5 truncate">{v.description}</span>
+                            )}
                           </button>
-                        )}
-                      </div>
-                    ))}
+
+                          {/* Stock sample button */}
+                          {v.previewUrl && (
+                            <button
+                              type="button"
+                              onClick={() => handlePreview(v.previewUrl, v.voiceId)}
+                              className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded text-sm border transition-colors ${
+                                playingVoiceId === v.voiceId && !ttsPreviewLoading
+                                  ? "border-blue-400 text-blue-400 bg-blue-500/10"
+                                  : "border-gray-700 text-gray-400 hover:text-gray-100 hover:border-blue-400"
+                              }`}
+                              title="Play stock sample"
+                            >
+                              {playingVoiceId === v.voiceId && !ttsPreviewLoading ? "■ Stop" : "▶ Sample"}
+                            </button>
+                          )}
+
+                          {/* TTS preview with custom text */}
+                          <button
+                            type="button"
+                            onClick={() => handleTtsPreview(v.voiceId)}
+                            disabled={ttsPreviewLoading === v.voiceId}
+                            className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded text-sm border transition-colors disabled:opacity-60 ${
+                              playingVoiceId === v.voiceId && ttsPreviewLoading === null
+                                ? "border-violet-400 text-violet-300 bg-violet-500/10"
+                                : "border-gray-700 text-gray-400 hover:text-gray-100 hover:border-violet-400"
+                            }`}
+                            title="Generate a TTS preview with sample text"
+                          >
+                            {ttsPreviewLoading === v.voiceId
+                              ? "⟳ Generating…"
+                              : "🔊 Preview TTS"}
+                          </button>
+                        </div>
+                      ))}
+                  </div>
                 </div>
               )}
             </div>
             {voiceId ? (
-              <p className="mt-1.5 text-xs text-[#8B7D6B]">
-                Voice: <span className="text-[#C9A84C]">{voiceSearch}</span>
-                {" · "}
+              <div className="mt-2 flex items-center gap-3">
+                <p className="text-sm text-gray-400">
+                  Selected: <span className="text-blue-400 font-medium">{voices.find((v) => v.voiceId === voiceId)?.name ?? voiceId}</span>
+                </p>
                 <button
                   type="button"
                   onClick={() => { setVoiceId(""); setVoiceSearch(""); }}
-                  className="underline hover:text-[#F5F0E8]"
+                  className="text-sm text-gray-400 underline hover:text-gray-100"
                 >
                   clear
                 </button>
-              </p>
+                {/* Quick TTS preview for selected voice */}
+                <button
+                  type="button"
+                  onClick={() => handleTtsPreview(voiceId)}
+                  disabled={!!ttsPreviewLoading}
+                  className="text-sm text-violet-400 hover:text-violet-300 disabled:opacity-60 transition-colors"
+                >
+                  {ttsPreviewLoading === voiceId ? "⟳ Generating…" : playingVoiceId === voiceId ? "■ Stop" : "🔊 Preview"}
+                </button>
+              </div>
             ) : (
-              <p className="mt-1.5 text-xs text-[#8B7D6B]">Leave blank to use the default narrator voice.</p>
+              <p className="mt-1.5 text-sm text-gray-400">Leave blank to use the default narrator voice.</p>
             )}
+          </div>
+
+          {/* TTS usage estimate */}
+          {!textOnly && ttsQuota && (
+            <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-gray-300">ElevenLabs quota</span>
+                <span className="text-sm text-gray-400 capitalize">{ttsQuota.tier} plan</span>
+              </div>
+              {/* Usage bar */}
+              <div>
+                <div className="flex items-center justify-between text-sm mb-1">
+                  <span className="text-gray-400">
+                    {ttsQuota.characterCount.toLocaleString()} / {ttsQuota.characterLimit.toLocaleString()} chars used
+                  </span>
+                  <span className="text-gray-400">
+                    {ttsQuota.characterLimit > 0
+                      ? `${Math.round((ttsQuota.characterCount / ttsQuota.characterLimit) * 100)}%`
+                      : "—"}
+                  </span>
+                </div>
+                <div className="w-full bg-gray-800 rounded-full h-2">
+                  <div
+                    className={`h-2 rounded-full transition-all ${
+                      ttsQuota.characterLimit > 0 && ttsQuota.characterCount / ttsQuota.characterLimit > 0.9
+                        ? "bg-red-500"
+                        : ttsQuota.characterLimit > 0 && ttsQuota.characterCount / ttsQuota.characterLimit > 0.7
+                          ? "bg-amber-500"
+                          : "bg-blue-500"
+                    }`}
+                    style={{
+                      width: `${ttsQuota.characterLimit > 0 ? Math.min(100, (ttsQuota.characterCount / ttsQuota.characterLimit) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              {/* Estimated cost for this job */}
+              {maxChars > 0 && (
+                <div className="text-sm text-gray-400">
+                  <span className="text-gray-300 font-medium">
+                    Est. ~{Math.round(maxChars * 1.15).toLocaleString()} chars
+                  </span>{" "}
+                  for this job (transcript + commentary).{" "}
+                  {ttsQuota.characterLimit > 0 && (
+                    <span>
+                      {ttsQuota.characterCount + Math.round(maxChars * 1.15) > ttsQuota.characterLimit ? (
+                        <span className="text-red-400 font-medium">
+                          Exceeds remaining quota by ~{(ttsQuota.characterCount + Math.round(maxChars * 1.15) - ttsQuota.characterLimit).toLocaleString()} chars.
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">
+                          {(ttsQuota.characterLimit - ttsQuota.characterCount).toLocaleString()} chars remaining after.
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+              {maxChars === 0 && (
+                <p className="text-sm text-amber-300">Full book — character estimate unavailable until text is ingested.</p>
+              )}
+              {ttsQuota.nextResetUnix && (
+                <p className="text-sm text-gray-500">
+                  Quota resets {new Date(ttsQuota.nextResetUnix * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Text-only toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={textOnly}
+              onClick={() => setTextOnly((v) => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${textOnly ? "bg-blue-500" : "bg-gray-600"}`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${textOnly ? "translate-x-5" : "translate-x-1"}`}
+              />
+            </button>
+            <div>
+              <span className="text-sm font-medium text-gray-100">Text only</span>
+              <p className="text-sm text-gray-400">
+                Skip audio generation — generates commentary and transcripts only. Faster and cheaper; audio can be added later.
+              </p>
+            </div>
           </div>
 
           {/* Submit */}
           <button
             type="submit"
             disabled={submitting || !url.trim() || (maxChars === 0 && !showFullBookConfirm)}
-            className="w-full bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            className="w-full bg-blue-500 text-white font-semibold px-6 py-3 rounded hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-base"
           >
             {submitting ? "Starting…" : "Run Pipeline"}
           </button>
@@ -503,8 +898,8 @@ export default function PipelinePage() {
           <div
             className={`mt-4 text-sm px-4 py-3 rounded ${
               triggerResult.success
-                ? "bg-green-500/10 border border-green-500/20 text-green-400"
-                : "bg-red-500/10 border border-red-500/20 text-red-400"
+                ? "bg-blue-500/10 border border-blue-500/20 text-blue-300"
+                : "bg-red-500/10 border border-red-500/20 text-red-300"
             }`}
           >
             {triggerResult.success
@@ -516,8 +911,8 @@ export default function PipelinePage() {
 
       {/* Active jobs */}
       {activeJobs.length > 0 && (
-        <div className="bg-[#1A1410] border border-blue-500/20 rounded-lg p-6 mb-6">
-          <h2 className="text-sm font-medium uppercase tracking-widest text-blue-400 mb-4">
+        <div className="bg-gray-800 border border-violet-500/20 rounded-lg p-6 mb-6">
+          <h2 className="text-base font-medium uppercase tracking-widest text-violet-300 mb-4">
             Active Jobs ({activeJobs.length})
           </h2>
           <div className="space-y-4">
@@ -525,16 +920,16 @@ export default function PipelinePage() {
               <div key={job.jobId}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="font-medium text-[#F5F0E8] text-sm">
+                    <span className="font-medium text-gray-100 text-sm">
                       {job.bookTitle}
                     </span>
-                    <span className="text-[#8B7D6B] text-xs ml-2">
+                    <span className="text-gray-400 text-sm ml-2">
                       by {job.bookAuthor}
                     </span>
                   </div>
                   <StatusBadge status={job.jobStatus} />
                 </div>
-                <p className="text-xs text-[#8B7D6B] mt-1">
+                <p className="text-sm text-gray-400 mt-1">
                   {formatStep(job.currentStep)}
                 </p>
                 <ProgressBar done={job.episodesDone} total={job.totalEpisodes} />
@@ -545,24 +940,24 @@ export default function PipelinePage() {
       )}
 
       {/* All jobs */}
-      <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#2C1810] flex items-center justify-between">
-          <h2 className="text-sm font-medium uppercase tracking-widest text-[#8B7D6B]">
+      <div className="bg-gray-800 border border-gray-700 rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+          <h2 className="text-base font-medium uppercase tracking-widest text-gray-400">
             All Jobs
           </h2>
-          <span className="text-xs text-[#8B7D6B]">{jobs.length} total</span>
+          <span className="text-sm text-gray-400">{jobs.length} total</span>
         </div>
 
         {jobs.length === 0 ? (
-          <div className="px-6 py-12 text-center text-[#8B7D6B] text-sm">
+          <div className="px-6 py-12 text-center text-gray-400 text-base">
             No pipeline jobs yet. Paste a Gutenberg URL above to get started.
           </div>
         ) : (
-          <div className="divide-y divide-[#2C1810]">
+          <div className="divide-y divide-gray-700">
             {jobs.map((job) => (
               <div key={job.jobId}>
                 <button
-                  className="w-full text-left px-6 py-4 hover:bg-[#2C1810]/30 transition-colors"
+                  className="w-full text-left px-6 py-4 hover:bg-gray-700/30 transition-colors"
                   onClick={() =>
                     setExpandedJob(
                       expandedJob === job.bookId ? null : job.bookId
@@ -571,31 +966,31 @@ export default function PipelinePage() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <span className="text-[#F5F0E8] text-sm font-medium">
+                      <span className="text-gray-100 text-sm font-medium">
                         {job.bookTitle}
                       </span>
-                      <span className="text-[#8B7D6B] text-xs">
+                      <span className="text-gray-400 text-sm">
                         by {job.bookAuthor}
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
                       <StatusBadge status={job.jobStatus} />
-                      <span className="text-[#8B7D6B] text-xs">
+                      <span className="text-gray-400 text-sm">
                         {expandedJob === job.bookId ? "▲" : "▼"}
                       </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-4 mt-1">
-                    <span className="text-xs text-[#8B7D6B]">
+                    <span className="text-sm text-gray-400">
                       {job.totalEpisodes} episodes
                     </span>
                     {job.currentStep && (
-                      <span className="text-xs text-[#8B7D6B]">
+                      <span className="text-sm text-gray-400">
                         {formatStep(job.currentStep)}
                       </span>
                     )}
-                    <span className="text-xs text-[#8B7D6B]">
-                      {new Date(job.createdAt).toLocaleString()}
+                    <span className="text-sm text-gray-400" title={new Date(job.createdAt).toLocaleString()}>
+                      {jobTimestamp(job)}
                     </span>
                   </div>
                   {job.jobStatus === "running" && (
@@ -605,47 +1000,47 @@ export default function PipelinePage() {
                     />
                   )}
                   {job.errorMessage && (
-                    <p className="text-xs text-red-400 mt-1">
-                      {job.errorMessage}
+                    <p className="text-sm text-red-300 mt-1">
+                      ✗ {job.errorMessage}
                     </p>
                   )}
                 </button>
 
                 {/* Retry button for error jobs */}
                 {job.jobStatus === "error" && (
-                  <div className="px-6 py-2 border-t border-[#2C1810] flex items-center gap-3">
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => handleRetry(job.bookId)}
                       disabled={retrying === job.bookId}
-                      className="text-xs font-semibold text-[#C9A84C] hover:text-[#A88B3A] disabled:opacity-50 transition-colors"
+                      className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors"
                     >
                       {retrying === job.bookId ? "Requeueing…" : "↻ Retry pipeline"}
                     </button>
-                    <span className="text-xs text-[#8B7D6B]">Resets incomplete episodes and re-runs from the start.</span>
+                    <span className="text-sm text-gray-400">Resets incomplete episodes and re-runs from the start.</span>
                   </div>
                 )}
 
                 {expandedJob === job.bookId && jobDetail && (
-                  <div className="px-6 pb-6 border-t border-[#2C1810]">
+                  <div className="px-6 pb-6 border-t border-gray-700">
                     {/* Full error message */}
                     {job.errorMessage && (
                       <div className="mt-4 bg-red-500/10 border border-red-500/20 rounded p-3">
-                        <p className="text-xs font-semibold text-red-400 mb-1">Error</p>
-                        <p className="text-xs text-red-300 font-mono whitespace-pre-wrap break-all">{job.errorMessage}</p>
+                        <p className="text-sm font-semibold text-red-300 mb-1">✗ Error</p>
+                        <p className="text-sm text-red-300 font-mono whitespace-pre-wrap break-all">{job.errorMessage}</p>
                       </div>
                     )}
 
                     {/* Episodes table */}
                     {jobDetail.episodes.length > 0 && (
                       <div className="mt-4">
-                        <h3 className="text-xs font-medium uppercase tracking-widest text-[#8B7D6B] mb-3">
+                        <h3 className="text-sm font-medium uppercase tracking-widest text-gray-400 mb-3">
                           Episodes ({jobDetail.episodes.length})
                         </h3>
                         <div className="overflow-x-auto">
-                          <table className="w-full text-xs">
+                          <table className="w-full text-sm">
                             <thead>
-                              <tr className="text-[#8B7D6B] border-b border-[#2C1810]">
+                              <tr className="text-gray-400 border-b border-gray-700">
                                 <th className="text-left pb-2 pr-4">#</th>
                                 <th className="text-left pb-2 pr-4">Title</th>
                                 <th className="text-left pb-2 pr-4">Mood</th>
@@ -654,34 +1049,34 @@ export default function PipelinePage() {
                                 <th className="text-left pb-2">Audio</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#2C1810]">
+                            <tbody className="divide-y divide-gray-700">
                               {jobDetail.episodes.map((ep) => (
-                                <tr key={ep.id} className="text-[#F5F0E8]">
-                                  <td className="py-2 pr-4 text-[#8B7D6B]">
+                                <tr key={ep.id} className="text-gray-100">
+                                  <td className="py-2 pr-4 text-gray-400">
                                     {ep.episodeNumber}
                                   </td>
                                   <td className="py-2 pr-4 max-w-xs truncate">
                                     {ep.mustRead && (
-                                      <span className="text-[#C9A84C] mr-1">★</span>
+                                      <span className="text-blue-400 mr-1">★</span>
                                     )}
                                     {ep.title}
                                   </td>
-                                  <td className="py-2 pr-4 text-[#8B7D6B]">
+                                  <td className="py-2 pr-4 text-gray-400">
                                     {ep.sceneMood || "—"}
                                   </td>
                                   <td className="py-2 pr-4">
                                     <StatusBadge status={ep.status} />
                                   </td>
-                                  <td className="py-2 pr-4 text-[#8B7D6B]">
+                                  <td className="py-2 pr-4 text-gray-400">
                                     {ep.durationSeconds
                                       ? `${Math.floor(ep.durationSeconds / 60)}m ${ep.durationSeconds % 60}s`
                                       : "—"}
                                   </td>
                                   <td className="py-2">
                                     {ep.hasAudio ? (
-                                      <span className="text-green-400">✓</span>
+                                      <span className="text-blue-300">✓ Yes</span>
                                     ) : (
-                                      <span className="text-[#8B7D6B]">—</span>
+                                      <span className="text-gray-400">—</span>
                                     )}
                                   </td>
                                 </tr>
@@ -695,19 +1090,19 @@ export default function PipelinePage() {
                     {/* Steps log */}
                     {jobDetail.stepsLog && jobDetail.stepsLog.length > 0 && (
                       <div className="mt-6">
-                        <h3 className="text-xs font-medium uppercase tracking-widest text-[#8B7D6B] mb-3">
+                        <h3 className="text-sm font-medium uppercase tracking-widest text-gray-400 mb-3">
                           Step Log
                         </h3>
-                        <div className="bg-[#0F0B08] rounded p-4 space-y-1 max-h-64 overflow-y-auto">
+                        <div className="bg-gray-900 rounded p-4 space-y-1 max-h-64 overflow-y-auto">
                           {jobDetail.stepsLog.map((entry, i) => (
                             <div
                               key={i}
-                              className={`text-xs flex items-start gap-2 ${
+                              className={`text-sm flex items-start gap-2 ${
                                 entry.status === "error"
-                                  ? "text-red-400"
+                                  ? "text-red-300"
                                   : entry.status === "skip"
-                                  ? "text-yellow-400"
-                                  : "text-green-400"
+                                  ? "text-amber-300"
+                                  : "text-blue-300"
                               }`}
                             >
                               <span className="shrink-0">
@@ -717,12 +1112,12 @@ export default function PipelinePage() {
                                   ? "✗"
                                   : "↷"}
                               </span>
-                              <span className="text-[#8B7D6B] shrink-0">
-                                {new Date(entry.ts).toLocaleTimeString()}
+                              <span className="text-gray-400 shrink-0" title={new Date(entry.ts).toLocaleString()}>
+                                {timeAgo(entry.ts)}
                               </span>
                               <span className="font-mono">{entry.step}</span>
                               {entry.message && (
-                                <span className="text-[#8B7D6B] truncate">
+                                <span className="text-gray-400 truncate">
                                   — {entry.message}
                                 </span>
                               )}
@@ -730,6 +1125,11 @@ export default function PipelinePage() {
                           ))}
                         </div>
                       </div>
+                    )}
+
+                    {/* Distribution */}
+                    {job.jobStatus === "done" && (
+                      <DistributionPanel bookId={job.bookId} />
                     )}
                   </div>
                 )}

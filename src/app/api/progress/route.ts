@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/api-auth";
 import { episodes, userProgress, users } from "../../../../shared/schema";
+import { calculateStreak } from "@/lib/streaks";
 
 export async function POST(req: NextRequest) {
   const { session, response } = await requireAuth();
@@ -70,7 +71,6 @@ export async function POST(req: NextRequest) {
 
   // --- Reading streak update ---
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   const [currentUser] = await db
     .select({ streakDays: users.streakDays, lastActiveDate: users.lastActiveDate })
@@ -78,19 +78,11 @@ export async function POST(req: NextRequest) {
     .where(eq(users.id, profile.id))
     .limit(1);
 
-  let newStreak = 1;
-  if (currentUser?.lastActiveDate) {
-    const last = currentUser.lastActiveDate;
-    const lastDay = new Date(last.getFullYear(), last.getMonth(), last.getDate());
-    const diffDays = Math.round((today.getTime() - lastDay.getTime()) / 86_400_000);
-
-    if (diffDays === 0) {
-      newStreak = Math.max(currentUser.streakDays, 1);
-    } else if (diffDays === 1) {
-      newStreak = (currentUser.streakDays || 0) + 1;
-    }
-    // diffDays > 1: reset to 1 (already set)
-  }
+  const newStreak = calculateStreak(
+    currentUser?.streakDays ?? 0,
+    currentUser?.lastActiveDate ?? null,
+    now,
+  );
 
   await db
     .update(users)

@@ -21,7 +21,7 @@ const DEFAULT_CONFIG: LLMConfig = { provider: "anthropic" };
  * Extract the first JSON value (array or object) from an LLM response.
  * Handles bare JSON and markdown fenced code blocks (```json ... ```).
  */
-function extractJson(text: string, arrayMode: boolean): string | null {
+export function extractJson(text: string, arrayMode: boolean): string | null {
   const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/);
   const candidate = fenceMatch ? fenceMatch[1].trim() : text;
   const pattern = arrayMode ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/;
@@ -104,7 +104,7 @@ Return ONLY valid JSON: {"standard": "...", "essentials": "...", "highlights": "
  * Given metadata with startMarkers, slice the source text into transcripts.
  * Each segment runs from its startMarker to the next segment's startMarker.
  */
-function attachTranscripts(
+export function attachTranscripts(
   text: string,
   metas: SegmentMeta[]
 ): EpisodeSegment[] {

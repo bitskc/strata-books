@@ -42,6 +42,11 @@ export function AppNav({ active }: AppNavProps) {
               </Link>
             </>
           )}
+          {user?.isAdmin && (
+            <Link href="/admin/pipeline" className="text-[#C9A84C] hover:text-[#D4B65C] transition-colors">
+              Admin
+            </Link>
+          )}
           <Link href="/app/account" className={linkClass("account")}>
             Account
           </Link>
@@ -85,6 +90,11 @@ export function AppNav({ active }: AppNavProps) {
                 Highlights
               </Link>
             </>
+          )}
+          {user?.isAdmin && (
+            <Link href="/admin/pipeline" className="text-[#C9A84C] hover:text-[#D4B65C] transition-colors" onClick={() => setMenuOpen(false)}>
+              Admin
+            </Link>
           )}
           <Link href="/app/account" className={linkClass("account")} onClick={() => setMenuOpen(false)}>
             Account

@@ -3,18 +3,21 @@
  */
 
 import { uploadAudioBuffer } from "@/lib/storage";
+import { getSetting } from "@/lib/settings";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
-function getApiKey(): string {
-  const key = process.env.ELEVENLABS_API_KEY;
+async function getApiKey(): Promise<string> {
+  const key = await getSetting("ELEVENLABS_API_KEY");
   if (!key) throw new Error("ELEVENLABS_API_KEY is not set");
   return key;
 }
 
-// Default voice IDs — these can be configured via env
-const NARRATOR_VOICE_ID =
-  process.env.ELEVENLABS_NARRATOR_VOICE_ID || "pNInz6obpgDQGcFmaJgB"; // Adam
+const DEFAULT_VOICE_ID = "pNInz6obpgDQGcFmaJgB"; // Adam
+
+async function getNarratorVoiceId(): Promise<string> {
+  return (await getSetting("ELEVENLABS_NARRATOR_VOICE_ID")) || DEFAULT_VOICE_ID;
+}
 
 // ElevenLabs hard limit is 10,000 chars per request
 const ELEVENLABS_MAX_CHARS = 9500;
@@ -50,10 +53,11 @@ function splitTextForTTS(text: string): string[] {
  */
 export async function generateSpeech(
   text: string,
-  voiceId: string = NARRATOR_VOICE_ID,
+  voiceId?: string,
   modelId: string = "eleven_multilingual_v2"
 ): Promise<Buffer> {
-  const apiKey = getApiKey();
+  const apiKey = await getApiKey();
+  if (!voiceId) voiceId = await getNarratorVoiceId();
   const chunks = splitTextForTTS(text);
 
   const buffers: Buffer[] = [];
@@ -97,7 +101,7 @@ export async function generateSoundEffect(
   prompt: string,
   durationSeconds: number = 30
 ): Promise<Buffer> {
-  const apiKey = getApiKey();
+  const apiKey = await getApiKey();
 
   const res = await fetch(`${BASE_URL}/sound-generation`, {
     method: "POST",
@@ -135,8 +139,18 @@ export async function saveAudioFile(
 }
 
 /**
+ * Approximate MP3 duration in seconds from raw buffer size at 128 kbps.
+ * ElevenLabs outputs 128 kbps MP3 → 16 000 bytes per second.
+ */
+function estimateMp3DurationSecs(buffer: Buffer): number {
+  return Math.round(buffer.length / 16000);
+}
+
+/**
  * Generate narration + commentary audio for an episode.
- * Combines the transcript text and commentary into a single narration file.
+ * Each segment is generated separately so we can record individual durations
+ * needed for Podcast 2.0 chapter markers and YouTube chapter descriptions.
+ * The two buffers are concatenated into a single narration.mp3 file.
  */
 export async function generateEpisodeNarration(
   transcript: string,
@@ -144,21 +158,20 @@ export async function generateEpisodeNarration(
   bookId: number,
   episodeId: number,
   voiceId?: string
-): Promise<{ narrationUrl: string }> {
-  // Combine transcript + brief natural pause + commentary.
-  // A literal ellipsis causes ElevenLabs to insert a short pause rather than
-  // speaking "[pause]" aloud.
-  const fullText = `${transcript}\n\n...\n\n${commentary}`;
+): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number }> {
+  // Generate sequentially to stay within ElevenLabs rate limits
+  const transcriptBuffer = await generateSpeech(transcript, voiceId);
+  const commentaryBuffer = await generateSpeech(commentary, voiceId);
 
-  const buffer = await generateSpeech(fullText, voiceId);
-  const narrationUrl = await saveAudioFile(
-    buffer,
-    bookId,
-    episodeId,
-    "narration.mp3"
-  );
+  // Concatenate — valid MP3 frame streams can be safely joined
+  const fullBuffer = Buffer.concat([transcriptBuffer, commentaryBuffer]);
+  const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
 
-  return { narrationUrl };
+  return {
+    narrationUrl,
+    durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
+    durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
+  };
 }
 
 /**

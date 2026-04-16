@@ -6,7 +6,7 @@ export async function GET() {
   const { response } = await requireAdmin();
   if (response) return response;
 
-  const available = getAvailableProviders();
+  const available = await getAvailableProviders();
 
   const providers = LLM_PROVIDER_OPTIONS.map((p) => ({
     ...p,

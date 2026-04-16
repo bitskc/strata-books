@@ -3,6 +3,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getSetting } from "@/lib/settings";
 import { books, chatMessages, chatThreads, episodes, users } from "../../../../../shared/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -69,7 +70,7 @@ async function generateAssistantReply(
   conversationMessages: { role: "user" | "assistant"; content: string }[],
   systemPrompt: string,
 ): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = await getSetting("ANTHROPIC_API_KEY");
   if (!apiKey) {
     const lastUser = [...conversationMessages].reverse().find((m) => m.role === "user");
     return buildFallbackReply(lastUser?.content ?? "");

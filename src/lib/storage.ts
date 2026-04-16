@@ -21,6 +21,8 @@ function getStorageClient() {
 }
 
 const BUCKET = "audio";
+const IMAGES_BUCKET = "images";
+const VIDEO_BUCKET = "video";
 
 /**
  * Upload a Buffer as an MP3 to Supabase Storage.
@@ -49,6 +51,69 @@ export async function uploadAudioBuffer(
   const {
     data: { publicUrl },
   } = supabase.storage.from(BUCKET).getPublicUrl(storagePath);
+
+  return publicUrl;
+}
+
+/**
+ * Upload an image Buffer to Supabase Storage.
+ * Returns the public URL of the stored image.
+ */
+export async function uploadImageBuffer(
+  buffer: Buffer,
+  bookId: number,
+  episodeId: number,
+  filename: string,
+  contentType: string = "image/png"
+): Promise<string> {
+  const supabase = getStorageClient();
+  const storagePath = `book-${bookId}/episode-${episodeId}/${filename}`;
+
+  const { error } = await supabase.storage
+    .from(IMAGES_BUCKET)
+    .upload(storagePath, buffer, {
+      contentType,
+      upsert: true,
+    });
+
+  if (error) {
+    throw new Error(`Image upload failed (${storagePath}): ${error.message}`);
+  }
+
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(IMAGES_BUCKET).getPublicUrl(storagePath);
+
+  return publicUrl;
+}
+
+/**
+ * Upload a video Buffer to Supabase Storage.
+ * Returns the public URL of the stored video.
+ */
+export async function uploadVideoBuffer(
+  buffer: Buffer,
+  bookId: number,
+  episodeId: number,
+  filename: string
+): Promise<string> {
+  const supabase = getStorageClient();
+  const storagePath = `book-${bookId}/episode-${episodeId}/${filename}`;
+
+  const { error } = await supabase.storage
+    .from(VIDEO_BUCKET)
+    .upload(storagePath, buffer, {
+      contentType: "video/mp4",
+      upsert: true,
+    });
+
+  if (error) {
+    throw new Error(`Video upload failed (${storagePath}): ${error.message}`);
+  }
+
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(VIDEO_BUCKET).getPublicUrl(storagePath);
 
   return publicUrl;
 }
