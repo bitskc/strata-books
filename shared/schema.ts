@@ -125,6 +125,8 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   errorMessage: text("error_message"),
   maxChars: integer("max_chars"),
   textOnly: boolean("text_only").notNull().default(false),
+  skipCommentary: boolean("skip_commentary").notNull().default(false),
+  customInstructions: text("custom_instructions"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),

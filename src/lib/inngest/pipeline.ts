@@ -96,12 +96,14 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, textOnly } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
       llmProvider?: string;
       textOnly?: boolean;
+      skipCommentary?: boolean;
+      customInstructions?: string;
     };
 
     const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
@@ -158,7 +160,7 @@ export const pipelineRun = inngest.createFunction(
 
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig);
+      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
@@ -216,14 +218,16 @@ export const pipelineRun = inngest.createFunction(
         let commentary = "";
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
-        try {
-          commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig);
-        } catch (err) {
-          console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
+        if (!skipCommentary) {
+          try {
+            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions);
+          } catch (err) {
+            console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
+          }
         }
 
         try {
-          abridgments = await generateAbridgments(seg, llmConfig);
+          abridgments = await generateAbridgments(seg, llmConfig, customInstructions);
         } catch (err) {
           console.error(`[Pipeline] abridgment:ep${i + 1} error:`, err);
         }
@@ -237,6 +241,11 @@ export const pipelineRun = inngest.createFunction(
           updatedAt: new Date(),
         }).where(eq(episodes.id, episodeId));
       });
+    }
+
+    if (skipCommentary) {
+      stepsLog = log(stepsLog, "commentary", "skip", "Commentary generation skipped by user");
+      await updateJob(jobId, { stepsLog });
     }
 
     await updateBook(bookId, { processingStage: "image_generation" });

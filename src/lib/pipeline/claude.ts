@@ -150,6 +150,7 @@ export async function segmentBook(
   bookTitle: string,
   author: string,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
 ): Promise<EpisodeSegment[]> {
   // Split into ~50,000 char chunks so each call stays well within context limits.
   const CHUNK_SIZE = 50000;
@@ -163,7 +164,8 @@ export async function segmentBook(
 
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}\n\n${SEGMENTATION_PROMPT}`;
+    const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${SEGMENTATION_PROMPT}`;
 
     const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
     const jsonStr = extractJson(raw, true);
@@ -201,8 +203,10 @@ export async function generateCommentary(
   bookTitle: string,
   author: string,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
 ): Promise<string> {
-  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}\n\n${COMMENTARY_PROMPT}`;
+  const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${COMMENTARY_PROMPT}`;
 
   const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
   return raw.trim();
@@ -214,8 +218,10 @@ export async function generateCommentary(
 export async function generateAbridgments(
   segment: EpisodeSegment,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
+  customInstructions?: string,
 ): Promise<AbridgmentResult> {
-  const prompt = `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}\n\n${ABRIDGMENT_PROMPT}`;
+  const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
+  const prompt = `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}${customBlock}\n\n${ABRIDGMENT_PROMPT}`;
 
   const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
   const jsonStr = extractJson(raw, false);

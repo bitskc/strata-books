@@ -209,6 +209,8 @@ export default function PipelinePage() {
   const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [textOnly, setTextOnly] = useState(false);
+  const [skipCommentary, setSkipCommentary] = useState(false);
+  const [customInstructions, setCustomInstructions] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
@@ -371,6 +373,8 @@ export default function PipelinePage() {
           voiceId: voiceId || undefined,
           llmProvider,
           textOnly,
+          skipCommentary,
+          customInstructions: customInstructions.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -834,14 +838,14 @@ export default function PipelinePage() {
               {maxChars > 0 && (
                 <div className="text-sm text-gray-400">
                   <span className="text-gray-300 font-medium">
-                    Est. ~{Math.round(maxChars * 1.15).toLocaleString()} chars
+                    Est. ~{Math.round(maxChars * (skipCommentary ? 1.0 : 1.15)).toLocaleString()} chars
                   </span>{" "}
-                  for this job (transcript + commentary).{" "}
+                  for this job ({skipCommentary ? "transcript only" : "transcript + commentary"}).{" "}
                   {ttsQuota.characterLimit > 0 && (
                     <span>
-                      {ttsQuota.characterCount + Math.round(maxChars * 1.15) > ttsQuota.characterLimit ? (
+                      {ttsQuota.characterCount + Math.round(maxChars * (skipCommentary ? 1.0 : 1.15)) > ttsQuota.characterLimit ? (
                         <span className="text-red-400 font-medium">
-                          Exceeds remaining quota by ~{(ttsQuota.characterCount + Math.round(maxChars * 1.15) - ttsQuota.characterLimit).toLocaleString()} chars.
+                          Exceeds remaining quota by ~{(ttsQuota.characterCount + Math.round(maxChars * (skipCommentary ? 1.0 : 1.15)) - ttsQuota.characterLimit).toLocaleString()} chars.
                         </span>
                       ) : (
                         <span className="text-gray-500">
@@ -882,6 +886,45 @@ export default function PipelinePage() {
                 Skip audio generation — generates commentary and transcripts only. Faster and cheaper; audio can be added later.
               </p>
             </div>
+          </div>
+
+          {/* Skip commentary toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={skipCommentary}
+              onClick={() => setSkipCommentary((v) => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${skipCommentary ? "bg-blue-500" : "bg-gray-600"}`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${skipCommentary ? "translate-x-5" : "translate-x-1"}`}
+              />
+            </button>
+            <div>
+              <span className="text-sm font-medium text-gray-100">Skip commentary</span>
+              <p className="text-sm text-gray-400">
+                Omit AI-generated literary commentary after each episode. Best for books where commentary doesn{"'"}t add value.
+              </p>
+            </div>
+          </div>
+
+          {/* Custom AI instructions */}
+          <div>
+            <label htmlFor="customInstructions" className="block text-sm font-medium text-gray-300 mb-1">
+              Custom AI instructions <span className="text-gray-500 font-normal">(optional)</span>
+            </label>
+            <textarea
+              id="customInstructions"
+              value={customInstructions}
+              onChange={(e) => setCustomInstructions(e.target.value)}
+              rows={3}
+              placeholder="e.g. Focus on the philosophical themes. Treat this as a children's book. Emphasize the humor and satire…"
+              className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-sm transition-colors resize-y"
+            />
+            <p className="mt-1.5 text-sm text-gray-400">
+              Steer how the AI segments, summarizes, and comments on the book. Applied to all LLM steps.
+            </p>
           </div>
 
           {/* Submit */}

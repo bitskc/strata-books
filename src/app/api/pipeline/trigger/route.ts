@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly, skipCommentary, customInstructions } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -80,6 +80,8 @@ export async function POST(req: NextRequest) {
       stepsLog: [],
       maxChars: charLimit || null,
       textOnly: textOnly === true,
+      skipCommentary: skipCommentary === true,
+      customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
       llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
     })
     .returning({ id: pipelineJobs.id });
@@ -88,7 +90,7 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true },
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined },
     });
   } catch {
     await db
