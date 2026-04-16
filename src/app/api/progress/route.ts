@@ -23,7 +23,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const clampedPositionSeconds = Math.max(0, positionSeconds);
+  // Clamp to sane range: 0 to 7 days (longest conceivable audiobook)
+  const MAX_POSITION = 86400 * 7;
+  const clampedPositionSeconds = Math.max(0, Math.min(positionSeconds, MAX_POSITION));
 
   const [profile] = await db
     .select({ id: users.id })
