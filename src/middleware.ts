@@ -11,7 +11,12 @@ function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
 
-  if (hostname === "localhost" || hostname === "127.0.0.1") return "dev";
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname.startsWith("100.") ||       // Tailscale IPs (CGNAT range)
+    hostname.endsWith(".ts.net")          // Tailscale MagicDNS
+  ) return "dev";
   if (hostname.startsWith("app.")) return "app-subdomain";
   return "www";
 }
