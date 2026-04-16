@@ -377,6 +377,49 @@ export default function EpisodePlayerPage() {
     return () => audio.removeEventListener("ended", onEnded);
   }, [isFocusMode, data, router, params.bookId]);
 
+  // ── Media Session API — lock screen / notification controls ─────────
+  useEffect(() => {
+    if (!data || !("mediaSession" in navigator)) return;
+
+    const ep = data.episode;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: `Ep ${ep.episodeNumber}: ${ep.title}`,
+      artist: ep.bookAuthor,
+      album: ep.bookTitle,
+    });
+
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ["play", () => { audioRef.current?.play(); }],
+      ["pause", () => { audioRef.current?.pause(); }],
+      ["seekbackward", () => { const a = audioRef.current; if (a) a.currentTime = Math.max(0, a.currentTime - 15); }],
+      ["seekforward", () => { const a = audioRef.current; if (a) a.currentTime = Math.min(a.duration || 0, a.currentTime + 15); }],
+      ["previoustrack", () => { if (data.navigation.previousEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`); }],
+      ["nexttrack", () => { if (data.navigation.nextEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`); }],
+    ];
+
+    for (const [action, handler] of handlers) {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported */ }
+    }
+
+    return () => {
+      for (const [action] of handlers) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* ignore */ }
+      }
+    };
+  }, [data, params.bookId, router]);
+
+  // Update Media Session position state
+  useEffect(() => {
+    if (!("mediaSession" in navigator) || !audioDuration) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: audioDuration,
+        playbackRate,
+        position: Math.min(currentTime, audioDuration),
+      });
+    } catch { /* ignore */ }
+  }, [currentTime, audioDuration, playbackRate]);
+
   function togglePlay() {
     const audio = audioRef.current;
     if (!audio) return;
@@ -607,7 +650,7 @@ export default function EpisodePlayerPage() {
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
       <AppNav active="library" />
-      <main className="max-w-5xl mx-auto px-6 py-12">
+      <main className="max-w-5xl mx-auto px-4 py-6 md:px-6 md:py-12 pb-safe">
         <Link
           href={`/app/library/${params.bookId}`}
           className="text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
@@ -632,7 +675,7 @@ export default function EpisodePlayerPage() {
               <p className="text-sm text-[#C9A84C] font-medium uppercase tracking-widest">
                 {data.episode.bookTitle}
               </p>
-              <h1 className="text-4xl font-serif font-bold mt-3">
+              <h1 className="text-2xl md:text-4xl font-serif font-bold mt-3">
                 Episode {data.episode.episodeNumber}: {data.episode.title}
               </h1>
               <p className="text-[#8B7D6B] mt-3">
@@ -771,8 +814,8 @@ export default function EpisodePlayerPage() {
                   />
 
                   {/* Custom player shell */}
-                  <div className="space-y-3">
-                    {/* Progress bar */}
+                  <div className="space-y-4">
+                    {/* Progress bar — larger touch target on mobile */}
                     <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
                       <span className="tabular-nums w-10 text-right">{formatTime(currentTime)}</span>
                       <input
@@ -786,45 +829,46 @@ export default function EpisodePlayerPage() {
                           if (audio) audio.currentTime = Number(e.target.value);
                         }}
                         aria-label="Seek"
-                        className="flex-1 h-1.5 accent-[#C9A84C] cursor-pointer"
+                        className="flex-1 h-2 cursor-pointer"
                       />
                       <span className="tabular-nums w-10">{formatTime(audioDuration)}</span>
                     </div>
 
-                    {/* Transport controls */}
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        {/* Skip back */}
-                        <button
-                          type="button"
-                          onClick={() => skip(-15)}
-                          aria-label="Skip back 15 seconds"
-                          className="flex items-center justify-center w-9 h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
-                        >
-                          −15
-                        </button>
+                    {/* Main transport — centered, touch-friendly */}
+                    <div className="flex items-center justify-center gap-4">
+                      {/* Skip back */}
+                      <button
+                        type="button"
+                        onClick={() => skip(-15)}
+                        aria-label="Skip back 15 seconds"
+                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
+                      >
+                        −15
+                      </button>
 
-                        {/* Play/pause */}
-                        <button
-                          type="button"
-                          onClick={togglePlay}
-                          aria-label={isPlaying ? "Pause" : "Play"}
-                          className="flex items-center justify-center w-11 h-11 rounded-full bg-[#C9A84C] text-[#0F0B08] hover:bg-[#A88B3A] transition-colors font-bold text-lg"
-                        >
-                          {isPlaying ? "⏸" : "▶"}
-                        </button>
+                      {/* Play/pause */}
+                      <button
+                        type="button"
+                        onClick={togglePlay}
+                        aria-label={isPlaying ? "Pause" : "Play"}
+                        className="flex items-center justify-center w-16 h-16 md:w-11 md:h-11 rounded-full bg-[#C9A84C] text-[#0F0B08] hover:bg-[#A88B3A] transition-colors font-bold text-2xl md:text-lg"
+                      >
+                        {isPlaying ? "⏸" : "▶"}
+                      </button>
 
-                        {/* Skip forward */}
-                        <button
-                          type="button"
-                          onClick={() => skip(15)}
-                          aria-label="Skip forward 15 seconds"
-                          className="flex items-center justify-center w-9 h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
-                        >
-                          +15
-                        </button>
-                      </div>
+                      {/* Skip forward */}
+                      <button
+                        type="button"
+                        onClick={() => skip(15)}
+                        aria-label="Skip forward 15 seconds"
+                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
+                      >
+                        +15
+                      </button>
+                    </div>
 
+                    {/* Secondary controls — wrap nicely on mobile */}
+                    <div className="flex flex-wrap items-center justify-center md:justify-between gap-x-4 gap-y-3">
                       {/* Speed selector */}
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs text-[#8B7D6B]">Speed</span>
@@ -835,7 +879,7 @@ export default function EpisodePlayerPage() {
                             onClick={() => changePlaybackRate(rate)}
                             aria-label={`${rate}× speed`}
                             aria-pressed={playbackRate === rate}
-                            className={`text-xs px-2 py-1 rounded transition-colors ${
+                            className={`min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 text-xs px-2 py-1.5 md:py-1 rounded transition-colors ${
                               playbackRate === rate
                                 ? "bg-[#C9A84C] text-[#0F0B08] font-semibold"
                                 : "text-[#8B7D6B] hover:text-[#F5F0E8]"
@@ -859,7 +903,7 @@ export default function EpisodePlayerPage() {
                               onClick={() => setSleepTimer(active ? null : min)}
                               aria-label={min === 0 ? "Sleep at end of episode" : `Sleep timer: ${min} minutes`}
                               aria-pressed={active}
-                              className={`text-xs px-2 py-1 rounded transition-colors ${
+                              className={`min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 text-xs px-2 py-1.5 md:py-1 rounded transition-colors ${
                                 active
                                   ? "bg-[#C9A84C]/20 text-[#C9A84C] border border-[#C9A84C]/40"
                                   : "text-[#8B7D6B] hover:text-[#F5F0E8]"
@@ -883,7 +927,7 @@ export default function EpisodePlayerPage() {
                           onClick={toggleFocusMode}
                           aria-pressed={isFocusMode}
                           aria-label="Toggle Focus mode"
-                          className={`text-xs px-2 py-1 rounded border transition-colors ${
+                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
                             isFocusMode
                               ? "bg-[#C9A84C]/20 text-[#C9A84C] border-[#C9A84C]/40"
                               : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
@@ -896,7 +940,7 @@ export default function EpisodePlayerPage() {
                           onClick={toggleSleepMode}
                           aria-pressed={isSleepMode}
                           aria-label="Toggle Sleep mode"
-                          className={`text-xs px-2 py-1 rounded border transition-colors ${
+                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
                             isSleepMode
                               ? "bg-[#8B7D6B]/20 text-[#8B7D6B] border-[#8B7D6B]/40"
                               : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
