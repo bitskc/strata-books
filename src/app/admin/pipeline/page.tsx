@@ -189,8 +189,41 @@ const CHAR_PRESETS = [
   { label: "Full book (slow / expensive)", value: 0 },
 ];
 
+// LLM cost estimation: input $/1M tokens, output $/1M tokens
+// ~4 chars ≈ 1 token. Pipeline sends input text + prompt overhead, gets structured output.
+const LLM_PRICING: Record<string, { label: string; inputPer1M: number; outputPer1M: number; free?: boolean }> = {
+  anthropic: { label: "Claude", inputPer1M: 3.0, outputPer1M: 15.0 },
+  gemini: { label: "Gemini", inputPer1M: 0, outputPer1M: 0, free: true },
+  groq: { label: "Groq", inputPer1M: 0, outputPer1M: 0, free: true },
+  openrouter: { label: "OpenRouter", inputPer1M: 0, outputPer1M: 0, free: true },
+};
+
+function estimateLlmCost(maxChars: number, provider: string, skipCommentary: boolean): { tokens: number; cost: number; free: boolean } {
+  const pricing = LLM_PRICING[provider] || LLM_PRICING.anthropic;
+  // Input: text chars + ~2K prompt overhead per call
+  // Segmentation: full text sent in 25K chunks → each chunk = ~6,250 input tokens + ~500 output
+  // Commentary: ~3K chars per episode → ~750 input tokens + ~250 output tokens
+  // Abridgments: full episode text → ~tokens as input + ~tokens as output
+  const inputTokens = Math.round(maxChars / 4); // text as tokens
+  const promptOverhead = Math.round(maxChars / 25000) * 600; // prompt tokens per chunk
+  const numEpisodes = Math.max(1, Math.round(maxChars / 4000)); // rough estimate
+  const commentaryTokens = skipCommentary ? 0 : numEpisodes * 1000; // in + out per episode
+  const abridgmentTokens = numEpisodes * (inputTokens / numEpisodes + 1000); // in + out per episode
+  const totalInput = inputTokens + promptOverhead + commentaryTokens + Math.round(abridgmentTokens * 0.7);
+  const totalOutput = Math.round(maxChars / 25000) * 500 + commentaryTokens + Math.round(abridgmentTokens * 0.3);
+  const cost = (totalInput / 1_000_000) * pricing.inputPer1M + (totalOutput / 1_000_000) * pricing.outputPer1M;
+  return { tokens: totalInput + totalOutput, cost, free: !!pricing.free };
+}
+
 export default function PipelinePage() {
   const [url, setUrl] = useState("");
+  const [bookSearch, setBookSearch] = useState("");
+  const [bookTopic, setBookTopic] = useState("");
+  const [bookResults, setBookResults] = useState<{ id: number; title: string; author: string; subjects: string[]; bookshelves: string[]; coverUrl: string | null; downloadCount: number; gutenbergUrl: string }[]>([]);
+  const [bookSearchLoading, setBookSearchLoading] = useState(false);
+  const [bookSearchOpen, setBookSearchOpen] = useState(false);
+  const bookSearchRef = useRef<HTMLDivElement>(null);
+  const bookSearchTimer = useRef<NodeJS.Timeout | null>(null);
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
   const [voiceSearch, setVoiceSearch] = useState("");
@@ -210,6 +243,7 @@ export default function PipelinePage() {
   const [submitting, setSubmitting] = useState(false);
   const [textOnly, setTextOnly] = useState(false);
   const [skipCommentary, setSkipCommentary] = useState(false);
+  const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
@@ -260,6 +294,56 @@ export default function PipelinePage() {
     } catch {
       // non-critical — just won't show quota
     }
+  }, []);
+
+  const searchBooks = useCallback(async (q: string, topic: string) => {
+    if (!q.trim() && !topic.trim()) {
+      setBookResults([]);
+      return;
+    }
+    setBookSearchLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set("q", q.trim());
+      if (topic.trim()) params.set("topic", topic.trim());
+      const res = await fetch(`/api/admin/books/search?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setBookResults(data.books ?? []);
+        setBookSearchOpen(true);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setBookSearchLoading(false);
+    }
+  }, []);
+
+  // Debounced book search
+  useEffect(() => {
+    if (bookSearchTimer.current) clearTimeout(bookSearchTimer.current);
+    if (!bookSearch.trim() && !bookTopic.trim()) {
+      setBookResults([]);
+      setBookSearchOpen(false);
+      return;
+    }
+    bookSearchTimer.current = setTimeout(() => {
+      searchBooks(bookSearch, bookTopic);
+    }, 400);
+    return () => {
+      if (bookSearchTimer.current) clearTimeout(bookSearchTimer.current);
+    };
+  }, [bookSearch, bookTopic, searchBooks]);
+
+  // Click outside to close book search
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (bookSearchRef.current && !bookSearchRef.current.contains(e.target as Node)) {
+        setBookSearchOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
   const fetchLlmProviders = useCallback(async () => {
@@ -374,6 +458,7 @@ export default function PipelinePage() {
           llmProvider,
           textOnly,
           skipCommentary,
+          episodeLength,
           customInstructions: customInstructions.trim() || undefined,
         }),
       });
@@ -552,9 +637,83 @@ export default function PipelinePage() {
           Add New Book
         </h2>
         <form onSubmit={handleTrigger} className="space-y-5">
-          {/* URL */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Gutenberg URL or ID</label>
+          {/* Book search + URL */}
+          <div ref={bookSearchRef}>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Search Gutenberg or paste a URL</label>
+            <div className="flex gap-2 mb-2">
+              <input
+                type="text"
+                value={bookSearch}
+                onChange={(e) => setBookSearch(e.target.value)}
+                onFocus={() => { if (bookResults.length > 0) setBookSearchOpen(true); }}
+                placeholder="Search by title or author…"
+                className="flex-1 bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-base transition-colors"
+              />
+              <select
+                value={bookTopic}
+                onChange={(e) => setBookTopic(e.target.value)}
+                className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors shrink-0"
+              >
+                <option value="">All categories</option>
+                <option value="adventure">Adventure</option>
+                <option value="children">Children{"'"}s Literature</option>
+                <option value="classics">Classics</option>
+                <option value="crime">Crime &amp; Mystery</option>
+                <option value="fantasy">Fantasy &amp; Sci-fi</option>
+                <option value="fiction">Fiction</option>
+                <option value="gothic">Gothic Fiction</option>
+                <option value="historical">Historical Fiction</option>
+                <option value="horror">Horror</option>
+                <option value="humor">Humor</option>
+                <option value="philosophy">Philosophy</option>
+                <option value="poetry">Poetry</option>
+                <option value="romance">Romance</option>
+                <option value="science">Science</option>
+              </select>
+            </div>
+
+            {/* Search results dropdown */}
+            {bookSearchOpen && bookResults.length > 0 && (
+              <div className="relative z-30 mb-2">
+                <div className="absolute left-0 right-0 top-0 border border-gray-700 rounded-lg bg-gray-900 shadow-2xl max-h-80 overflow-y-auto">
+                  {bookSearchLoading && (
+                    <div className="px-4 py-2 text-sm text-gray-400 animate-pulse">Searching…</div>
+                  )}
+                  {bookResults.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        setUrl(b.gutenbergUrl);
+                        setBookSearchOpen(false);
+                      }}
+                      className="w-full flex items-start gap-3 px-4 py-3 text-left border-b border-gray-800 hover:bg-gray-800 transition-colors"
+                    >
+                      {b.coverUrl && (
+                        <img
+                          src={b.coverUrl}
+                          alt=""
+                          className="w-10 h-14 object-cover rounded shrink-0 bg-gray-700"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-gray-100 truncate">{b.title}</div>
+                        <div className="text-sm text-gray-400">{b.author}</div>
+                        <div className="text-xs text-gray-500 mt-0.5 truncate">
+                          {b.bookshelves.slice(0, 3).join(" · ") || b.subjects.slice(0, 2).join(" · ")}
+                        </div>
+                      </div>
+                      <span className="text-xs text-gray-500 shrink-0 mt-0.5">{b.downloadCount.toLocaleString()} DLs</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {bookSearchLoading && !bookSearchOpen && (
+              <p className="text-sm text-gray-400 animate-pulse mb-2">Searching Gutenberg…</p>
+            )}
+
+            {/* Direct URL input */}
             <input
               type="text"
               value={url}
@@ -563,7 +722,7 @@ export default function PipelinePage() {
               className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-base transition-colors"
             />
             <p className="mt-1.5 text-sm text-gray-400">
-              Also accepts: <span className="font-mono">/files/28054/28054-0.txt</span> or bare ID <span className="font-mono">28054</span>
+              Search above or paste a Gutenberg URL / ID directly.
             </p>
           </div>
 
@@ -598,6 +757,25 @@ export default function PipelinePage() {
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Episode Length */}
+          <div>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Episode Length</label>
+            <select
+              value={episodeLength}
+              onChange={(e) => setEpisodeLength(e.target.value)}
+              className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+            >
+              <option value="short">Short (~3–7 min per episode)</option>
+              <option value="medium">Medium (~10–18 min per episode)</option>
+              <option value="long">Long (~20–30 min per episode)</option>
+            </select>
+            <p className="mt-1.5 text-sm text-gray-400">
+              {episodeLength === "short" && "Bite-sized episodes. Breaks at scene or chapter boundaries."}
+              {episodeLength === "medium" && "Combines short chapters; splits long ones at natural scene breaks."}
+              {episodeLength === "long" && "Full chapter-length episodes. Only splits chapters exceeding ~35 min."}
+            </p>
           </div>
 
           {/* LLM Provider */}
@@ -864,6 +1042,37 @@ export default function PipelinePage() {
                   Quota resets {new Date(ttsQuota.nextResetUnix * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* LLM cost estimate */}
+          {maxChars > 0 && (
+            <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-1">
+              <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
+              {(() => {
+                const est = estimateLlmCost(maxChars, llmProvider, skipCommentary);
+                return (
+                  <div className="text-sm text-gray-400">
+                    <span className="text-gray-300 font-medium">
+                      ~{(est.tokens / 1000).toFixed(0)}K tokens
+                    </span>
+                    {" "}across segmentation{skipCommentary ? "" : " + commentary"} + abridgment.{" "}
+                    {est.free ? (
+                      <span className="text-green-400 font-medium">Free tier — no LLM cost.</span>
+                    ) : (
+                      <span className="text-amber-300 font-medium">
+                        Est. ~${est.cost < 0.01 ? "<0.01" : est.cost.toFixed(2)} ({LLM_PRICING[llmProvider]?.label ?? llmProvider})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+          {maxChars === 0 && (
+            <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3">
+              <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
+              <p className="text-sm text-amber-300">Full book — token estimate unavailable until text is ingested.</p>
             </div>
           )}
 

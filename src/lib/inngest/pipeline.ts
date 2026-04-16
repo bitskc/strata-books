@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs } from "../../../shared/schema";
 import { eq, ne, and } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, type LLMConfig } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, type LLMConfig, type EpisodeLength } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -96,7 +96,7 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
@@ -104,6 +104,7 @@ export const pipelineRun = inngest.createFunction(
       textOnly?: boolean;
       skipCommentary?: boolean;
       customInstructions?: string;
+      episodeLength?: EpisodeLength;
     };
 
     const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
@@ -160,7 +161,7 @@ export const pipelineRun = inngest.createFunction(
 
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions);
+      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);

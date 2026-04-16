@@ -55,13 +55,28 @@ export interface AbridgmentResult {
 }
 
 // ---------------------------------------------------------------------------
+// Episode length presets
+// ---------------------------------------------------------------------------
+
+export type EpisodeLength = "short" | "medium" | "long";
+
+const EPISODE_LENGTH_CONFIG: Record<EpisodeLength, { minutes: string; words: string; guidance: string }> = {
+  short:  { minutes: "3–7",   words: "600–1,400",   guidance: "Break at scene or chapter boundaries. Prefer shorter, bite-sized episodes." },
+  medium: { minutes: "10–18", words: "1,800–3,200",  guidance: "Align episodes to chapter boundaries where possible. Combine short chapters; split very long chapters at natural scene breaks." },
+  long:   { minutes: "20–30", words: "3,600–5,400",  guidance: "Each episode should ideally correspond to one or more full chapters. Only split mid-chapter if a chapter exceeds ~35 minutes of narration. Always break at a scene or paragraph boundary, never mid-sentence." },
+};
+
+// ---------------------------------------------------------------------------
 // Prompts
 // ---------------------------------------------------------------------------
 
-const SEGMENTATION_PROMPT = `You are segmenting a classic novel into 3–7 minute listening episodes for an audio platform.
+function buildSegmentationPrompt(episodeLength: EpisodeLength = "long"): string {
+  const cfg = EPISODE_LENGTH_CONFIG[episodeLength];
+  return `You are segmenting a classic novel into ${cfg.minutes} minute listening episodes for an audio platform.
 
 Given the book text, identify natural episode breaks (chapter or scene boundaries).
-Each episode should cover roughly 600–1,400 words (3–7 min at 180 wpm).
+Each episode should cover roughly ${cfg.words} words (${cfg.minutes} min at 180 wpm).
+${cfg.guidance}
 
 For EACH episode return a JSON object with these fields ONLY — do NOT include the episode text itself:
 - episodeNumber: integer starting at 1
@@ -76,6 +91,7 @@ For EACH episode return a JSON object with these fields ONLY — do NOT include 
 - mostQuotedPassages: array of 1-3 memorable quotes (exact text, under 50 words each)
 
 Return ONLY a valid JSON array. No markdown, no explanation, no transcript text.`;
+}
 
 const COMMENTARY_PROMPT = `You are a literary scholar writing guided audio commentary for a classic novel episode.
 
@@ -151,9 +167,11 @@ export async function segmentBook(
   author: string,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
   customInstructions?: string,
+  episodeLength: EpisodeLength = "long",
 ): Promise<EpisodeSegment[]> {
-  // Split into ~50,000 char chunks so each call stays well within context limits.
-  const CHUNK_SIZE = 50000;
+  // Split into ~25,000 char chunks — small enough for reliable processing on
+  // rate-limited providers (Gemini free tier) while still being efficient.
+  const CHUNK_SIZE = 25000;
   const chunks: string[] = [];
   for (let i = 0; i < cleanText.length; i += CHUNK_SIZE) {
     chunks.push(cleanText.slice(i, i + CHUNK_SIZE));
@@ -165,7 +183,7 @@ export async function segmentBook(
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
-    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${SEGMENTATION_PROMPT}`;
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength)}`;
 
     const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
     const jsonStr = extractJson(raw, true);

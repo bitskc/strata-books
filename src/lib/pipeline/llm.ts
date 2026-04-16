@@ -137,11 +137,50 @@ async function completeOpenAICompat(
 }
 
 // ---------------------------------------------------------------------------
+// Retry helper — exponential backoff for transient API errors (429, 503, etc.)
+// ---------------------------------------------------------------------------
+
+const MAX_RETRIES = 4;
+const BASE_DELAY_MS = 2000;
+const RETRYABLE_STATUS = /429|500|502|503|529/;
+
+async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+  let lastError: Error | undefined;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      const msg = lastError.message || "";
+      const isRetryable =
+        RETRYABLE_STATUS.test(msg) ||
+        msg.includes("RESOURCE_EXHAUSTED") ||
+        msg.includes("rate") ||
+        msg.includes("overloaded") ||
+        msg.includes("capacity");
+
+      if (!isRetryable || attempt === MAX_RETRIES) {
+        throw lastError;
+      }
+
+      const delay = BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 1000;
+      console.warn(
+        `[LLM] ${label} attempt ${attempt + 1}/${MAX_RETRIES + 1} failed: ${msg.slice(0, 120)}. Retrying in ${Math.round(delay / 1000)}s…`
+      );
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  throw lastError!;
+}
+
+// ---------------------------------------------------------------------------
 // Unified completion interface
 // ---------------------------------------------------------------------------
 
 /**
  * Send a prompt to the configured LLM and get a text response.
+ * Automatically retries on transient errors (429, 503, rate limits) with
+ * exponential backoff up to 4 retries.
  *
  * @param config   Provider + optional model override
  * @param content  The full user message (prompts are inlined here, not system)
@@ -157,34 +196,36 @@ export async function llmComplete(
   const { provider } = config;
   const model = config.model || DEFAULT_MODELS[provider][tier];
 
-  switch (provider) {
-    case "anthropic":
-      return completeAnthropic(content, model, maxTokens);
+  return withRetry(async () => {
+    switch (provider) {
+      case "anthropic":
+        return completeAnthropic(content, model, maxTokens);
 
-    case "gemini":
-      return completeGemini(content, model, maxTokens);
+      case "gemini":
+        return completeGemini(content, model, maxTokens);
 
-    case "groq":
-      return completeOpenAICompat(
-        "https://api.groq.com/openai/v1",
-        await requireKey("groq"),
-        content,
-        model,
-        maxTokens,
-      );
+      case "groq":
+        return completeOpenAICompat(
+          "https://api.groq.com/openai/v1",
+          await requireKey("groq"),
+          content,
+          model,
+          maxTokens,
+        );
 
-    case "openrouter":
-      return completeOpenAICompat(
-        "https://openrouter.ai/api/v1",
-        await requireKey("openrouter"),
-        content,
-        model,
-        maxTokens,
-      );
+      case "openrouter":
+        return completeOpenAICompat(
+          "https://openrouter.ai/api/v1",
+          await requireKey("openrouter"),
+          content,
+          model,
+          maxTokens,
+        );
 
-    default:
-      throw new Error(`Unsupported LLM provider: ${provider}`);
-  }
+      default:
+        throw new Error(`Unsupported LLM provider: ${provider}`);
+    }
+  }, `${provider}/${model}`);
 }
 
 /**
