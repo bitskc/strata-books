@@ -31,9 +31,11 @@ export async function GET(req: NextRequest) {
       errorMessage: pipelineJobs.errorMessage,
       llmProvider: pipelineJobs.llmProvider,
       llmModel: pipelineJobs.llmModel,
+      customInstructions: pipelineJobs.customInstructions,
       commentaryPrompt: pipelineJobs.commentaryPrompt,
       startedAt: pipelineJobs.startedAt,
       completedAt: pipelineJobs.completedAt,
+      updatedAt: pipelineJobs.updatedAt,
       createdAt: pipelineJobs.createdAt,
     })
     .from(pipelineJobs)

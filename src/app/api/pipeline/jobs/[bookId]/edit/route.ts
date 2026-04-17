@@ -23,7 +23,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
-  const { llmProvider, llmModel, commentaryPrompt } = body as Record<string, unknown>;
+  const { llmProvider, llmModel, customInstructions, commentaryPrompt } = body as Record<string, unknown>;
 
   if (llmProvider !== undefined && (typeof llmProvider !== "string" || !VALID_PROVIDERS.has(llmProvider))) {
     return NextResponse.json({ error: "Invalid llmProvider" }, { status: 400 });
@@ -33,6 +33,7 @@ export async function PATCH(
   const patch: Partial<typeof pipelineJobs.$inferInsert> = { updatedAt: new Date() };
   if (llmProvider !== undefined) patch.llmProvider = llmProvider as string;
   if (llmModel !== undefined) patch.llmModel = (llmModel as string | null) || null;
+  if (customInstructions !== undefined) patch.customInstructions = (customInstructions as string | null) || null;
   if (commentaryPrompt !== undefined) patch.commentaryPrompt = (commentaryPrompt as string | null) || null;
 
   // Find the active (running, pending, or paused) job

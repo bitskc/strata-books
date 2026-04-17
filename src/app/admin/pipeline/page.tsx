@@ -24,9 +24,11 @@ interface Job {
   errorMessage: string | null;
   llmProvider: string | null;
   llmModel: string | null;
+  customInstructions: string | null;
   commentaryPrompt: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  updatedAt: string | null;
   createdAt: string;
 }
 
@@ -39,6 +41,7 @@ interface EpisodeRow {
   mustRead: boolean;
   sceneMood: string | null;
   hasAudio: string | null;
+  updatedAt: string | null;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -491,8 +494,8 @@ export default function PipelinePage() {
   const [resuming, setResuming] = useState<number | null>(null);
   const [editingJob, setEditingJob] = useState<number | null>(null);
   const [editSaving, setEditSaving] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState<{ llmProvider: string; llmModel: string; commentaryPrompt: string }>(
-    { llmProvider: "anthropic", llmModel: "", commentaryPrompt: "" }
+  const [editForm, setEditForm] = useState<{ llmProvider: string; llmModel: string; customInstructions: string; commentaryPrompt: string }>(
+    { llmProvider: "anthropic", llmModel: "", customInstructions: "", commentaryPrompt: "" }
   );
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
@@ -534,10 +537,12 @@ export default function PipelinePage() {
   }, []);
 
   const fetchQuota = useCallback(async () => {
+    setTtsQuota(null);
     try {
       const res = await fetch("/api/admin/voices/quota");
       if (res.ok) {
-        setTtsQuota(await res.json());
+        const data = await res.json();
+        if (data.available && typeof data.characterCount === "number") setTtsQuota(data);
       }
     } catch {
       // non-critical — just won't show quota
@@ -876,6 +881,7 @@ export default function PipelinePage() {
     setEditForm({
       llmProvider: job.llmProvider ?? "anthropic",
       llmModel: job.llmModel ?? "",
+      customInstructions: job.customInstructions ?? "",
       commentaryPrompt: job.commentaryPrompt ?? "",
     });
     setEditingJob(editingJob === job.bookId ? null : job.bookId);
@@ -890,6 +896,7 @@ export default function PipelinePage() {
         body: JSON.stringify({
           llmProvider: editForm.llmProvider || undefined,
           llmModel: editForm.llmModel.trim() || null,
+          customInstructions: editForm.customInstructions.trim() || null,
           commentaryPrompt: editForm.commentaryPrompt.trim() || null,
         }),
       });
@@ -922,6 +929,16 @@ export default function PipelinePage() {
 
   function formatStep(step: string | null): string {
     if (!step) return "—";
+    // Sub-step: audio:2/3:narration  audio:2/3:atmosphere  audio:2/3:mix
+    const subMatch = step.match(/^audio:(\d+)\/(\d+):(.+)$/);
+    if (subMatch) {
+      const subLabel: Record<string, string> = {
+        narration: "synthesising narration",
+        atmosphere: "generating atmosphere",
+        mix: "mixing audio",
+      };
+      return `Rendering audio — Episode ${subMatch[1]} of ${subMatch[2]} (${subLabel[subMatch[3]] ?? subMatch[3]})`;
+    }
     const match = step.match(/^(commentary|audio|image):(\d+)\/(\d+)$/);
     if (match) {
       const label =
@@ -1371,7 +1388,7 @@ export default function PipelinePage() {
           </div>
 
           {/* TTS usage estimate */}
-          {!textOnly && ttsQuota && (
+          {!textOnly && ttsQuota && typeof ttsQuota.characterCount === "number" && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-gray-300">ElevenLabs quota</span>
@@ -1689,6 +1706,9 @@ export default function PipelinePage() {
                 </div>
                 <p className="text-sm text-gray-400 mt-1">
                   {formatStep(job.currentStep)}
+                  {job.updatedAt && job.jobStatus === "running" && (
+                    <span className="text-gray-500 ml-2">· step updated {timeAgo(job.updatedAt)}</span>
+                  )}
                   {job.startedAt && (
                     <span className="text-gray-500 ml-2">· started {timeAgo(job.startedAt)}</span>
                   )}
@@ -1716,6 +1736,13 @@ export default function PipelinePage() {
                           placeholder="e.g. claude-opus-4-5"
                           className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400" />
                       </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-400 mb-1">Custom instructions (style, tone, focus — leave blank to clear)</label>
+                      <textarea value={editForm.customInstructions} rows={2}
+                        onChange={(e) => setEditForm((f) => ({ ...f, customInstructions: e.target.value }))}
+                        placeholder="e.g. Focus on the social themes. Keep commentary under 3 sentences."
+                        className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-none" />
                     </div>
                     <div>
                       <label className="block text-xs text-gray-400 mb-1">Commentary prompt override (leave blank to reset to default)</label>
@@ -1860,6 +1887,13 @@ export default function PipelinePage() {
                           </div>
                         </div>
                         <div>
+                          <label className="block text-xs text-gray-400 mb-1">Custom instructions (style, tone, focus — leave blank to clear)</label>
+                          <textarea value={editForm.customInstructions} rows={2}
+                            onChange={(e) => setEditForm((f) => ({ ...f, customInstructions: e.target.value }))}
+                            placeholder="e.g. Focus on the social themes. Keep commentary under 3 sentences."
+                            className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-none" />
+                        </div>
+                        <div>
                           <label className="block text-xs text-gray-400 mb-1">Commentary prompt override (leave blank to reset to default)</label>
                           <textarea value={editForm.commentaryPrompt} rows={3}
                             onChange={(e) => setEditForm((f) => ({ ...f, commentaryPrompt: e.target.value }))}
@@ -1951,7 +1985,8 @@ export default function PipelinePage() {
                                 <th className="text-left pb-2 pr-4">Mood</th>
                                 <th className="text-left pb-2 pr-4">Status</th>
                                 <th className="text-left pb-2 pr-4">Duration</th>
-                                <th className="text-left pb-2">Audio</th>
+                                <th className="text-left pb-2 pr-4">Audio</th>
+                                <th className="text-left pb-2">Updated</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-700">
@@ -1983,6 +2018,9 @@ export default function PipelinePage() {
                                     ) : (
                                       <span className="text-gray-400">—</span>
                                     )}
+                                  </td>
+                                  <td className="py-2 text-gray-400 text-xs">
+                                    {ep.updatedAt ? timeAgo(ep.updatedAt) : "—"}
                                   </td>
                                 </tr>
                               ))}

@@ -496,7 +496,10 @@ export const pipelineRun = inngest.createFunction(
             .where(eq(books.id, bookId))
             .limit(1);
 
+          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:narration` });
           try {
+            console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
+            const t0 = Date.now();
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
@@ -504,31 +507,42 @@ export const pipelineRun = inngest.createFunction(
               episodeId,
               book?.voiceId ?? undefined
             ));
+            console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
           }
 
+          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
           try {
+            console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
+            const t0 = Date.now();
             ({ atmosphereUrl } = await generateEpisodeAtmosphere(
               seg.atmospherePrompt,
               bookId,
               episodeId
             ));
+            console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
           }
 
           if (narrationUrl && atmosphereUrl) {
+            await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:mix` });
             try {
+              console.log(`[Pipeline] ep${i + 1}: starting mix`);
+              const t0 = Date.now();
               audioUrlFull = await mixEpisodeAudio(
                 narrationUrl,
                 atmosphereUrl,
                 bookId,
                 episodeId
               );
+              console.log(`[Pipeline] ep${i + 1}: mix done in ${((Date.now() - t0) / 1000).toFixed(1)}s → ${audioUrlFull}`);
             } catch (err) {
               console.error(`[Pipeline] mix:ep${i + 1} error:`, err);
             }
+          } else {
+            console.warn(`[Pipeline] ep${i + 1}: skipping mix — narrationUrl=${narrationUrl} atmosphereUrl=${atmosphereUrl}`);
           }
 
           if (audioUrlFull) {

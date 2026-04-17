@@ -58,6 +58,7 @@ export async function GET(
       mustRead: episodes.mustRead,
       sceneMood: episodes.sceneMood,
       hasAudio: episodes.audioUrlFull,
+      updatedAt: episodes.updatedAt,
     })
     .from(episodes)
     .where(eq(episodes.bookId, bookId))

@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
 
   const apiKey = await getSetting("ELEVENLABS_API_KEY");
   if (!apiKey) {
-    return NextResponse.json({ error: "ELEVENLABS_API_KEY not configured" }, { status: 503 });
+    return NextResponse.json({ available: false, reason: "ELEVENLABS_API_KEY not configured" });
   }
 
   const res = await fetch("https://api.elevenlabs.io/v1/user", {
@@ -16,16 +16,14 @@ export async function GET(req: NextRequest) {
   });
 
   if (!res.ok) {
-    return NextResponse.json(
-      { error: `ElevenLabs API returned ${res.status}` },
-      { status: 502 },
-    );
+    return NextResponse.json({ available: false, reason: `ElevenLabs API returned ${res.status}` });
   }
 
   const data = await res.json();
   const sub = data.subscription ?? {};
 
   return NextResponse.json({
+    available: true,
     tier: sub.tier ?? "unknown",
     characterCount: sub.character_count ?? 0,
     characterLimit: sub.character_limit ?? 0,
