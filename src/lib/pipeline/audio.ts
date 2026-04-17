@@ -6,6 +6,7 @@
  */
 
 import ffmpeg from "fluent-ffmpeg";
+import { spawnSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -76,24 +77,32 @@ export async function getAudioDuration(audioSource: string): Promise<number> {
 
 /**
  * Generate a silent MP3 buffer of the given duration in seconds.
- * Uses FFmpeg's anullsrc filter to produce silence.
+ * Uses ffmpeg's lavfi/anullsrc filter via direct process spawn (fluent-ffmpeg
+ * does not reliably pass -f lavfi as a pre-input flag on all platforms).
  */
 export async function generateSilenceMp3(durationSecs: number): Promise<Buffer> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "strata-silence-"));
   const outputPath = path.join(tmpDir, "silence.mp3");
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      ffmpeg()
-        .input("anullsrc=r=44100:cl=mono")
-        .inputFormat("lavfi")
-        .duration(durationSecs)
-        .outputOptions(["-codec:a libmp3lame", "-b:a 128k"])
-        .output(outputPath)
-        .on("end", () => resolve())
-        .on("error", (err: Error) => reject(err))
-        .run();
-    });
+    const result = spawnSync(
+      "ffmpeg",
+      [
+        "-y",
+        "-f", "lavfi",
+        "-i", `anullsrc=r=44100:cl=mono`,
+        "-t", String(durationSecs),
+        "-codec:a", "libmp3lame",
+        "-b:a", "128k",
+        outputPath,
+      ],
+      { timeout: 30_000 }
+    );
+
+    if (result.status !== 0) {
+      const stderr = result.stderr?.toString() ?? "";
+      throw new Error(`ffmpeg silence generation failed (exit ${result.status}): ${stderr.slice(-300)}`);
+    }
 
     return fs.readFileSync(outputPath);
   } finally {
