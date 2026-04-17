@@ -397,6 +397,65 @@ const LLM_PRICING: Record<string, { label: string; inputPer1M: number; outputPer
   openrouter: { label: "OpenRouter", inputPer1M: 0, outputPer1M: 0, free: true },
 };
 
+// Available models per provider
+const LLM_MODELS: Record<string, { value: string; label: string }[]> = {
+  anthropic: [
+    { value: "", label: "Default (Haiku fast / Sonnet quality)" },
+    { value: "claude-haiku-4-5", label: "Claude 4.5 Haiku" },
+    { value: "claude-sonnet-4-5", label: "Claude 4.5 Sonnet" },
+    { value: "claude-3-5-sonnet-20241022", label: "Claude 3.5 Sonnet" },
+    { value: "claude-3-5-haiku-20241022", label: "Claude 3.5 Haiku" },
+  ],
+  gemini: [
+    { value: "", label: "Default (Flash fast / Pro quality)" },
+    { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
+    { value: "gemini-2.5-pro-preview-05-06", label: "Gemini 2.5 Pro" },
+    { value: "gemini-1.5-flash", label: "Gemini 1.5 Flash" },
+    { value: "gemini-1.5-pro", label: "Gemini 1.5 Pro" },
+  ],
+  groq: [
+    { value: "", label: "Default (Llama 3.3 70B)" },
+    { value: "llama-3.3-70b-versatile", label: "Llama 3.3 70B" },
+    { value: "llama-3.1-8b-instant", label: "Llama 3.1 8B (fastest)" },
+    { value: "mixtral-8x7b-32768", label: "Mixtral 8x7B" },
+  ],
+  openrouter: [
+    { value: "", label: "Default (Llama 3.3 70B free)" },
+    { value: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
+    { value: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (free)" },
+    { value: "deepseek/deepseek-chat-v3-0324:free", label: "DeepSeek V3 (free)" },
+  ],
+};
+
+const DEFAULT_COMMENTARY_PROMPT = `You are a literary scholar writing guided audio commentary for a classic novel episode.
+
+Voice & Tone: Warm, conversational, personally invested — like a brilliant friend who can't stop talking about this book. Use "you" and "we" freely. Short paragraphs, no jargon.
+
+Perspective: Approach from a thoughtful, humanistic lens — exploring what these themes mean for readers today.
+
+Structure your commentary in these sections (target 700–1,200 words total, 5–10 minutes spoken):
+
+1. Welcome (~75 words) — Open warmly. Briefly set the scene for this episode and hint at the big question it explores.
+
+2. Affirmation (~200–350 words) — The heart of the commentary. Take one key theme, character moment, or passage and unpack it with personal warmth. Why does this matter? How does the author use craft (imagery, metaphor, structure) to deliver it? Make the listener feel the weight of what they just heard.
+
+3. Deepening (~300–500 words) — Go further. Connect this episode to the novel's larger arc. What patterns are forming? How are characters changing? What would a careful reader notice on a second read? Use specific passages as evidence.
+
+4. Application (~150–250 words) — Bridge to the listener's life. What can we carry from this episode into how we think, relate, or see the world? Be specific but not preachy.
+
+5. Closing (~75–150 words) — Wrap warmly. Leave the listener with one resonant thought and a teaser for what's coming next.
+
+6. Outro (~75 words) — Thank the listener. Invite engagement (rate, share, discuss). Sign off.
+
+Guidelines:
+- Short paragraphs (2–3 sentences max)
+- No academic jargon — explain any literary terms naturally
+- Sound human, not AI-generated — use contractions, rhetorical questions, occasional humor
+- Write for audio — use rhythm, pauses, and emphasis cues
+
+Write ONLY the commentary text. No labels, no markdown, no section headers.`;
+
+
 function estimateLlmCost(maxChars: number, provider: string, skipCommentary: boolean): { tokens: number; cost: number; free: boolean } {
   const pricing = LLM_PRICING[provider] || LLM_PRICING.anthropic;
   // Input: text chars + ~2K prompt overhead per call
@@ -437,6 +496,7 @@ export default function PipelinePage() {
   const [voicesError, setVoicesError] = useState<string | null>(null);
   const [ttsQuota, setTtsQuota] = useState<{ tier: string; characterCount: number; characterLimit: number; nextResetUnix: number | null } | null>(null);
   const [llmProvider, setLlmProvider] = useState("anthropic");
+  const [llmModel, setLlmModel] = useState("");
   const [llmProviders, setLlmProviders] = useState<{ value: string; label: string; description: string; available: boolean }[]>([]);
   const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -445,6 +505,7 @@ export default function PipelinePage() {
   const [multiVoice, setMultiVoice] = useState(false);
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
+  const [commentaryPrompt, setCommentaryPrompt] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
@@ -657,11 +718,13 @@ export default function PipelinePage() {
           maxChars: maxChars || undefined,
           voiceId: voiceId || undefined,
           llmProvider,
+          llmModel: llmModel || undefined,
           textOnly,
           skipCommentary,
           multiVoice,
           episodeLength,
           customInstructions: customInstructions.trim() || undefined,
+          commentaryPrompt: commentaryPrompt.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -1001,7 +1064,7 @@ export default function PipelinePage() {
             <label className="block text-sm font-medium text-gray-300 mb-1">LLM Provider</label>
             <select
               value={llmProvider}
-              onChange={(e) => setLlmProvider(e.target.value)}
+              onChange={(e) => { setLlmProvider(e.target.value); setLlmModel(""); }}
               disabled={llmProvidersLoading}
               className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors disabled:opacity-50"
             >
@@ -1020,6 +1083,27 @@ export default function PipelinePage() {
               </p>
             )}
           </div>
+
+          {/* LLM Model */}
+          {(LLM_MODELS[llmProvider]?.length ?? 0) > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-300 mb-1">Model</label>
+              <select
+                value={llmModel}
+                onChange={(e) => setLlmModel(e.target.value)}
+                className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+              >
+                {LLM_MODELS[llmProvider].map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-sm text-gray-400">
+                Override the default model. The pipeline uses a fast model for segmentation and a quality model for commentary.
+              </p>
+            </div>
+          )}
 
           {/* Voice picker */}
           <div>
@@ -1421,6 +1505,35 @@ export default function PipelinePage() {
               Steer how the AI segments, summarizes, and comments on the book. Applied to all LLM steps.
             </p>
           </div>
+
+          {/* Commentary prompt */}
+          {!skipCommentary && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="commentaryPrompt" className="block text-sm font-medium text-gray-300">
+                  Commentary prompt <span className="text-gray-500 font-normal">(optional)</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setCommentaryPrompt(commentaryPrompt ? "" : DEFAULT_COMMENTARY_PROMPT)}
+                  className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  {commentaryPrompt ? "Clear" : "Load baseline prompt"}
+                </button>
+              </div>
+              <textarea
+                id="commentaryPrompt"
+                value={commentaryPrompt}
+                onChange={(e) => setCommentaryPrompt(e.target.value)}
+                rows={8}
+                placeholder="Leave blank to use the default built-in prompt, or click 'Load baseline prompt' to customize…"
+                className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-sm transition-colors resize-y font-mono"
+              />
+              <p className="mt-1.5 text-sm text-gray-400">
+                Override the system prompt used to generate literary commentary for each episode. Leave blank for the default scholarly commentary style.
+              </p>
+            </div>
+          )}
 
           {/* Submit */}
           <button

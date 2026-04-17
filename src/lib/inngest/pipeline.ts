@@ -96,19 +96,21 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, commentaryPrompt, episodeLength, multiVoice } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
       llmProvider?: string;
+      llmModel?: string;
       textOnly?: boolean;
       skipCommentary?: boolean;
       customInstructions?: string;
+      commentaryPrompt?: string;
       episodeLength?: EpisodeLength;
       multiVoice?: boolean;
     };
 
-    const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
+    const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic", model: llmModel || undefined };
 
     let stepsLog: StepLog[] = [];
 
@@ -248,7 +250,7 @@ export const pipelineRun = inngest.createFunction(
 
         if (!skipCommentary) {
           try {
-            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions);
+            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, commentaryPrompt);
           } catch (err) {
             console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
           }

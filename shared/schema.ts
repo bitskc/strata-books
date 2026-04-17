@@ -146,6 +146,8 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   multiVoice: boolean("multi_voice").notNull().default(false),
   episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
+  llmModel: varchar("llm_model", { length: 100 }),
+  commentaryPrompt: text("commentary_prompt"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

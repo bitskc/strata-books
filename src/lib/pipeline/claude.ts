@@ -222,9 +222,11 @@ export async function generateCommentary(
   author: string,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
   customInstructions?: string,
+  commentaryPrompt?: string,
 ): Promise<string> {
   const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
-  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${COMMENTARY_PROMPT}`;
+  const basePrompt = commentaryPrompt || COMMENTARY_PROMPT;
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${basePrompt}`;
 
   const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
   return raw.trim();

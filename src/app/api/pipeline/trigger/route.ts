@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars, voiceId, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice, commentaryPrompt } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -55,13 +55,31 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Create book record (metadata will be filled in by pipeline)
+  // Fetch metadata from Gutendex API to get real title/author before creating record
+  let bookTitle = `Gutenberg #${gutenbergId}`;
+  let bookAuthor = "Unknown";
+  try {
+    const metaRes = await fetch(`https://gutendex.com/books/${gutenbergId}/`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (metaRes.ok) {
+      const meta = await metaRes.json();
+      if (meta.title) bookTitle = meta.title;
+      if (meta.authors?.length > 0) {
+        bookAuthor = meta.authors.map((a: { name: string }) => a.name).join(", ");
+      }
+    }
+  } catch {
+    // Non-critical — fall back to placeholder; pipeline will update later
+  }
+
+  // Create book record
   const [book] = await db
     .insert(books)
     .values({
       slug: `gutenberg-${gutenbergId}`,
-      title: `Loading… (Gutenberg #${gutenbergId})`,
-      author: "Processing…",
+      title: bookTitle,
+      author: bookAuthor,
       gutenbergUrl,
       gutenbergId,
       voiceId: typeof voiceId === "string" && voiceId.trim() ? voiceId.trim() : null,
@@ -84,6 +102,8 @@ export async function POST(req: NextRequest) {
       customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
       episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long",
       llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
+      llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : null,
+      commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : null,
       multiVoice: multiVoice === true,
     })
     .returning({ id: pipelineJobs.id });
@@ -92,12 +112,15 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true },
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true },
     });
-  } catch {
+  } catch (err) {
+    const errorDetail = err instanceof Error ? err.message : String(err);
+    console.error("[Pipeline] Failed to enqueue:", errorDetail);
+
     await db
       .update(pipelineJobs)
-      .set({ status: "error", currentStep: "enqueue_failed" })
+      .set({ status: "error", currentStep: "enqueue_failed", errorMessage: `Failed to enqueue: ${errorDetail}` })
       .where(eq(pipelineJobs.id, job.id));
 
     await db
@@ -106,7 +129,7 @@ export async function POST(req: NextRequest) {
       .where(eq(books.id, book.id));
 
     return NextResponse.json(
-      { error: "Failed to enqueue pipeline job" },
+      { error: `Failed to enqueue pipeline job: ${errorDetail}` },
       { status: 502 }
     );
   }
