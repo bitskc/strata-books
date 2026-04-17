@@ -17,14 +17,18 @@ export async function POST(
     return NextResponse.json({ error: "Invalid bookId" }, { status: 400 });
   }
 
-  // Find active job for this book
+  // Find active job for this book (including paused)
   const [job] = await db
     .select({ id: pipelineJobs.id, status: pipelineJobs.status, currentStep: pipelineJobs.currentStep })
     .from(pipelineJobs)
     .where(
       and(
         eq(pipelineJobs.bookId, bookId),
-        or(eq(pipelineJobs.status, "running"), eq(pipelineJobs.status, "pending"))
+        or(
+          eq(pipelineJobs.status, "running"),
+          eq(pipelineJobs.status, "pending"),
+          eq(pipelineJobs.status, "paused")
+        )
       )
     )
     .orderBy(desc(pipelineJobs.createdAt))
@@ -58,10 +62,12 @@ export async function POST(
     .set({ status: "error", updatedAt: new Date() })
     .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
 
-  // Attempt to cancel the Inngest function run (best effort)
+  // Attempt to cancel the Inngest function run (best effort).
+  // If the job was paused, also send pipeline/resume so the suspended Inngest
+  // function wakes up and observes the cancelled DB state.
   try {
     await inngest.send({
-      name: "pipeline/cancel",
+      name: job.status === "paused" ? "pipeline/resume" : "pipeline/cancel",
       data: { bookId, jobId: job.id },
     });
   } catch {

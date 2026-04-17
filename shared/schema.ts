@@ -18,6 +18,7 @@ export const tierEnum = pgEnum("tier", ["free", "pro"]);
 export const pipelineStatusEnum = pgEnum("pipeline_status", [
   "pending",
   "running",
+  "paused",
   "done",
   "error",
 ]);

@@ -221,6 +221,25 @@ export const pipelineRun = inngest.createFunction(
       processingStage: "commentary",
     });
 
+    // ── Pause checkpoint: before commentary ───────────────────────────
+    const pausedBeforeCommentary = await step.run("pause-check-pre-commentary", async () => {
+      const [j] = await db.select({ status: pipelineJobs.status }).from(pipelineJobs).where(eq(pipelineJobs.id, jobId)).limit(1);
+      return j?.status === "paused";
+    });
+    if (pausedBeforeCommentary) {
+      await step.run("mark-paused-pre-commentary", async () => {
+        await updateJob(jobId, { currentStep: "paused:pre-commentary" });
+      });
+      await step.waitForEvent("wait-resume-pre-commentary", {
+        event: "pipeline/resume",
+        match: "data.jobId",
+        timeout: "7d",
+      });
+      await step.run("post-resume-pre-commentary", async () => {
+        await updateJob(jobId, { status: "running" as any, currentStep: "commentary" });
+      });
+    }
+
     // ── Step 3: Insert episode records ────────────────────────────────
     const insertedEpisodes = await step.run("insert-episodes", async () => {
       await assertJobNotCancelled(jobId);
@@ -413,6 +432,25 @@ export const pipelineRun = inngest.createFunction(
     }
 
     await updateBook(bookId, { processingStage: "audio_generation" });
+
+    // ── Pause checkpoint: before audio ────────────────────────────────
+    const pausedBeforeAudio = await step.run("pause-check-pre-audio", async () => {
+      const [j] = await db.select({ status: pipelineJobs.status }).from(pipelineJobs).where(eq(pipelineJobs.id, jobId)).limit(1);
+      return j?.status === "paused";
+    });
+    if (pausedBeforeAudio) {
+      await step.run("mark-paused-pre-audio", async () => {
+        await updateJob(jobId, { currentStep: "paused:pre-audio" });
+      });
+      await step.waitForEvent("wait-resume-pre-audio", {
+        event: "pipeline/resume",
+        match: "data.jobId",
+        timeout: "7d",
+      });
+      await step.run("post-resume-pre-audio", async () => {
+        await updateJob(jobId, { status: "running" as any, currentStep: "audio_generation" });
+      });
+    }
 
     // ── Step 5: Audio generation ──────────────────────────────────────
     if (textOnly) {

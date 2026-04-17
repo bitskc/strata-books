@@ -17,11 +17,14 @@ interface Job {
   bookStatus: string;
   processingStage: string | null;
   gutenbergUrl: string | null;
-  jobStatus: "pending" | "running" | "done" | "error";
+  jobStatus: "pending" | "running" | "paused" | "done" | "error";
   currentStep: string | null;
   totalEpisodes: number;
   episodesDone: number;
   errorMessage: string | null;
+  llmProvider: string | null;
+  llmModel: string | null;
+  commentaryPrompt: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -42,6 +45,7 @@ function StatusBadge({ status }: { status: string }) {
   const config: Record<string, { bg: string; icon: string }> = {
     pending: { bg: "bg-amber-500/15 text-amber-300", icon: "○" },
     running: { bg: "bg-violet-500/15 text-violet-300 animate-pulse", icon: "⟳" },
+    paused: { bg: "bg-sky-500/15 text-sky-300", icon: "⏸" },
     done: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
     error: { bg: "bg-red-500/15 text-red-300", icon: "✗" },
     ready: { bg: "bg-blue-500/15 text-blue-300", icon: "✓" },
@@ -483,6 +487,13 @@ export default function PipelinePage() {
   const [retrying, setRetrying] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
+  const [pausing, setPausing] = useState<number | null>(null);
+  const [resuming, setResuming] = useState<number | null>(null);
+  const [editingJob, setEditingJob] = useState<number | null>(null);
+  const [editSaving, setEditSaving] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<{ llmProvider: string; llmModel: string; commentaryPrompt: string }>(
+    { llmProvider: "anthropic", llmModel: "", commentaryPrompt: "" }
+  );
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -829,13 +840,67 @@ export default function PipelinePage() {
     setCancelling(bookId);
     try {
       const res = await fetch(`/api/pipeline/jobs/${bookId}/cancel`, { method: "POST" });
+      if (res.ok) fetchJobs();
+    } catch {
+      // ignore
+    } finally {
+      setCancelling(null);
+    }
+  }
+
+  async function handlePause(bookId: number) {
+    setPausing(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/pause`, { method: "POST" });
+      if (res.ok) fetchJobs();
+    } catch {
+      // ignore
+    } finally {
+      setPausing(null);
+    }
+  }
+
+  async function handleResume(bookId: number) {
+    setResuming(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/resume`, { method: "POST" });
+      if (res.ok) fetchJobs();
+    } catch {
+      // ignore
+    } finally {
+      setResuming(null);
+    }
+  }
+
+  function openEditPanel(job: Job) {
+    setEditForm({
+      llmProvider: job.llmProvider ?? "anthropic",
+      llmModel: job.llmModel ?? "",
+      commentaryPrompt: job.commentaryPrompt ?? "",
+    });
+    setEditingJob(editingJob === job.bookId ? null : job.bookId);
+  }
+
+  async function handleEditSave(bookId: number) {
+    setEditSaving(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/edit`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          llmProvider: editForm.llmProvider || undefined,
+          llmModel: editForm.llmModel.trim() || null,
+          commentaryPrompt: editForm.commentaryPrompt.trim() || null,
+        }),
+      });
       if (res.ok) {
+        setEditingJob(null);
         fetchJobs();
       }
     } catch {
       // ignore
     } finally {
-      setCancelling(null);
+      setEditSaving(null);
     }
   }
 
@@ -876,6 +941,8 @@ export default function PipelinePage() {
       complete: "Complete",
       enqueue_failed: "Failed to enqueue",
       cancelled: "Cancelled",
+      "paused:pre-commentary": "Paused — before commentary",
+      "paused:pre-audio": "Paused — before audio",
     };
     return labels[step] ?? step;
   }
@@ -915,7 +982,7 @@ export default function PipelinePage() {
   }
 
   const activeJobs = jobs.filter(
-    (j) => j.jobStatus === "running" || j.jobStatus === "pending"
+    (j) => j.jobStatus === "running" || j.jobStatus === "pending" || j.jobStatus === "paused"
   );
 
   return (
@@ -1594,21 +1661,28 @@ export default function PipelinePage() {
               <div key={job.jobId}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="font-medium text-gray-100 text-sm">
-                      {job.bookTitle}
-                    </span>
-                    <span className="text-gray-400 text-sm ml-2">
-                      by {job.bookAuthor}
-                    </span>
+                    <span className="font-medium text-gray-100 text-sm">{job.bookTitle}</span>
+                    <span className="text-gray-400 text-sm ml-2">by {job.bookAuthor}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusBadge status={job.jobStatus} />
-                    <button
-                      type="button"
-                      onClick={() => handleCancel(job.bookId)}
-                      disabled={cancelling === job.bookId}
-                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
-                    >
+                    {job.jobStatus === "paused" ? (
+                      <button type="button" onClick={() => handleResume(job.bookId)} disabled={resuming === job.bookId}
+                        className="text-sm font-semibold text-sky-400 hover:text-sky-300 disabled:opacity-50 transition-colors">
+                        {resuming === job.bookId ? "Resuming…" : "▶ Resume"}
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => handlePause(job.bookId)} disabled={pausing === job.bookId}
+                        className="text-sm font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50 transition-colors">
+                        {pausing === job.bookId ? "Pausing…" : "⏸ Pause"}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => openEditPanel(job)}
+                      className="text-sm font-semibold text-gray-300 hover:text-gray-100 transition-colors">
+                      ✎ Edit
+                    </button>
+                    <button type="button" onClick={() => handleCancel(job.bookId)} disabled={cancelling === job.bookId}
+                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors">
                       {cancelling === job.bookId ? "Cancelling…" : "✗ Cancel"}
                     </button>
                   </div>
@@ -1620,6 +1694,48 @@ export default function PipelinePage() {
                   )}
                 </p>
                 <ProgressBar done={job.episodesDone} total={job.totalEpisodes} />
+                {editingJob === job.bookId && (
+                  <div className="mt-3 bg-gray-900 border border-gray-700 rounded-lg p-4 space-y-3">
+                    <p className="text-xs font-medium uppercase tracking-widest text-gray-400">Edit job parameters</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-gray-400 mb-1">Provider</label>
+                        <select value={editForm.llmProvider}
+                          onChange={(e) => setEditForm((f) => ({ ...f, llmProvider: e.target.value }))}
+                          className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400">
+                          <option value="anthropic">Anthropic (Claude)</option>
+                          <option value="gemini">Google Gemini</option>
+                          <option value="groq">Groq</option>
+                          <option value="openrouter">OpenRouter</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-gray-400 mb-1">Model (leave blank for default)</label>
+                        <input type="text" value={editForm.llmModel}
+                          onChange={(e) => setEditForm((f) => ({ ...f, llmModel: e.target.value }))}
+                          placeholder="e.g. claude-opus-4-5"
+                          className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-400 mb-1">Commentary prompt override (leave blank to reset to default)</label>
+                      <textarea value={editForm.commentaryPrompt} rows={3}
+                        onChange={(e) => setEditForm((f) => ({ ...f, commentaryPrompt: e.target.value }))}
+                        className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-none" />
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button type="button" onClick={() => handleEditSave(job.bookId)} disabled={editSaving === job.bookId}
+                        className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors">
+                        {editSaving === job.bookId ? "Saving…" : "✓ Save changes"}
+                      </button>
+                      <button type="button" onClick={() => setEditingJob(null)}
+                        className="text-sm text-gray-400 hover:text-gray-200 transition-colors">Discard</button>
+                      {job.jobStatus === "paused" && (
+                        <span className="text-xs text-gray-500">Changes take effect when you Resume.</span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1693,19 +1809,76 @@ export default function PipelinePage() {
                   )}
                 </button>
 
-                {/* Cancel button for running/pending jobs */}
-                {(job.jobStatus === "running" || job.jobStatus === "pending") && (
-                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleCancel(job.bookId)}
-                      disabled={cancelling === job.bookId}
-                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
-                    >
-                      {cancelling === job.bookId ? "Cancelling…" : "✗ Cancel job"}
-                    </button>
-                    <span className="text-sm text-gray-400">Stops the pipeline and marks the job as error.</span>
-                  </div>
+                {/* Actions for active jobs (running / pending / paused) */}
+                {(job.jobStatus === "running" || job.jobStatus === "pending" || job.jobStatus === "paused") && (
+                  <>
+                    <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-4 flex-wrap">
+                      {job.jobStatus === "paused" ? (
+                        <button type="button" onClick={() => handleResume(job.bookId)} disabled={resuming === job.bookId}
+                          className="text-sm font-semibold text-sky-400 hover:text-sky-300 disabled:opacity-50 transition-colors">
+                          {resuming === job.bookId ? "Resuming…" : "▶ Resume"}
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => handlePause(job.bookId)} disabled={pausing === job.bookId}
+                          className="text-sm font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50 transition-colors">
+                          {pausing === job.bookId ? "Pausing…" : "⏸ Pause"}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => openEditPanel(job)}
+                        className="text-sm font-semibold text-gray-300 hover:text-gray-100 transition-colors">
+                        ✎ Edit
+                      </button>
+                      <button type="button" onClick={() => handleCancel(job.bookId)} disabled={cancelling === job.bookId}
+                        className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors">
+                        {cancelling === job.bookId ? "Cancelling…" : "✗ Cancel job"}
+                      </button>
+                      <span className="text-sm text-gray-500">
+                        {job.jobStatus === "paused" ? "Job is paused at a phase boundary." : "Job is active."}
+                      </span>
+                    </div>
+                    {editingJob === job.bookId && (
+                      <div className="px-6 py-4 border-t border-gray-700 bg-gray-900 space-y-3">
+                        <p className="text-xs font-medium uppercase tracking-widest text-gray-400">Edit job parameters</p>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs text-gray-400 mb-1">Provider</label>
+                            <select value={editForm.llmProvider}
+                              onChange={(e) => setEditForm((f) => ({ ...f, llmProvider: e.target.value }))}
+                              className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400">
+                              <option value="anthropic">Anthropic (Claude)</option>
+                              <option value="gemini">Google Gemini</option>
+                              <option value="groq">Groq</option>
+                              <option value="openrouter">OpenRouter</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs text-gray-400 mb-1">Model (leave blank for default)</label>
+                            <input type="text" value={editForm.llmModel}
+                              onChange={(e) => setEditForm((f) => ({ ...f, llmModel: e.target.value }))}
+                              placeholder="e.g. claude-opus-4-5"
+                              className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400" />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-gray-400 mb-1">Commentary prompt override (leave blank to reset to default)</label>
+                          <textarea value={editForm.commentaryPrompt} rows={3}
+                            onChange={(e) => setEditForm((f) => ({ ...f, commentaryPrompt: e.target.value }))}
+                            className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-none" />
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <button type="button" onClick={() => handleEditSave(job.bookId)} disabled={editSaving === job.bookId}
+                            className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors">
+                            {editSaving === job.bookId ? "Saving…" : "✓ Save changes"}
+                          </button>
+                          <button type="button" onClick={() => setEditingJob(null)}
+                            className="text-sm text-gray-400 hover:text-gray-200 transition-colors">Discard</button>
+                          {job.jobStatus === "paused" && (
+                            <span className="text-xs text-gray-500">Changes take effect when you Resume.</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {/* Retry button for error jobs */}
@@ -1739,7 +1912,7 @@ export default function PipelinePage() {
                 )}
 
                 {/* Delete button for any non-processing job */}
-                {job.jobStatus !== "running" && job.jobStatus !== "pending" && (
+                {job.jobStatus !== "running" && job.jobStatus !== "pending" && job.jobStatus !== "paused" && (
                   <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
                     <button
                       type="button"
