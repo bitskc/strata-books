@@ -19,6 +19,22 @@ interface GutendexResponse {
   results: GutendexBook[];
 }
 
+function pickBestTextUrl(book: GutendexBook): string {
+  const entries = Object.entries(book.formats || {});
+
+  // Prefer UTF-8 plain text, then any plain text URL.
+  const utf8 = entries.find(
+    ([mime, url]) => mime.startsWith("text/plain") && /utf-?8/i.test(mime) && !!url,
+  );
+  if (utf8) return utf8[1];
+
+  const plain = entries.find(([mime, url]) => mime.startsWith("text/plain") && !!url);
+  if (plain) return plain[1];
+
+  // Keep the ebook page as the last-resort fallback.
+  return `https://www.gutenberg.org/ebooks/${book.id}`;
+}
+
 export async function GET(req: NextRequest) {
   const { response } = await requireAdmin();
   if (response) return response;
@@ -60,7 +76,7 @@ export async function GET(req: NextRequest) {
     bookshelves: b.bookshelves.slice(0, 5),
     coverUrl: b.formats["image/jpeg"] || null,
     downloadCount: b.download_count,
-    gutenbergUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    gutenbergUrl: pickBestTextUrl(b),
   }));
 
   return NextResponse.json({

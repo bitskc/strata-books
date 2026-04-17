@@ -58,10 +58,19 @@ export async function GET(
       mustRead: episodes.mustRead,
       sceneMood: episodes.sceneMood,
       hasAudio: episodes.audioUrlFull,
+      updatedAt: episodes.updatedAt,
+      errorMessage: episodes.errorMessage,
+      commentary: episodes.commentary,
+      transcript: episodes.transcript,
     })
     .from(episodes)
     .where(eq(episodes.bookId, bookId))
     .orderBy(asc(episodes.episodeNumber));
 
-  return NextResponse.json({ book, job, episodes: epList });
+  // Count episodes in a failed or incomplete audio state for the job-level badge
+  const failedAudioCount = epList.filter(
+    (ep) => ep.status === "audio_error" || ep.status === "commentary_done" || ep.status === "text_ready"
+  ).length;
+
+  return NextResponse.json({ book, job, episodes: epList, failedAudioCount });
 }

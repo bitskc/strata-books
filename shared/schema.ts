@@ -18,6 +18,7 @@ export const tierEnum = pgEnum("tier", ["free", "pro"]);
 export const pipelineStatusEnum = pgEnum("pipeline_status", [
   "pending",
   "running",
+  "paused",
   "done",
   "error",
 ]);
@@ -107,6 +108,7 @@ export const episodes = pgTable("episodes", {
   imagePrompt: text("image_prompt"),
   videoShortUrl: text("video_short_url"),
   publishedAt: timestamp("published_at"),
+  errorMessage: text("error_message"),
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -146,6 +148,8 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   multiVoice: boolean("multi_voice").notNull().default(false),
   episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
+  llmModel: varchar("llm_model", { length: 100 }),
+  commentaryPrompt: text("commentary_prompt"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

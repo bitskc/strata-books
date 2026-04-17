@@ -241,3 +241,150 @@ export async function getAvailableProviders(): Promise<LLMProvider[]> {
   );
   return results.filter((p): p is LLMProvider => p !== null);
 }
+
+// ---------------------------------------------------------------------------
+// Model listing — query each provider's API for available models
+// ---------------------------------------------------------------------------
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export class LLMModelListError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "LLMModelListError";
+    this.status = status;
+  }
+}
+
+async function assertModelListOk(provider: LLMProvider, res: Response): Promise<void> {
+  if (res.ok) return;
+
+  const bodyText = (await res.text()).slice(0, 240);
+  throw new LLMModelListError(
+    `Failed to list ${provider} models (${res.status})${bodyText ? `: ${bodyText}` : ""}`,
+    res.status,
+  );
+}
+
+async function listAnthropicModels(apiKey: string): Promise<ModelInfo[]> {
+  const res = await fetch("https://api.anthropic.com/v1/models?limit=100", {
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+  await assertModelListOk("anthropic", res);
+  const data = await res.json();
+  const models: ModelInfo[] = (data.data ?? [])
+    .filter((m: any) => m.id && typeof m.id === "string")
+    .map((m: any) => ({
+      id: m.id,
+      name: m.display_name || m.id,
+      description: m.description || undefined,
+    }));
+  // Sort: newest / most relevant first (by id reverse-alpha as a proxy)
+  models.sort((a, b) => b.id.localeCompare(a.id));
+  return models;
+}
+
+async function listGeminiModels(apiKey: string): Promise<ModelInfo[]> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}&pageSize=100`,
+    { signal: AbortSignal.timeout(10000) },
+  );
+  await assertModelListOk("gemini", res);
+  const data = await res.json();
+  const models: ModelInfo[] = (data.models ?? [])
+    .filter((m: any) => {
+      const name: string = m.name ?? "";
+      // Only include generateContent-capable models
+      return m.supportedGenerationMethods?.includes("generateContent") && name.startsWith("models/");
+    })
+    .map((m: any) => ({
+      id: (m.name as string).replace("models/", ""),
+      name: m.displayName || (m.name as string).replace("models/", ""),
+      description: m.description?.slice(0, 120) || undefined,
+    }));
+  models.sort((a, b) => b.id.localeCompare(a.id));
+  return models;
+}
+
+async function listGroqModels(apiKey: string): Promise<ModelInfo[]> {
+  const res = await fetch("https://api.groq.com/openai/v1/models", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  await assertModelListOk("groq", res);
+  const data = await res.json();
+  const models: ModelInfo[] = (data.data ?? [])
+    .filter((m: any) => m.id && m.active !== false)
+    .map((m: any) => ({
+      id: m.id,
+      name: m.id,
+      description: m.owned_by ? `by ${m.owned_by}` : undefined,
+    }));
+  models.sort((a, b) => a.id.localeCompare(b.id));
+  return models;
+}
+
+async function listOpenRouterModels(apiKey: string): Promise<ModelInfo[]> {
+  const res = await fetch("https://openrouter.ai/api/v1/models", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  await assertModelListOk("openrouter", res);
+  const data = await res.json();
+  const models: ModelInfo[] = (data.data ?? [])
+    .filter((m: any) => m.id)
+    .map((m: any) => ({
+      id: m.id,
+      name: m.name || m.id,
+      description: m.pricing
+        ? `$${(Number(m.pricing.prompt) * 1_000_000).toFixed(2)}/M in · $${(Number(m.pricing.completion) * 1_000_000).toFixed(2)}/M out`
+        : undefined,
+    }));
+  // Put free models first, then sort by name
+  models.sort((a, b) => {
+    const aFree = a.description?.startsWith("$0.00") ? 0 : 1;
+    const bFree = b.description?.startsWith("$0.00") ? 0 : 1;
+    if (aFree !== bFree) return aFree - bFree;
+    return a.name.localeCompare(b.name);
+  });
+  return models;
+}
+
+/**
+ * List available models for a given provider by querying its API.
+ */
+export async function listModels(provider: LLMProvider): Promise<ModelInfo[]> {
+  const apiKey = await getSetting(getEnvKey(provider));
+  if (!apiKey) return [];
+
+  try {
+    switch (provider) {
+      case "anthropic":
+        return await listAnthropicModels(apiKey);
+      case "gemini":
+        return await listGeminiModels(apiKey);
+      case "groq":
+        return await listGroqModels(apiKey);
+      case "openrouter":
+        return await listOpenRouterModels(apiKey);
+      default:
+        return [];
+    }
+  } catch (err) {
+    if (err instanceof LLMModelListError) {
+      throw err;
+    }
+    console.error(`[LLM] Failed to list models for ${provider}:`, err instanceof Error ? err.message : err);
+    throw new LLMModelListError(`Failed to list ${provider} models`, undefined);
+  }
+}

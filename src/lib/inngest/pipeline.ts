@@ -57,6 +57,26 @@ function log(
   return [...logs, entry];
 }
 
+class JobCancelledError extends Error {
+  constructor() {
+    super("Cancelled by admin");
+    this.name = "JobCancelledError";
+  }
+}
+
+async function assertJobNotCancelled(jobId: number) {
+  const [job] = await db
+    .select({ status: pipelineJobs.status, currentStep: pipelineJobs.currentStep })
+    .from(pipelineJobs)
+    .where(eq(pipelineJobs.id, jobId))
+    .limit(1);
+
+  if (!job) throw new Error(`Pipeline job ${jobId} not found`);
+  if (job.currentStep === "cancelled") {
+    throw new JobCancelledError();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Inngest function
 // ---------------------------------------------------------------------------
@@ -96,19 +116,41 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, commentaryPrompt, episodeLength, multiVoice } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
       llmProvider?: string;
+      llmModel?: string;
       textOnly?: boolean;
       skipCommentary?: boolean;
       customInstructions?: string;
+      commentaryPrompt?: string;
       episodeLength?: EpisodeLength;
       multiVoice?: boolean;
     };
 
-    const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic" };
+    const [jobConfig] = await db
+      .select({
+        llmProvider: pipelineJobs.llmProvider,
+        llmModel: pipelineJobs.llmModel,
+        commentaryPrompt: pipelineJobs.commentaryPrompt,
+      })
+      .from(pipelineJobs)
+      .where(eq(pipelineJobs.id, jobId))
+      .limit(1);
+
+    const effectiveLlmProvider =
+      (llmProvider as LLMConfig["provider"] | undefined) ||
+      (jobConfig?.llmProvider as LLMConfig["provider"] | undefined) ||
+      "anthropic";
+    const effectiveLlmModel = llmModel || jobConfig?.llmModel || undefined;
+    const effectiveCommentaryPrompt = commentaryPrompt || jobConfig?.commentaryPrompt || undefined;
+
+    const llmConfig: LLMConfig = {
+      provider: effectiveLlmProvider,
+      model: effectiveLlmModel,
+    };
 
     let stepsLog: StepLog[] = [];
 
@@ -116,6 +158,7 @@ export const pipelineRun = inngest.createFunction(
     const { gutenbergMeta, textToProcess } = await step.run(
       "ingest",
       async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           status: "running",
           currentStep: "ingest",
@@ -157,6 +200,7 @@ export const pipelineRun = inngest.createFunction(
 
     // ── Step 2: Segmentation ──────────────────────────────────────────
     const segments = await step.run("segmentation", async () => {
+      await assertJobNotCancelled(jobId);
       await updateJob(jobId, { currentStep: "segmentation", stepsLog });
       await updateBook(bookId, { processingStage: "segmentation" });
 
@@ -177,11 +221,32 @@ export const pipelineRun = inngest.createFunction(
       processingStage: "commentary",
     });
 
+    // ── Pause checkpoint: before commentary ───────────────────────────
+    const pausedBeforeCommentary = await step.run("pause-check-pre-commentary", async () => {
+      const [j] = await db.select({ status: pipelineJobs.status }).from(pipelineJobs).where(eq(pipelineJobs.id, jobId)).limit(1);
+      return j?.status === "paused";
+    });
+    if (pausedBeforeCommentary) {
+      await step.run("mark-paused-pre-commentary", async () => {
+        await updateJob(jobId, { currentStep: "paused:pre-commentary" });
+      });
+      await step.waitForEvent("wait-resume-pre-commentary", {
+        event: "pipeline/resume",
+        match: "data.jobId",
+        timeout: "7d",
+      });
+      await step.run("post-resume-pre-commentary", async () => {
+        await updateJob(jobId, { status: "running" as any, currentStep: "commentary" });
+      });
+    }
+
     // ── Step 3: Insert episode records ────────────────────────────────
     const insertedEpisodes = await step.run("insert-episodes", async () => {
+      await assertJobNotCancelled(jobId);
       const result: Array<{ id: number; episodeNumber: number }> = [];
 
       for (const seg of segments) {
+        await assertJobNotCancelled(jobId);
         const [ep] = await db
           .insert(episodes)
           .values({
@@ -209,6 +274,7 @@ export const pipelineRun = inngest.createFunction(
     // ── Step 3b: Collect unique characters → character_voices ─────────
     if (multiVoice) {
     await step.run("collect-characters", async () => {
+      await assertJobNotCancelled(jobId);
       const allChars = new Set<string>();
       for (const seg of segments) {
         for (const c of seg.characters) {
@@ -234,10 +300,12 @@ export const pipelineRun = inngest.createFunction(
 
     // ── Step 4: Commentary + Abridgments ──────────────────────────────
     for (let i = 0; i < segments.length; i++) {
+      await assertJobNotCancelled(jobId);
       const seg = segments[i];
       const { id: episodeId } = insertedEpisodes[i];
 
       await step.run(`commentary-${i + 1}`, async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           currentStep: `commentary:${i + 1}/${segments.length}`,
           episodesDone: i,
@@ -248,7 +316,7 @@ export const pipelineRun = inngest.createFunction(
 
         if (!skipCommentary) {
           try {
-            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions);
+            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, effectiveCommentaryPrompt);
           } catch (err) {
             console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
           }
@@ -281,10 +349,12 @@ export const pipelineRun = inngest.createFunction(
     // ── Step 4a: Speaker annotation (multi-voice only) ────────────────
     if (multiVoice) {
     for (let i = 0; i < segments.length; i++) {
+      await assertJobNotCancelled(jobId);
       const seg = segments[i];
       const { id: episodeId } = insertedEpisodes[i];
 
       await step.run(`speakers-${i + 1}`, async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           currentStep: `speakers:${i + 1}/${segments.length}`,
         });
@@ -322,10 +392,12 @@ export const pipelineRun = inngest.createFunction(
       await updateJob(jobId, { stepsLog });
     } else {
       for (let i = 0; i < segments.length; i++) {
+        await assertJobNotCancelled(jobId);
         const seg = segments[i];
         const { id: episodeId } = insertedEpisodes[i];
 
         await step.run(`image-${i + 1}`, async () => {
+          await assertJobNotCancelled(jobId);
           await updateJob(jobId, {
             currentStep: `image:${i + 1}/${segments.length}`,
           });
@@ -361,6 +433,25 @@ export const pipelineRun = inngest.createFunction(
 
     await updateBook(bookId, { processingStage: "audio_generation" });
 
+    // ── Pause checkpoint: before audio ────────────────────────────────
+    const pausedBeforeAudio = await step.run("pause-check-pre-audio", async () => {
+      const [j] = await db.select({ status: pipelineJobs.status }).from(pipelineJobs).where(eq(pipelineJobs.id, jobId)).limit(1);
+      return j?.status === "paused";
+    });
+    if (pausedBeforeAudio) {
+      await step.run("mark-paused-pre-audio", async () => {
+        await updateJob(jobId, { currentStep: "paused:pre-audio" });
+      });
+      await step.waitForEvent("wait-resume-pre-audio", {
+        event: "pipeline/resume",
+        match: "data.jobId",
+        timeout: "7d",
+      });
+      await step.run("post-resume-pre-audio", async () => {
+        await updateJob(jobId, { status: "running" as any, currentStep: "audio_generation" });
+      });
+    }
+
     // ── Step 5: Audio generation ──────────────────────────────────────
     if (textOnly) {
       stepsLog = log(stepsLog, "audio", "skip", "Text-only mode — audio generation skipped");
@@ -375,10 +466,12 @@ export const pipelineRun = inngest.createFunction(
         await updateJob(jobId, { stepsLog });
       } else {
       for (let i = 0; i < insertedEpisodes.length; i++) {
+        await assertJobNotCancelled(jobId);
         const { id: episodeId } = insertedEpisodes[i];
         const seg = segments[i];
 
         await step.run(`audio-${i + 1}`, async () => {
+          await assertJobNotCancelled(jobId);
           await updateJob(jobId, {
             currentStep: `audio:${i + 1}/${segments.length}`,
             episodesDone: i,
@@ -403,7 +496,11 @@ export const pipelineRun = inngest.createFunction(
             .where(eq(books.id, bookId))
             .limit(1);
 
+          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:narration` });
+          let audioErrorMessage: string | null = null;
           try {
+            console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
+            const t0 = Date.now();
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
@@ -411,31 +508,46 @@ export const pipelineRun = inngest.createFunction(
               episodeId,
               book?.voiceId ?? undefined
             ));
+            console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
+            audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
+          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
           try {
+            console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
+            const t0 = Date.now();
             ({ atmosphereUrl } = await generateEpisodeAtmosphere(
               seg.atmospherePrompt,
               bookId,
               episodeId
             ));
+            console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
+            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
           if (narrationUrl && atmosphereUrl) {
+            await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:mix` });
             try {
+              console.log(`[Pipeline] ep${i + 1}: starting mix`);
+              const t0 = Date.now();
               audioUrlFull = await mixEpisodeAudio(
                 narrationUrl,
                 atmosphereUrl,
                 bookId,
                 episodeId
               );
+              console.log(`[Pipeline] ep${i + 1}: mix done in ${((Date.now() - t0) / 1000).toFixed(1)}s → ${audioUrlFull}`);
             } catch (err) {
               console.error(`[Pipeline] mix:ep${i + 1} error:`, err);
+              audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
+          } else {
+            console.warn(`[Pipeline] ep${i + 1}: skipping mix — narrationUrl=${narrationUrl} atmosphereUrl=${atmosphereUrl}`);
+            if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
           if (audioUrlFull) {
@@ -454,6 +566,7 @@ export const pipelineRun = inngest.createFunction(
             durationNarrationSecs,
             durationCommentarySecs,
             status: audioUrlFull ? "ready" : "audio_error",
+            errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
@@ -463,6 +576,7 @@ export const pipelineRun = inngest.createFunction(
     } // end: !textOnly
 
     // ── Mark done ─────────────────────────────────────────────────────
+    await assertJobNotCancelled(jobId);
     stepsLog = log(stepsLog, "pipeline", "ok", "All steps complete");
     await updateJob(jobId, {
       status: "done",
@@ -474,5 +588,127 @@ export const pipelineRun = inngest.createFunction(
     await updateBook(bookId, { status: "ready", processingStage: "complete" });
 
     return { bookId, episodesProcessed: segments.length };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Episode audio retry — re-runs narration + atmosphere + mix for one episode
+// ---------------------------------------------------------------------------
+export const episodeRetryAudio = inngest.createFunction(
+  {
+    id: "episode-retry-audio",
+    triggers: [{ event: "episode/retry-audio" }],
+    retries: 1,
+    timeouts: { finish: "30m" },
+  },
+  async ({ event, step }) => {
+    const { episodeId } = event.data as { episodeId: number };
+
+    const ep = await step.run("fetch-episode", async () => {
+      const [row] = await db
+        .select({
+          id: episodes.id,
+          bookId: episodes.bookId,
+          transcript: episodes.transcript,
+          commentary: episodes.commentary,
+          atmospherePrompt: episodes.atmospherePrompt,
+        })
+        .from(episodes)
+        .where(eq(episodes.id, episodeId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!ep || !ep.transcript) {
+      await step.run("mark-error-no-transcript", async () => {
+        await db.update(episodes).set({ status: "audio_error", updatedAt: new Date() }).where(eq(episodes.id, episodeId));
+      });
+      return { episodeId, error: "no transcript" };
+    }
+
+    const book = await step.run("fetch-book", async () => {
+      const [row] = await db
+        .select({ voiceId: books.voiceId })
+        .from(books)
+        .where(eq(books.id, ep.bookId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    let narrationUrl: string | null = null;
+    let durationNarrationSecs: number | null = null;
+    let durationCommentarySecs: number | null = null;
+    let retryErrorMessage: string | null = null;
+
+    try {
+      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await step.run("generate-narration", async () =>
+        generateEpisodeNarration(
+          ep.transcript!,
+          ep.commentary ?? "",
+          ep.bookId,
+          episodeId,
+          book?.voiceId ?? undefined
+        )
+      ));
+    } catch (err) {
+      console.error(`[EpisodeRetry] narration error ep=${episodeId}:`, err);
+      retryErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+
+    let atmosphereUrl: string | null = null;
+
+    if (ep.atmospherePrompt) {
+      try {
+        ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
+          generateEpisodeAtmosphere(ep.atmospherePrompt!, ep.bookId, episodeId)
+        ));
+      } catch (err) {
+        console.error(`[EpisodeRetry] atmosphere error ep=${episodeId}:`, err);
+        if (!retryErrorMessage) retryErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+
+    let audioUrlFull: string | null = null;
+
+    if (narrationUrl && atmosphereUrl) {
+      try {
+        audioUrlFull = await step.run("mix-audio", async () =>
+          mixEpisodeAudio(narrationUrl!, atmosphereUrl!, ep.bookId, episodeId)
+        );
+      } catch (err) {
+        console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
+        retryErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } else if (narrationUrl && !ep.atmospherePrompt) {
+      audioUrlFull = narrationUrl;
+    } else if (!retryErrorMessage) {
+      retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
+    }
+
+    let durationSeconds: number | null = null;
+    if (audioUrlFull) {
+      try {
+        durationSeconds = await step.run("get-duration", async () => getAudioDuration(audioUrlFull!));
+      } catch {
+        // non-fatal
+      }
+    }
+
+    await step.run("persist-results", async () => {
+      await db.update(episodes).set({
+        audioUrlNarration: narrationUrl,
+        audioUrlAtmosphere: atmosphereUrl,
+        audioUrlFull,
+        durationSeconds,
+        durationNarrationSecs,
+        durationCommentarySecs,
+        status: audioUrlFull ? "ready" : "audio_error",
+        errorMessage: audioUrlFull ? null : retryErrorMessage,
+        publishedAt: audioUrlFull ? new Date() : null,
+        updatedAt: new Date(),
+      }).where(eq(episodes.id, episodeId));
+    });
+
+    return { episodeId, status: audioUrlFull ? "ready" : "audio_error" };
   }
 );

@@ -62,7 +62,10 @@ export async function generateSpeech(
   const chunks = splitTextForTTS(text);
 
   const buffers: Buffer[] = [];
-  for (const chunk of chunks) {
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const chunk = chunks[ci];
+    console.log(`[ElevenLabs] TTS chunk ${ci + 1}/${chunks.length} — ${chunk.length} chars, voice=${voiceId}`);
+    const t0 = Date.now();
     const res = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
       method: "POST",
       headers: {
@@ -80,6 +83,7 @@ export async function generateSpeech(
           use_speaker_boost: true,
         },
       }),
+      signal: AbortSignal.timeout(120_000), // 2-min hard timeout
     });
 
     if (!res.ok) {
@@ -89,6 +93,7 @@ export async function generateSpeech(
 
     const arrayBuffer = await res.arrayBuffer();
     buffers.push(Buffer.from(arrayBuffer));
+    console.log(`[ElevenLabs] TTS chunk ${ci + 1}/${chunks.length} done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   }
 
   return Buffer.concat(buffers);
@@ -104,6 +109,8 @@ export async function generateSoundEffect(
 ): Promise<Buffer> {
   const apiKey = await getApiKey();
 
+  console.log(`[ElevenLabs] SFX request — prompt: "${prompt.slice(0, 80)}…", duration=${Math.min(durationSeconds, 22)}s`);
+  const t0 = Date.now();
   const res = await fetch(`${BASE_URL}/sound-generation`, {
     method: "POST",
     headers: {
@@ -116,6 +123,7 @@ export async function generateSoundEffect(
       duration_seconds: Math.min(durationSeconds, 22), // API max is 22s
       prompt_influence: 0.3,
     }),
+    signal: AbortSignal.timeout(60_000), // 1-min hard timeout
   });
 
   if (!res.ok) {
@@ -124,6 +132,7 @@ export async function generateSoundEffect(
   }
 
   const arrayBuffer = await res.arrayBuffer();
+  console.log(`[ElevenLabs] SFX done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${arrayBuffer.byteLength} bytes`);
   return Buffer.from(arrayBuffer);
 }
 
@@ -160,15 +169,24 @@ export async function generateEpisodeNarration(
   episodeId: number,
   voiceId?: string
 ): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number }> {
+  console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
   // Generate sequentially to stay within ElevenLabs rate limits
+  const t0 = Date.now();
   const transcriptBuffer = await generateSpeech(transcript, voiceId);
+  console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
+
+  const t1 = Date.now();
   const commentaryBuffer = await generateSpeech(commentary, voiceId);
+  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
 
   // Insert 1.5 seconds of silence between narration and commentary
   const silenceBuffer = await generateSilenceMp3(1.5);
 
   const fullBuffer = Buffer.concat([transcriptBuffer, silenceBuffer, commentaryBuffer]);
+  console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
+  const t2 = Date.now();
   const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
+  console.log(`[ElevenLabs] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
 
   return {
     narrationUrl,
@@ -185,13 +203,17 @@ export async function generateEpisodeAtmosphere(
   bookId: number,
   episodeId: number
 ): Promise<{ atmosphereUrl: string }> {
+  console.log(`[ElevenLabs] generateEpisodeAtmosphere — book=${bookId} ep=${episodeId}`);
+  const t0 = Date.now();
   const buffer = await generateSoundEffect(atmospherePrompt, 22);
+  console.log(`[ElevenLabs] atmosphere SFX done in ${((Date.now() - t0) / 1000).toFixed(1)}s, uploading…`);
+  const t1 = Date.now();
   const atmosphereUrl = await saveAudioFile(
     buffer,
     bookId,
     episodeId,
     "atmosphere.mp3"
   );
-
+  console.log(`[ElevenLabs] atmosphere uploaded in ${((Date.now() - t1) / 1000).toFixed(1)}s → ${atmosphereUrl}`);
   return { atmosphereUrl };
 }
