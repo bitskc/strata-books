@@ -108,6 +108,7 @@ export const episodes = pgTable("episodes", {
   imagePrompt: text("image_prompt"),
   videoShortUrl: text("video_short_url"),
   publishedAt: timestamp("published_at"),
+  errorMessage: text("error_message"),
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

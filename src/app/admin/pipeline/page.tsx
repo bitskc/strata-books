@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 
 interface StepLog {
   step: string;
@@ -42,6 +42,9 @@ interface EpisodeRow {
   sceneMood: string | null;
   hasAudio: string | null;
   updatedAt: string | null;
+  errorMessage: string | null;
+  commentary: string | null;
+  transcript: string | null;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -497,6 +500,14 @@ export default function PipelinePage() {
   const [editForm, setEditForm] = useState<{ llmProvider: string; llmModel: string; customInstructions: string; commentaryPrompt: string }>(
     { llmProvider: "anthropic", llmModel: "", customInstructions: "", commentaryPrompt: "" }
   );
+  const [editLlmModels, setEditLlmModels] = useState<{ id: string; name: string; description?: string }[]>([]);
+  const [editLlmModelsLoading, setEditLlmModelsLoading] = useState(false);
+  const [retryingEpisode, setRetryingEpisode] = useState<number | null>(null);
+  const [episodeRetryError, setEpisodeRetryError] = useState<string | null>(null);
+  const [expandedEpisode, setExpandedEpisode] = useState<number | null>(null);
+  const [editingEpisodeField, setEditingEpisodeField] = useState<{ id: number; field: "transcript" | "commentary" } | null>(null);
+  const [episodeEditValue, setEpisodeEditValue] = useState("");
+  const [savingEpisodeText, setSavingEpisodeText] = useState(false);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -510,6 +521,7 @@ export default function PipelinePage() {
   const [jobDetail, setJobDetail] = useState<{
     episodes: EpisodeRow[];
     stepsLog?: StepLog[];
+    failedAudioCount?: number;
   } | null>(null);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -665,6 +677,7 @@ export default function PipelinePage() {
         setJobDetail({
           episodes: data.episodes || [],
           stepsLog: data.job?.stepsLog || [],
+          failedAudioCount: data.failedAudioCount ?? 0,
         });
       }
     } catch {
@@ -877,14 +890,79 @@ export default function PipelinePage() {
     }
   }
 
+  const fetchEditLlmModels = useCallback(async (provider: string) => {
+    setEditLlmModelsLoading(true);
+    setEditLlmModels([]);
+    try {
+      const res = await fetch(`/api/admin/llm-models?provider=${provider}`);
+      if (res.ok) {
+        const data = await res.json();
+        setEditLlmModels(data.models ?? []);
+      }
+    } catch {
+      // ignore — user can still type a model ID if dropdown fails
+    } finally {
+      setEditLlmModelsLoading(false);
+    }
+  }, []);
+
   function openEditPanel(job: Job) {
+    const provider = job.llmProvider ?? "anthropic";
     setEditForm({
-      llmProvider: job.llmProvider ?? "anthropic",
+      llmProvider: provider,
       llmModel: job.llmModel ?? "",
       customInstructions: job.customInstructions ?? "",
       commentaryPrompt: job.commentaryPrompt ?? "",
     });
-    setEditingJob(editingJob === job.bookId ? null : job.bookId);
+    const isOpening = editingJob !== job.bookId;
+    setEditingJob(isOpening ? job.bookId : null);
+    if (isOpening) fetchEditLlmModels(provider);
+  }
+
+  async function handleEpisodeRetry(episodeId: number) {
+    setRetryingEpisode(episodeId);
+    setEpisodeRetryError(null);
+    try {
+      const res = await fetch(`/api/pipeline/episodes/${episodeId}/retry`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setEpisodeRetryError(data.error ?? `Retry failed (${res.status})`);
+      }
+    } catch {
+      setEpisodeRetryError("Could not reach server — retry request lost.");
+    } finally {
+      setRetryingEpisode(null);
+      // Always refresh so status reflects pending/error from the server
+      if (expandedJob != null) fetchJobDetail(expandedJob);
+    }
+  }
+
+  async function handleSaveEpisodeText(episodeId: number, field: "transcript" | "commentary", value: string) {
+    setSavingEpisodeText(true);
+    try {
+      const res = await fetch(`/api/pipeline/episodes/${episodeId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [field]: value }),
+      });
+      if (res.ok) {
+        // Update local state immediately
+        setJobDetail((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            episodes: prev.episodes.map((ep) =>
+              ep.id === episodeId ? { ...ep, [field]: value } : ep
+            ),
+          };
+        });
+        setEditingEpisodeField(null);
+      }
+    } catch {
+      // ignore — user can retry
+    } finally {
+      setSavingEpisodeText(false);
+    }
   }
 
   async function handleEditSave(bookId: number) {
@@ -1721,7 +1799,7 @@ export default function PipelinePage() {
                       <div>
                         <label className="block text-xs text-gray-400 mb-1">Provider</label>
                         <select value={editForm.llmProvider}
-                          onChange={(e) => setEditForm((f) => ({ ...f, llmProvider: e.target.value }))}
+                          onChange={(e) => { setEditForm((f) => ({ ...f, llmProvider: e.target.value, llmModel: "" })); fetchEditLlmModels(e.target.value); }}
                           className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400">
                           <option value="anthropic">Anthropic (Claude)</option>
                           <option value="gemini">Google Gemini</option>
@@ -1730,11 +1808,16 @@ export default function PipelinePage() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-400 mb-1">Model (leave blank for default)</label>
-                        <input type="text" value={editForm.llmModel}
+                        <label className="block text-xs text-gray-400 mb-1">Model</label>
+                        <select value={editForm.llmModel}
                           onChange={(e) => setEditForm((f) => ({ ...f, llmModel: e.target.value }))}
-                          placeholder="e.g. claude-opus-4-5"
-                          className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400" />
+                          disabled={editLlmModelsLoading}
+                          className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 disabled:opacity-60">
+                          <option value="">{editLlmModelsLoading ? "Loading…" : "Default (auto)"}</option>
+                          {editLlmModels.map((m) => (
+                            <option key={m.id} value={m.id}>{m.name}{m.description ? ` — ${m.description}` : ""}</option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                     <div>
@@ -1870,7 +1953,7 @@ export default function PipelinePage() {
                           <div>
                             <label className="block text-xs text-gray-400 mb-1">Provider</label>
                             <select value={editForm.llmProvider}
-                              onChange={(e) => setEditForm((f) => ({ ...f, llmProvider: e.target.value }))}
+                              onChange={(e) => { setEditForm((f) => ({ ...f, llmProvider: e.target.value, llmModel: "" })); fetchEditLlmModels(e.target.value); }}
                               className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400">
                               <option value="anthropic">Anthropic (Claude)</option>
                               <option value="gemini">Google Gemini</option>
@@ -1879,11 +1962,16 @@ export default function PipelinePage() {
                             </select>
                           </div>
                           <div>
-                            <label className="block text-xs text-gray-400 mb-1">Model (leave blank for default)</label>
-                            <input type="text" value={editForm.llmModel}
+                            <label className="block text-xs text-gray-400 mb-1">Model</label>
+                            <select value={editForm.llmModel}
                               onChange={(e) => setEditForm((f) => ({ ...f, llmModel: e.target.value }))}
-                              placeholder="e.g. claude-opus-4-5"
-                              className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400" />
+                              disabled={editLlmModelsLoading}
+                              className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 disabled:opacity-60">
+                              <option value="">{editLlmModelsLoading ? "Loading…" : "Default (auto)"}</option>
+                              {editLlmModels.map((m) => (
+                                <option key={m.id} value={m.id}>{m.name}{m.description ? ` — ${m.description}` : ""}</option>
+                              ))}
+                            </select>
                           </div>
                         </div>
                         <div>
@@ -1917,31 +2005,31 @@ export default function PipelinePage() {
 
                 {/* Retry button for error jobs */}
                 {job.jobStatus === "error" && (
-                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3 flex-wrap">
                     <button
                       type="button"
                       onClick={() => handleRetry(job.bookId)}
                       disabled={retrying === job.bookId}
                       className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors"
                     >
-                      {retrying === job.bookId ? "Requeueing…" : "↻ Retry pipeline"}
+                      {retrying === job.bookId ? "Requeueing…" : "↻ Restart pipeline"}
                     </button>
-                    <span className="text-sm text-gray-400">Resets incomplete episodes and re-runs from the start.</span>
+                    <span className="text-sm text-gray-400">Resets all incomplete episodes and re-runs the full pipeline from the beginning.</span>
                   </div>
                 )}
 
                 {/* Reprocess button for completed books */}
                 {(job.bookStatus === "ready" || job.bookStatus === "text_ready") && (
-                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3 flex-wrap">
                     <button
                       type="button"
                       onClick={() => handleRetry(job.bookId)}
                       disabled={retrying === job.bookId}
                       className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors"
                     >
-                      {retrying === job.bookId ? "Requeueing…" : "↻ Reprocess book"}
+                      {retrying === job.bookId ? "Requeueing…" : "↻ Restart from beginning"}
                     </button>
-                    <span className="text-sm text-gray-400">Re-runs the pipeline (e.g. to generate audio after text-only).</span>
+                    <span className="text-sm text-gray-400">Re-runs the full pipeline. Keeps episodes with ✓ audio; re-generates everything else.</span>
                   </div>
                 )}
 
@@ -1975,55 +2063,184 @@ export default function PipelinePage() {
                       <div className="mt-4">
                         <h3 className="text-sm font-medium uppercase tracking-widest text-gray-400 mb-3">
                           Episodes ({jobDetail.episodes.length})
+                          {(jobDetail.failedAudioCount ?? 0) > 0 && (
+                            <span className="ml-2 text-xs font-normal text-red-400">({jobDetail.failedAudioCount} need audio)</span>
+                          )}
                         </h3>
+                        {episodeRetryError && (
+                          <p className="mb-2 text-xs text-red-400">{episodeRetryError}</p>
+                        )}
                         <div className="overflow-x-auto">
                           <table className="w-full text-sm">
                             <thead>
                               <tr className="text-gray-400 border-b border-gray-700">
                                 <th className="text-left pb-2 pr-4">#</th>
                                 <th className="text-left pb-2 pr-4">Title</th>
-                                <th className="text-left pb-2 pr-4">Mood</th>
                                 <th className="text-left pb-2 pr-4">Status</th>
-                                <th className="text-left pb-2 pr-4">Duration</th>
                                 <th className="text-left pb-2 pr-4">Audio</th>
-                                <th className="text-left pb-2">Updated</th>
+                                <th className="text-left pb-2 pr-4">Updated</th>
+                                <th className="text-left pb-2"><span className="sr-only">Actions</span></th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-700">
-                              {jobDetail.episodes.map((ep) => (
-                                <tr key={ep.id} className="text-gray-100">
-                                  <td className="py-2 pr-4 text-gray-400">
-                                    {ep.episodeNumber}
-                                  </td>
-                                  <td className="py-2 pr-4 max-w-xs truncate">
-                                    {ep.mustRead && (
-                                      <span className="text-blue-400 mr-1">★</span>
+                            <tbody>
+                              {jobDetail.episodes.map((ep) => {
+                                const needsAudioRetry = ep.status === "audio_error" || ep.status === "commentary_done" || (ep.status === "text_ready" && !ep.hasAudio);
+                                const isExpanded = expandedEpisode === ep.id;
+                                const isEditingTranscript = editingEpisodeField?.id === ep.id && editingEpisodeField.field === "transcript";
+                                const isEditingCommentary = editingEpisodeField?.id === ep.id && editingEpisodeField.field === "commentary";
+                                return (
+                                  <React.Fragment key={ep.id}>
+                                    <tr
+                                      className={`text-gray-100 border-t border-gray-700 cursor-pointer hover:bg-gray-700/20 transition-colors ${isExpanded ? "bg-gray-700/20" : ""}`}
+                                      onClick={() => setExpandedEpisode(isExpanded ? null : ep.id)}
+                                    >
+                                      <td className="py-2 pr-4 text-gray-400">
+                                        {ep.episodeNumber}
+                                      </td>
+                                      <td className="py-2 pr-4 max-w-xs">
+                                        <span className="flex items-center gap-1.5">
+                                          {ep.mustRead && <span className="text-blue-400">★</span>}
+                                          <span className="truncate">{ep.title}</span>
+                                          <span className="text-gray-500 text-xs shrink-0">{isExpanded ? "▲" : "▼"}</span>
+                                        </span>
+                                        {ep.errorMessage && !isExpanded && (
+                                          <p className="text-xs text-red-400 mt-0.5 truncate" title={ep.errorMessage}>✗ {ep.errorMessage}</p>
+                                        )}
+                                      </td>
+                                      <td className="py-2 pr-4">
+                                        <StatusBadge status={ep.status} />
+                                      </td>
+                                      <td className="py-2 pr-4 text-gray-400">
+                                        {ep.hasAudio ? (
+                                          <span className="text-blue-300">✓</span>
+                                        ) : ep.durationSeconds ? (
+                                          `${Math.floor(ep.durationSeconds / 60)}m ${ep.durationSeconds % 60}s`
+                                        ) : (
+                                          <span className="text-gray-500">—</span>
+                                        )}
+                                      </td>
+                                      <td className="py-2 pr-4 text-gray-400 text-xs">
+                                        {ep.updatedAt ? timeAgo(ep.updatedAt) : "—"}
+                                      </td>
+                                      <td className="py-2" onClick={(e) => e.stopPropagation()}>
+                                        {needsAudioRetry && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleEpisodeRetry(ep.id)}
+                                            disabled={retryingEpisode === ep.id}
+                                            aria-label={`Retry audio for episode ${ep.episodeNumber}`}
+                                            className="text-xs font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50 transition-colors whitespace-nowrap"
+                                          >
+                                            {retryingEpisode === ep.id ? "Retrying…" : "↻ Retry audio"}
+                                          </button>
+                                        )}
+                                      </td>
+                                    </tr>
+                                    {isExpanded && (
+                                      <tr className="bg-gray-900/60">
+                                        <td colSpan={6} className="pb-4 pt-2 px-2">
+                                          <div className="space-y-3">
+                                            {/* Error message */}
+                                            {ep.errorMessage && (
+                                              <div className="bg-red-500/10 border border-red-500/20 rounded p-2">
+                                                <p className="text-xs font-semibold text-red-300 mb-0.5">✗ Failure reason</p>
+                                                <p className="text-xs text-red-300 font-mono whitespace-pre-wrap break-all">{ep.errorMessage}</p>
+                                              </div>
+                                            )}
+
+                                            {/* Transcript */}
+                                            <div>
+                                              <div className="flex items-center justify-between mb-1">
+                                                <span className="text-xs font-medium text-gray-400 uppercase tracking-widest">Transcript</span>
+                                                {!isEditingTranscript ? (
+                                                  <button type="button"
+                                                    onClick={() => { setEditingEpisodeField({ id: ep.id, field: "transcript" }); setEpisodeEditValue(ep.transcript ?? ""); }}
+                                                    className="text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                                                    ✎ Edit
+                                                  </button>
+                                                ) : (
+                                                  <div className="flex gap-2">
+                                                    <button type="button" disabled={savingEpisodeText}
+                                                      onClick={() => handleSaveEpisodeText(ep.id, "transcript", episodeEditValue)}
+                                                      className="text-xs font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors">
+                                                      {savingEpisodeText ? "Saving…" : "✓ Save"}
+                                                    </button>
+                                                    <button type="button" onClick={() => setEditingEpisodeField(null)}
+                                                      className="text-xs text-gray-400 hover:text-gray-200 transition-colors">Discard</button>
+                                                  </div>
+                                                )}
+                                              </div>
+                                              {isEditingTranscript ? (
+                                                <textarea
+                                                  value={episodeEditValue}
+                                                  onChange={(e) => setEpisodeEditValue(e.target.value)}
+                                                  rows={8}
+                                                  className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-xs font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-y"
+                                                />
+                                              ) : ep.transcript ? (
+                                                <p className="text-xs text-gray-300 whitespace-pre-wrap max-h-40 overflow-y-auto bg-gray-800/50 rounded p-2 font-mono leading-relaxed">{ep.transcript}</p>
+                                              ) : (
+                                                <p className="text-xs text-gray-500 italic">No transcript generated yet.</p>
+                                              )}
+                                            </div>
+
+                                            {/* Commentary */}
+                                            <div>
+                                              <div className="flex items-center justify-between mb-1">
+                                                <span className="text-xs font-medium text-gray-400 uppercase tracking-widest">Commentary</span>
+                                                {!isEditingCommentary ? (
+                                                  <button type="button"
+                                                    onClick={() => { setEditingEpisodeField({ id: ep.id, field: "commentary" }); setEpisodeEditValue(ep.commentary ?? ""); }}
+                                                    className="text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                                                    ✎ Edit
+                                                  </button>
+                                                ) : (
+                                                  <div className="flex gap-2">
+                                                    <button type="button" disabled={savingEpisodeText}
+                                                      onClick={() => handleSaveEpisodeText(ep.id, "commentary", episodeEditValue)}
+                                                      className="text-xs font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors">
+                                                      {savingEpisodeText ? "Saving…" : "✓ Save"}
+                                                    </button>
+                                                    <button type="button" onClick={() => setEditingEpisodeField(null)}
+                                                      className="text-xs text-gray-400 hover:text-gray-200 transition-colors">Discard</button>
+                                                  </div>
+                                                )}
+                                              </div>
+                                              {isEditingCommentary ? (
+                                                <textarea
+                                                  value={episodeEditValue}
+                                                  onChange={(e) => setEpisodeEditValue(e.target.value)}
+                                                  rows={8}
+                                                  className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-gray-100 text-xs font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 resize-y"
+                                                />
+                                              ) : ep.commentary ? (
+                                                <p className="text-xs text-gray-300 whitespace-pre-wrap max-h-40 overflow-y-auto bg-gray-800/50 rounded p-2 leading-relaxed">{ep.commentary}</p>
+                                              ) : (
+                                                <p className="text-xs text-gray-500 italic">No commentary generated yet.</p>
+                                              )}
+                                            </div>
+
+                                            {/* Retry button inside detail panel (prominent) */}
+                                            {needsAudioRetry && (
+                                              <div className="flex items-center gap-3 pt-1 border-t border-gray-700">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleEpisodeRetry(ep.id)}
+                                                  disabled={retryingEpisode === ep.id}
+                                                  className="text-sm font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50 transition-colors"
+                                                >
+                                                  {retryingEpisode === ep.id ? "Queuing retry…" : "↻ Retry audio generation"}
+                                                </button>
+                                                <span className="text-xs text-gray-500">Re-generates narration, atmosphere, and mix for this episode.</span>
+                                              </div>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
                                     )}
-                                    {ep.title}
-                                  </td>
-                                  <td className="py-2 pr-4 text-gray-400">
-                                    {ep.sceneMood || "—"}
-                                  </td>
-                                  <td className="py-2 pr-4">
-                                    <StatusBadge status={ep.status} />
-                                  </td>
-                                  <td className="py-2 pr-4 text-gray-400">
-                                    {ep.durationSeconds
-                                      ? `${Math.floor(ep.durationSeconds / 60)}m ${ep.durationSeconds % 60}s`
-                                      : "—"}
-                                  </td>
-                                  <td className="py-2">
-                                    {ep.hasAudio ? (
-                                      <span className="text-blue-300">✓ Yes</span>
-                                    ) : (
-                                      <span className="text-gray-400">—</span>
-                                    )}
-                                  </td>
-                                  <td className="py-2 text-gray-400 text-xs">
-                                    {ep.updatedAt ? timeAgo(ep.updatedAt) : "—"}
-                                  </td>
-                                </tr>
-                              ))}
+                                  </React.Fragment>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>

@@ -497,6 +497,7 @@ export const pipelineRun = inngest.createFunction(
             .limit(1);
 
           await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:narration` });
+          let audioErrorMessage: string | null = null;
           try {
             console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
             const t0 = Date.now();
@@ -510,6 +511,7 @@ export const pipelineRun = inngest.createFunction(
             console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
+            audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
           await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
@@ -524,6 +526,7 @@ export const pipelineRun = inngest.createFunction(
             console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
             console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
+            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
           if (narrationUrl && atmosphereUrl) {
@@ -540,9 +543,11 @@ export const pipelineRun = inngest.createFunction(
               console.log(`[Pipeline] ep${i + 1}: mix done in ${((Date.now() - t0) / 1000).toFixed(1)}s → ${audioUrlFull}`);
             } catch (err) {
               console.error(`[Pipeline] mix:ep${i + 1} error:`, err);
+              audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
           } else {
             console.warn(`[Pipeline] ep${i + 1}: skipping mix — narrationUrl=${narrationUrl} atmosphereUrl=${atmosphereUrl}`);
+            if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
           if (audioUrlFull) {
@@ -561,6 +566,7 @@ export const pipelineRun = inngest.createFunction(
             durationNarrationSecs,
             durationCommentarySecs,
             status: audioUrlFull ? "ready" : "audio_error",
+            errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
@@ -582,5 +588,127 @@ export const pipelineRun = inngest.createFunction(
     await updateBook(bookId, { status: "ready", processingStage: "complete" });
 
     return { bookId, episodesProcessed: segments.length };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Episode audio retry — re-runs narration + atmosphere + mix for one episode
+// ---------------------------------------------------------------------------
+export const episodeRetryAudio = inngest.createFunction(
+  {
+    id: "episode-retry-audio",
+    triggers: [{ event: "episode/retry-audio" }],
+    retries: 1,
+    timeouts: { finish: "30m" },
+  },
+  async ({ event, step }) => {
+    const { episodeId } = event.data as { episodeId: number };
+
+    const ep = await step.run("fetch-episode", async () => {
+      const [row] = await db
+        .select({
+          id: episodes.id,
+          bookId: episodes.bookId,
+          transcript: episodes.transcript,
+          commentary: episodes.commentary,
+          atmospherePrompt: episodes.atmospherePrompt,
+        })
+        .from(episodes)
+        .where(eq(episodes.id, episodeId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!ep || !ep.transcript) {
+      await step.run("mark-error-no-transcript", async () => {
+        await db.update(episodes).set({ status: "audio_error", updatedAt: new Date() }).where(eq(episodes.id, episodeId));
+      });
+      return { episodeId, error: "no transcript" };
+    }
+
+    const book = await step.run("fetch-book", async () => {
+      const [row] = await db
+        .select({ voiceId: books.voiceId })
+        .from(books)
+        .where(eq(books.id, ep.bookId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    let narrationUrl: string | null = null;
+    let durationNarrationSecs: number | null = null;
+    let durationCommentarySecs: number | null = null;
+    let retryErrorMessage: string | null = null;
+
+    try {
+      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await step.run("generate-narration", async () =>
+        generateEpisodeNarration(
+          ep.transcript!,
+          ep.commentary ?? "",
+          ep.bookId,
+          episodeId,
+          book?.voiceId ?? undefined
+        )
+      ));
+    } catch (err) {
+      console.error(`[EpisodeRetry] narration error ep=${episodeId}:`, err);
+      retryErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+
+    let atmosphereUrl: string | null = null;
+
+    if (ep.atmospherePrompt) {
+      try {
+        ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
+          generateEpisodeAtmosphere(ep.atmospherePrompt!, ep.bookId, episodeId)
+        ));
+      } catch (err) {
+        console.error(`[EpisodeRetry] atmosphere error ep=${episodeId}:`, err);
+        if (!retryErrorMessage) retryErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+
+    let audioUrlFull: string | null = null;
+
+    if (narrationUrl && atmosphereUrl) {
+      try {
+        audioUrlFull = await step.run("mix-audio", async () =>
+          mixEpisodeAudio(narrationUrl!, atmosphereUrl!, ep.bookId, episodeId)
+        );
+      } catch (err) {
+        console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
+        retryErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } else if (narrationUrl && !ep.atmospherePrompt) {
+      audioUrlFull = narrationUrl;
+    } else if (!retryErrorMessage) {
+      retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
+    }
+
+    let durationSeconds: number | null = null;
+    if (audioUrlFull) {
+      try {
+        durationSeconds = await step.run("get-duration", async () => getAudioDuration(audioUrlFull!));
+      } catch {
+        // non-fatal
+      }
+    }
+
+    await step.run("persist-results", async () => {
+      await db.update(episodes).set({
+        audioUrlNarration: narrationUrl,
+        audioUrlAtmosphere: atmosphereUrl,
+        audioUrlFull,
+        durationSeconds,
+        durationNarrationSecs,
+        durationCommentarySecs,
+        status: audioUrlFull ? "ready" : "audio_error",
+        errorMessage: audioUrlFull ? null : retryErrorMessage,
+        publishedAt: audioUrlFull ? new Date() : null,
+        updatedAt: new Date(),
+      }).where(eq(episodes.id, episodeId));
+    });
+
+    return { episodeId, status: audioUrlFull ? "ready" : "audio_error" };
   }
 );
