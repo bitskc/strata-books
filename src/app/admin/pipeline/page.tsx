@@ -397,35 +397,6 @@ const LLM_PRICING: Record<string, { label: string; inputPer1M: number; outputPer
   openrouter: { label: "OpenRouter", inputPer1M: 0, outputPer1M: 0, free: true },
 };
 
-// Available models per provider
-const LLM_MODELS: Record<string, { value: string; label: string }[]> = {
-  anthropic: [
-    { value: "", label: "Default (Haiku fast / Sonnet quality)" },
-    { value: "claude-haiku-4-5", label: "Claude 4.5 Haiku" },
-    { value: "claude-sonnet-4-5", label: "Claude 4.5 Sonnet" },
-    { value: "claude-3-5-sonnet-20241022", label: "Claude 3.5 Sonnet" },
-    { value: "claude-3-5-haiku-20241022", label: "Claude 3.5 Haiku" },
-  ],
-  gemini: [
-    { value: "", label: "Default (Flash fast / Pro quality)" },
-    { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-    { value: "gemini-2.5-pro-preview-05-06", label: "Gemini 2.5 Pro" },
-    { value: "gemini-1.5-flash", label: "Gemini 1.5 Flash" },
-    { value: "gemini-1.5-pro", label: "Gemini 1.5 Pro" },
-  ],
-  groq: [
-    { value: "", label: "Default (Llama 3.3 70B)" },
-    { value: "llama-3.3-70b-versatile", label: "Llama 3.3 70B" },
-    { value: "llama-3.1-8b-instant", label: "Llama 3.1 8B (fastest)" },
-    { value: "mixtral-8x7b-32768", label: "Mixtral 8x7B" },
-  ],
-  openrouter: [
-    { value: "", label: "Default (Llama 3.3 70B free)" },
-    { value: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
-    { value: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (free)" },
-    { value: "deepseek/deepseek-chat-v3-0324:free", label: "DeepSeek V3 (free)" },
-  ],
-};
 
 const DEFAULT_COMMENTARY_PROMPT = `You are a literary scholar writing guided audio commentary for a classic novel episode.
 
@@ -497,6 +468,8 @@ export default function PipelinePage() {
   const [ttsQuota, setTtsQuota] = useState<{ tier: string; characterCount: number; characterLimit: number; nextResetUnix: number | null } | null>(null);
   const [llmProvider, setLlmProvider] = useState("anthropic");
   const [llmModel, setLlmModel] = useState("");
+  const [llmModels, setLlmModels] = useState<{ id: string; name: string; description?: string }[]>([]);
+  const [llmModelsLoading, setLlmModelsLoading] = useState(false);
   const [llmProviders, setLlmProviders] = useState<{ value: string; label: string; description: string; available: boolean }[]>([]);
   const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -608,6 +581,22 @@ export default function PipelinePage() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
+  const fetchLlmModels = useCallback(async (provider: string) => {
+    setLlmModelsLoading(true);
+    setLlmModels([]);
+    try {
+      const res = await fetch(`/api/admin/llm-models?provider=${provider}`);
+      if (res.ok) {
+        const data = await res.json();
+        setLlmModels(data.models ?? []);
+      }
+    } catch {
+      // ignore — will show empty list
+    } finally {
+      setLlmModelsLoading(false);
+    }
+  }, []);
+
   const fetchLlmProviders = useCallback(async () => {
     setLlmProvidersLoading(true);
     try {
@@ -617,8 +606,14 @@ export default function PipelinePage() {
         setLlmProviders(data.providers ?? []);
         // Auto-select first available provider if anthropic isn't available
         const available = (data.providers ?? []).filter((p: { available: boolean }) => p.available);
+        let selected = "anthropic";
         if (available.length > 0 && !available.some((p: { value: string }) => p.value === "anthropic")) {
-          setLlmProvider(available[0].value);
+          selected = available[0].value;
+          setLlmProvider(selected);
+        }
+        // Fetch models for the selected provider
+        if (available.some((p: { value: string }) => p.value === selected)) {
+          fetchLlmModels(selected);
         }
       }
     } catch {
@@ -626,7 +621,7 @@ export default function PipelinePage() {
     } finally {
       setLlmProvidersLoading(false);
     }
-  }, []);
+  }, [fetchLlmModels]);
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -1064,7 +1059,7 @@ export default function PipelinePage() {
             <label className="block text-sm font-medium text-gray-300 mb-1">LLM Provider</label>
             <select
               value={llmProvider}
-              onChange={(e) => { setLlmProvider(e.target.value); setLlmModel(""); }}
+              onChange={(e) => { setLlmProvider(e.target.value); setLlmModel(""); fetchLlmModels(e.target.value); }}
               disabled={llmProvidersLoading}
               className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors disabled:opacity-50"
             >
@@ -1085,25 +1080,29 @@ export default function PipelinePage() {
           </div>
 
           {/* LLM Model */}
-          {(LLM_MODELS[llmProvider]?.length ?? 0) > 0 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Model</label>
-              <select
-                value={llmModel}
-                onChange={(e) => setLlmModel(e.target.value)}
-                className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
-              >
-                {LLM_MODELS[llmProvider].map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1.5 text-sm text-gray-400">
-                Override the default model. The pipeline uses a fast model for segmentation and a quality model for commentary.
-              </p>
-            </div>
-          )}
+          <div>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Model</label>
+            <select
+              value={llmModel}
+              onChange={(e) => setLlmModel(e.target.value)}
+              disabled={llmModelsLoading}
+              className="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors disabled:opacity-50"
+            >
+              <option value="">{llmModelsLoading ? "Loading models…" : "Default (auto)"}</option>
+              {llmModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}{m.description ? ` — ${m.description}` : ""}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-sm text-gray-400">
+              {llmModelsLoading
+                ? "Fetching available models from the provider API…"
+                : llmModels.length > 0
+                  ? `${llmModels.length} models available. Leave as "Default" to let the pipeline pick the best model per step.`
+                  : "No API key configured — set it in Settings to see available models."}
+            </p>
+          </div>
 
           {/* Voice picker */}
           <div>
