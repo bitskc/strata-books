@@ -446,6 +446,7 @@ export default function PipelinePage() {
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -756,6 +757,22 @@ export default function PipelinePage() {
       // ignore — jobs list will reflect state on next poll
     } finally {
       setRetrying(null);
+    }
+  }
+
+  async function handleDelete(bookId: number, bookTitle: string) {
+    if (!confirm(`Delete "${bookTitle}" and all its episodes/data? This cannot be undone.`)) return;
+    setDeleting(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/delete`, { method: "DELETE" });
+      if (res.ok) {
+        fetchJobs();
+        setExpandedJob(null);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -1539,6 +1556,36 @@ export default function PipelinePage() {
                       {retrying === job.bookId ? "Requeueing…" : "↻ Retry pipeline"}
                     </button>
                     <span className="text-sm text-gray-400">Resets incomplete episodes and re-runs from the start.</span>
+                  </div>
+                )}
+
+                {/* Reprocess button for completed books */}
+                {(job.bookStatus === "ready" || job.bookStatus === "text_ready") && (
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleRetry(job.bookId)}
+                      disabled={retrying === job.bookId}
+                      className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors"
+                    >
+                      {retrying === job.bookId ? "Requeueing…" : "↻ Reprocess book"}
+                    </button>
+                    <span className="text-sm text-gray-400">Re-runs the pipeline (e.g. to generate audio after text-only).</span>
+                  </div>
+                )}
+
+                {/* Delete button for any non-processing job */}
+                {job.jobStatus !== "running" && job.jobStatus !== "pending" && (
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(job.bookId, job.bookTitle)}
+                      disabled={deleting === job.bookId}
+                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
+                    >
+                      {deleting === job.bookId ? "Deleting…" : "✗ Delete book"}
+                    </button>
+                    <span className="text-sm text-gray-400">Permanently removes book and all data. Allows re-triggering.</span>
                   </div>
                 )}
 

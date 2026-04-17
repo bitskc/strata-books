@@ -27,9 +27,9 @@ export async function POST(
     return NextResponse.json({ error: "Book not found" }, { status: 404 });
   }
 
-  if (book.status !== "error") {
+  if (book.status !== "error" && book.status !== "ready" && book.status !== "text_ready") {
     return NextResponse.json(
-      { error: "Only books in error state can be retried" },
+      { error: "Only books in error, ready, or text_ready state can be reprocessed" },
       { status: 409 }
     );
   }
