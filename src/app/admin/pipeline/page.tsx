@@ -470,6 +470,7 @@ export default function PipelinePage() {
   const [llmModel, setLlmModel] = useState("");
   const [llmModels, setLlmModels] = useState<{ id: string; name: string; description?: string }[]>([]);
   const [llmModelsLoading, setLlmModelsLoading] = useState(false);
+  const [llmModelsError, setLlmModelsError] = useState<string | null>(null);
   const [llmProviders, setLlmProviders] = useState<{ value: string; label: string; description: string; available: boolean }[]>([]);
   const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -585,14 +586,18 @@ export default function PipelinePage() {
   const fetchLlmModels = useCallback(async (provider: string) => {
     setLlmModelsLoading(true);
     setLlmModels([]);
+    setLlmModelsError(null);
     try {
       const res = await fetch(`/api/admin/llm-models?provider=${provider}`);
       if (res.ok) {
         const data = await res.json();
         setLlmModels(data.models ?? []);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setLlmModelsError(data.error || `Failed to load models (${res.status})`);
       }
     } catch {
-      // ignore — will show empty list
+      setLlmModelsError("Failed to connect to model-listing API.");
     } finally {
       setLlmModelsLoading(false);
     }
@@ -1115,6 +1120,8 @@ export default function PipelinePage() {
             <p className="mt-1.5 text-sm text-gray-400">
               {llmModelsLoading
                 ? "Fetching available models from the provider API…"
+                : llmModelsError
+                  ? llmModelsError
                 : llmModels.length > 0
                   ? `${llmModels.length} models available. Leave as "Default" to let the pipeline pick the best model per step.`
                   : "No API key configured — set it in Settings to see available models."}

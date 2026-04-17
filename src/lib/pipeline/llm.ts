@@ -252,6 +252,26 @@ export interface ModelInfo {
   description?: string;
 }
 
+export class LLMModelListError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "LLMModelListError";
+    this.status = status;
+  }
+}
+
+async function assertModelListOk(provider: LLMProvider, res: Response): Promise<void> {
+  if (res.ok) return;
+
+  const bodyText = (await res.text()).slice(0, 240);
+  throw new LLMModelListError(
+    `Failed to list ${provider} models (${res.status})${bodyText ? `: ${bodyText}` : ""}`,
+    res.status,
+  );
+}
+
 async function listAnthropicModels(apiKey: string): Promise<ModelInfo[]> {
   const res = await fetch("https://api.anthropic.com/v1/models?limit=100", {
     headers: {
@@ -260,7 +280,7 @@ async function listAnthropicModels(apiKey: string): Promise<ModelInfo[]> {
     },
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return [];
+  await assertModelListOk("anthropic", res);
   const data = await res.json();
   const models: ModelInfo[] = (data.data ?? [])
     .filter((m: any) => m.id && typeof m.id === "string")
@@ -279,7 +299,7 @@ async function listGeminiModels(apiKey: string): Promise<ModelInfo[]> {
     `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}&pageSize=100`,
     { signal: AbortSignal.timeout(10000) },
   );
-  if (!res.ok) return [];
+  await assertModelListOk("gemini", res);
   const data = await res.json();
   const models: ModelInfo[] = (data.models ?? [])
     .filter((m: any) => {
@@ -301,7 +321,7 @@ async function listGroqModels(apiKey: string): Promise<ModelInfo[]> {
     headers: { Authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return [];
+  await assertModelListOk("groq", res);
   const data = await res.json();
   const models: ModelInfo[] = (data.data ?? [])
     .filter((m: any) => m.id && m.active !== false)
@@ -319,7 +339,7 @@ async function listOpenRouterModels(apiKey: string): Promise<ModelInfo[]> {
     headers: { Authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return [];
+  await assertModelListOk("openrouter", res);
   const data = await res.json();
   const models: ModelInfo[] = (data.data ?? [])
     .filter((m: any) => m.id)
@@ -361,7 +381,10 @@ export async function listModels(provider: LLMProvider): Promise<ModelInfo[]> {
         return [];
     }
   } catch (err) {
+    if (err instanceof LLMModelListError) {
+      throw err;
+    }
     console.error(`[LLM] Failed to list models for ${provider}:`, err instanceof Error ? err.message : err);
-    return [];
+    throw new LLMModelListError(`Failed to list ${provider} models`, undefined);
   }
 }

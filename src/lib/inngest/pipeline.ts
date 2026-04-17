@@ -57,6 +57,26 @@ function log(
   return [...logs, entry];
 }
 
+class JobCancelledError extends Error {
+  constructor() {
+    super("Cancelled by admin");
+    this.name = "JobCancelledError";
+  }
+}
+
+async function assertJobNotCancelled(jobId: number) {
+  const [job] = await db
+    .select({ status: pipelineJobs.status, currentStep: pipelineJobs.currentStep })
+    .from(pipelineJobs)
+    .where(eq(pipelineJobs.id, jobId))
+    .limit(1);
+
+  if (!job) throw new Error(`Pipeline job ${jobId} not found`);
+  if (job.currentStep === "cancelled") {
+    throw new JobCancelledError();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Inngest function
 // ---------------------------------------------------------------------------
@@ -110,7 +130,27 @@ export const pipelineRun = inngest.createFunction(
       multiVoice?: boolean;
     };
 
-    const llmConfig: LLMConfig = { provider: (llmProvider as LLMConfig["provider"]) || "anthropic", model: llmModel || undefined };
+    const [jobConfig] = await db
+      .select({
+        llmProvider: pipelineJobs.llmProvider,
+        llmModel: pipelineJobs.llmModel,
+        commentaryPrompt: pipelineJobs.commentaryPrompt,
+      })
+      .from(pipelineJobs)
+      .where(eq(pipelineJobs.id, jobId))
+      .limit(1);
+
+    const effectiveLlmProvider =
+      (llmProvider as LLMConfig["provider"] | undefined) ||
+      (jobConfig?.llmProvider as LLMConfig["provider"] | undefined) ||
+      "anthropic";
+    const effectiveLlmModel = llmModel || jobConfig?.llmModel || undefined;
+    const effectiveCommentaryPrompt = commentaryPrompt || jobConfig?.commentaryPrompt || undefined;
+
+    const llmConfig: LLMConfig = {
+      provider: effectiveLlmProvider,
+      model: effectiveLlmModel,
+    };
 
     let stepsLog: StepLog[] = [];
 
@@ -118,6 +158,7 @@ export const pipelineRun = inngest.createFunction(
     const { gutenbergMeta, textToProcess } = await step.run(
       "ingest",
       async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           status: "running",
           currentStep: "ingest",
@@ -159,6 +200,7 @@ export const pipelineRun = inngest.createFunction(
 
     // ── Step 2: Segmentation ──────────────────────────────────────────
     const segments = await step.run("segmentation", async () => {
+      await assertJobNotCancelled(jobId);
       await updateJob(jobId, { currentStep: "segmentation", stepsLog });
       await updateBook(bookId, { processingStage: "segmentation" });
 
@@ -181,9 +223,11 @@ export const pipelineRun = inngest.createFunction(
 
     // ── Step 3: Insert episode records ────────────────────────────────
     const insertedEpisodes = await step.run("insert-episodes", async () => {
+      await assertJobNotCancelled(jobId);
       const result: Array<{ id: number; episodeNumber: number }> = [];
 
       for (const seg of segments) {
+        await assertJobNotCancelled(jobId);
         const [ep] = await db
           .insert(episodes)
           .values({
@@ -211,6 +255,7 @@ export const pipelineRun = inngest.createFunction(
     // ── Step 3b: Collect unique characters → character_voices ─────────
     if (multiVoice) {
     await step.run("collect-characters", async () => {
+      await assertJobNotCancelled(jobId);
       const allChars = new Set<string>();
       for (const seg of segments) {
         for (const c of seg.characters) {
@@ -236,10 +281,12 @@ export const pipelineRun = inngest.createFunction(
 
     // ── Step 4: Commentary + Abridgments ──────────────────────────────
     for (let i = 0; i < segments.length; i++) {
+      await assertJobNotCancelled(jobId);
       const seg = segments[i];
       const { id: episodeId } = insertedEpisodes[i];
 
       await step.run(`commentary-${i + 1}`, async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           currentStep: `commentary:${i + 1}/${segments.length}`,
           episodesDone: i,
@@ -250,7 +297,7 @@ export const pipelineRun = inngest.createFunction(
 
         if (!skipCommentary) {
           try {
-            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, commentaryPrompt);
+            commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, effectiveCommentaryPrompt);
           } catch (err) {
             console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
           }
@@ -283,10 +330,12 @@ export const pipelineRun = inngest.createFunction(
     // ── Step 4a: Speaker annotation (multi-voice only) ────────────────
     if (multiVoice) {
     for (let i = 0; i < segments.length; i++) {
+      await assertJobNotCancelled(jobId);
       const seg = segments[i];
       const { id: episodeId } = insertedEpisodes[i];
 
       await step.run(`speakers-${i + 1}`, async () => {
+        await assertJobNotCancelled(jobId);
         await updateJob(jobId, {
           currentStep: `speakers:${i + 1}/${segments.length}`,
         });
@@ -324,10 +373,12 @@ export const pipelineRun = inngest.createFunction(
       await updateJob(jobId, { stepsLog });
     } else {
       for (let i = 0; i < segments.length; i++) {
+        await assertJobNotCancelled(jobId);
         const seg = segments[i];
         const { id: episodeId } = insertedEpisodes[i];
 
         await step.run(`image-${i + 1}`, async () => {
+          await assertJobNotCancelled(jobId);
           await updateJob(jobId, {
             currentStep: `image:${i + 1}/${segments.length}`,
           });
@@ -377,10 +428,12 @@ export const pipelineRun = inngest.createFunction(
         await updateJob(jobId, { stepsLog });
       } else {
       for (let i = 0; i < insertedEpisodes.length; i++) {
+        await assertJobNotCancelled(jobId);
         const { id: episodeId } = insertedEpisodes[i];
         const seg = segments[i];
 
         await step.run(`audio-${i + 1}`, async () => {
+          await assertJobNotCancelled(jobId);
           await updateJob(jobId, {
             currentStep: `audio:${i + 1}/${segments.length}`,
             episodesDone: i,
@@ -465,6 +518,7 @@ export const pipelineRun = inngest.createFunction(
     } // end: !textOnly
 
     // ── Mark done ─────────────────────────────────────────────────────
+    await assertJobNotCancelled(jobId);
     stepsLog = log(stepsLog, "pipeline", "ok", "All steps complete");
     await updateJob(jobId, {
       status: "done",

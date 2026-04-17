@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { books, pipelineJobs } from "../../../../../../../shared/schema";
+import { books, episodes, pipelineJobs } from "../../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
-import { eq, and, or } from "drizzle-orm";
+import { eq, and, or, ne, desc } from "drizzle-orm";
 import { inngest } from "@/lib/inngest/client";
 
 export async function POST(
@@ -27,6 +27,7 @@ export async function POST(
         or(eq(pipelineJobs.status, "running"), eq(pipelineJobs.status, "pending"))
       )
     )
+    .orderBy(desc(pipelineJobs.createdAt))
     .limit(1);
 
   if (!job) {
@@ -50,6 +51,12 @@ export async function POST(
     .update(books)
     .set({ status: "error", processingStage: "cancelled", updatedAt: new Date() })
     .where(eq(books.id, bookId));
+
+  // Mirror pipeline failure behavior so partial episodes don't look playable.
+  await db
+    .update(episodes)
+    .set({ status: "error", updatedAt: new Date() })
+    .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
 
   // Attempt to cancel the Inngest function run (best effort)
   try {
