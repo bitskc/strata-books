@@ -127,7 +127,7 @@ export function attachTranscripts(
   // Find each marker position in the text
   const positions: number[] = metas.map((m) => {
     // startMarker may have whitespace differences — normalise slightly
-    const idx = text.indexOf(m.startMarker.slice(0, 40));
+    const idx = text.indexOf(m.startMarker.slice(0, 60));
     return idx === -1 ? -1 : idx;
   });
 

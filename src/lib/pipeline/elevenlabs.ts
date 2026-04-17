@@ -4,6 +4,7 @@
 
 import { uploadAudioBuffer } from "@/lib/storage";
 import { getSetting } from "@/lib/settings";
+import { generateSilenceMp3 } from "@/lib/pipeline/audio";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
@@ -163,8 +164,10 @@ export async function generateEpisodeNarration(
   const transcriptBuffer = await generateSpeech(transcript, voiceId);
   const commentaryBuffer = await generateSpeech(commentary, voiceId);
 
-  // Concatenate — valid MP3 frame streams can be safely joined
-  const fullBuffer = Buffer.concat([transcriptBuffer, commentaryBuffer]);
+  // Insert 1.5 seconds of silence between narration and commentary
+  const silenceBuffer = await generateSilenceMp3(1.5);
+
+  const fullBuffer = Buffer.concat([transcriptBuffer, silenceBuffer, commentaryBuffer]);
   const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
 
   return {

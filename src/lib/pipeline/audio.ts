@@ -74,3 +74,34 @@ export async function getAudioDuration(audioSource: string): Promise<number> {
   });
 }
 
+/**
+ * Generate a silent MP3 buffer of the given duration in seconds.
+ * Uses FFmpeg's anullsrc filter to produce silence.
+ */
+export async function generateSilenceMp3(durationSecs: number): Promise<Buffer> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "strata-silence-"));
+  const outputPath = path.join(tmpDir, "silence.mp3");
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg()
+        .input("anullsrc=r=44100:cl=mono")
+        .inputFormat("lavfi")
+        .duration(durationSecs)
+        .outputOptions(["-codec:a libmp3lame", "-b:a 128k"])
+        .output(outputPath)
+        .on("end", () => resolve())
+        .on("error", (err: Error) => reject(err))
+        .run();
+    });
+
+    return fs.readFileSync(outputPath);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Non-fatal
+    }
+  }
+}
+
