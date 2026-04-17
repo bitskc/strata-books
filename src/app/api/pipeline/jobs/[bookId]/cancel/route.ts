@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { books, pipelineJobs } from "../../../../../../../shared/schema";
+import { requireAdmin } from "@/lib/api-auth";
+import { eq, and, or } from "drizzle-orm";
+import { inngest } from "@/lib/inngest/client";
+
+export async function POST(
+  _req: NextRequest,
+  { params }: { params: { bookId: string } }
+) {
+  const { response } = await requireAdmin();
+  if (response) return response;
+
+  const bookId = parseInt(params.bookId, 10);
+  if (isNaN(bookId)) {
+    return NextResponse.json({ error: "Invalid bookId" }, { status: 400 });
+  }
+
+  // Find active job for this book
+  const [job] = await db
+    .select({ id: pipelineJobs.id, status: pipelineJobs.status, currentStep: pipelineJobs.currentStep })
+    .from(pipelineJobs)
+    .where(
+      and(
+        eq(pipelineJobs.bookId, bookId),
+        or(eq(pipelineJobs.status, "running"), eq(pipelineJobs.status, "pending"))
+      )
+    )
+    .limit(1);
+
+  if (!job) {
+    return NextResponse.json({ error: "No active job found for this book" }, { status: 404 });
+  }
+
+  // Mark job as cancelled
+  await db
+    .update(pipelineJobs)
+    .set({
+      status: "error",
+      errorMessage: `Cancelled by admin (was at step: ${job.currentStep ?? "unknown"})`,
+      currentStep: "cancelled",
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(pipelineJobs.id, job.id));
+
+  // Mark book as error so it can be retried or deleted
+  await db
+    .update(books)
+    .set({ status: "error", processingStage: "cancelled", updatedAt: new Date() })
+    .where(eq(books.id, bookId));
+
+  // Attempt to cancel the Inngest function run (best effort)
+  try {
+    await inngest.send({
+      name: "pipeline/cancel",
+      data: { bookId, jobId: job.id },
+    });
+  } catch {
+    // Non-critical — the DB state is already updated
+  }
+
+  return NextResponse.json({ success: true, message: "Job cancelled" });
+}

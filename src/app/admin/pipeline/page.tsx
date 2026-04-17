@@ -481,6 +481,7 @@ export default function PipelinePage() {
   const [commentaryPrompt, setCommentaryPrompt] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState<number | null>(null);
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -818,6 +819,21 @@ export default function PipelinePage() {
     }
   }
 
+  async function handleCancel(bookId: number) {
+    if (!confirm("Cancel this running job? The pipeline will stop and the job will be marked as error.")) return;
+    setCancelling(bookId);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/cancel`, { method: "POST" });
+      if (res.ok) {
+        fetchJobs();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCancelling(null);
+    }
+  }
+
   async function handleDelete(bookId: number, bookTitle: string) {
     if (!confirm(`Delete "${bookTitle}" and all its episodes/data? This cannot be undone.`)) return;
     setDeleting(bookId);
@@ -854,6 +870,7 @@ export default function PipelinePage() {
       audio_generation: "Audio generation",
       complete: "Complete",
       enqueue_failed: "Failed to enqueue",
+      cancelled: "Cancelled",
     };
     return labels[step] ?? step;
   }
@@ -1577,10 +1594,23 @@ export default function PipelinePage() {
                       by {job.bookAuthor}
                     </span>
                   </div>
-                  <StatusBadge status={job.jobStatus} />
+                  <div className="flex items-center gap-3">
+                    <StatusBadge status={job.jobStatus} />
+                    <button
+                      type="button"
+                      onClick={() => handleCancel(job.bookId)}
+                      disabled={cancelling === job.bookId}
+                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
+                    >
+                      {cancelling === job.bookId ? "Cancelling…" : "✗ Cancel"}
+                    </button>
+                  </div>
                 </div>
                 <p className="text-sm text-gray-400 mt-1">
                   {formatStep(job.currentStep)}
+                  {job.startedAt && (
+                    <span className="text-gray-500 ml-2">· started {timeAgo(job.startedAt)}</span>
+                  )}
                 </p>
                 <ProgressBar done={job.episodesDone} total={job.totalEpisodes} />
               </div>
@@ -1655,6 +1685,21 @@ export default function PipelinePage() {
                     </p>
                   )}
                 </button>
+
+                {/* Cancel button for running/pending jobs */}
+                {(job.jobStatus === "running" || job.jobStatus === "pending") && (
+                  <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleCancel(job.bookId)}
+                      disabled={cancelling === job.bookId}
+                      className="text-sm font-semibold text-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
+                    >
+                      {cancelling === job.bookId ? "Cancelling…" : "✗ Cancel job"}
+                    </button>
+                    <span className="text-sm text-gray-400">Stops the pipeline and marks the job as error.</span>
+                  </div>
+                )}
 
                 {/* Retry button for error jobs */}
                 {job.jobStatus === "error" && (
