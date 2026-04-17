@@ -21,9 +21,12 @@ export function extractGutenbergId(input: string): string {
   const clean = input.trim();
   // Bare numeric ID
   if (/^\d+$/.test(clean)) return clean;
-  // /ebooks/28054 or /files/28054/...
-  const m = clean.match(/gutenberg\.org\/(?:ebooks|files)\/(\d+)/);
-  if (m) return m[1];
+  // .../pg28054.txt style fallback (prefer explicit file id when present)
+  const fileMatch = clean.match(/\/pg(\d+)\.txt(?:\.[^/?#]+)?(?:$|[?#])/i);
+  if (fileMatch) return fileMatch[1];
+  // /ebooks/28054, /files/28054/..., /cache/epub/28054/pg28054.txt
+  const pathMatch = clean.match(/gutenberg\.org\/(?:ebooks|files|cache\/epub)\/(\d+)/i);
+  if (pathMatch) return pathMatch[1];
   throw new Error(`Cannot extract Gutenberg ID from: ${input}`);
 }
 
