@@ -29,6 +29,10 @@ export async function GET(
       processingStage: books.processingStage,
       status: books.status,
       totalEpisodes: books.totalEpisodes,
+      voiceId: books.voiceId,
+      commentaryVoiceId: books.commentaryVoiceId,
+      hostId: books.hostId,
+      audiobookMode: books.audiobookMode,
       isSleepRated: books.isSleepRated,
       createdAt: books.createdAt,
       updatedAt: books.updatedAt,
@@ -42,12 +46,14 @@ export async function GET(
     return NextResponse.json({ error: "Book not found" }, { status: 404 });
   }
 
-  const [job] = await db
+  // Return all jobs for this book (most recent first) so caller can see history
+  const allJobs = await db
     .select()
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
-    .orderBy(desc(pipelineJobs.createdAt))
-    .limit(1);
+    .orderBy(desc(pipelineJobs.createdAt));
+
+  const job = allJobs[0] ?? null;
 
   const epList = await db
     .select({
@@ -56,22 +62,33 @@ export async function GET(
       title: episodes.title,
       status: episodes.status,
       durationSeconds: episodes.durationSeconds,
+      durationNarrationSecs: episodes.durationNarrationSecs,
+      durationCommentarySecs: episodes.durationCommentarySecs,
+      durationIntroSecs: episodes.durationIntroSecs,
       mustRead: episodes.mustRead,
       sceneMood: episodes.sceneMood,
-      hasAudio: episodes.audioUrlFull,
-      updatedAt: episodes.updatedAt,
-      errorMessage: episodes.errorMessage,
+      segmentType: episodes.segmentType,
+      characters: episodes.characters,
+      audioUrlFull: episodes.audioUrlFull,
+      audioUrlNarration: episodes.audioUrlNarration,
+      imageUrl: episodes.imageUrl,
+      imagePrompt: episodes.imagePrompt,
+      videoShortUrl: episodes.videoShortUrl,
+      introText: episodes.introText,
       commentary: episodes.commentary,
       transcript: episodes.transcript,
+      mostQuotedPassages: episodes.mostQuotedPassages,
+      publishedAt: episodes.publishedAt,
+      updatedAt: episodes.updatedAt,
+      errorMessage: episodes.errorMessage,
     })
     .from(episodes)
     .where(eq(episodes.bookId, bookId))
     .orderBy(asc(episodes.episodeNumber));
 
-  // Count episodes in a failed or incomplete audio state for the job-level badge
   const failedAudioCount = epList.filter(
     (ep) => ep.status === "audio_error" || ep.status === "commentary_done" || ep.status === "text_ready"
   ).length;
 
-  return NextResponse.json({ book, job, episodes: epList, failedAudioCount });
+  return NextResponse.json({ book, job, allJobs, episodes: epList, failedAudioCount });
 }

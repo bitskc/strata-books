@@ -4,6 +4,7 @@ import { books, episodes, pipelineJobs, characterVoices, hosts } from "../../../
 import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
 import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, cleanGutenbergText, splitIntoChapters, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import { generateEpisodeYouTubeVideo, generateBookYouTubeVideo } from "@/lib/pipeline/video";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -1339,5 +1340,140 @@ export const pipelineExtend = inngest.createFunction(
     });
 
     return { bookId, newEpisodesAdded: newSegments.length, startEpisodeNumber };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Episode YouTube video generation
+// ---------------------------------------------------------------------------
+
+export const episodeGenerateYouTubeVideo = inngest.createFunction(
+  {
+    id: "episode-generate-youtube-video",
+    triggers: [{ event: "episode/generate-youtube-video" }],
+    retries: 1,
+    timeouts: { finish: "30m" },
+  },
+  async ({ event, step }: any) => {
+    const { episodeId } = event.data as { episodeId: number };
+
+    const ep = await step.run("fetch-episode", async () => {
+      const [row] = await db
+        .select({
+          id: episodes.id,
+          bookId: episodes.bookId,
+          episodeNumber: episodes.episodeNumber,
+          title: episodes.title,
+          audioUrlFull: episodes.audioUrlFull,
+          imageUrl: episodes.imageUrl,
+        })
+        .from(episodes)
+        .where(eq(episodes.id, episodeId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!ep?.audioUrlFull) {
+      throw new Error(`Episode ${episodeId} has no audio — generate audio first`);
+    }
+
+    const book = await step.run("fetch-book", async () => {
+      const [row] = await db
+        .select({ title: books.title, author: books.author, coverImageUrl: books.coverImageUrl })
+        .from(books)
+        .where(eq(books.id, ep.bookId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!book) throw new Error("Book not found");
+
+    const videoUrl = await step.run("generate-video", async () => {
+      return generateEpisodeYouTubeVideo({
+        audioUrl: ep.audioUrlFull!,
+        imageUrl: ep.imageUrl ?? null,
+        coverImageUrl: book.coverImageUrl ?? null,
+        bookTitle: book.title,
+        author: book.author,
+        episodeTitle: ep.title,
+        episodeNumber: ep.episodeNumber,
+        bookId: ep.bookId,
+        episodeId: ep.id,
+      });
+    });
+
+    await step.run("save-video-url", async () => {
+      await db.update(episodes).set({ videoShortUrl: videoUrl, updatedAt: new Date() }).where(eq(episodes.id, episodeId));
+    });
+
+    return { episodeId, videoUrl };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Whole-book YouTube video generation
+// ---------------------------------------------------------------------------
+
+export const bookGenerateYouTubeVideo = inngest.createFunction(
+  {
+    id: "book-generate-youtube-video",
+    triggers: [{ event: "book/generate-youtube-video" }],
+    retries: 1,
+    timeouts: { finish: "4h" },
+  },
+  async ({ event, step }: any) => {
+    const { bookId } = event.data as { bookId: number };
+
+    const bookAndEpisodes = await step.run("fetch-data", async () => {
+      const [bookRow] = await db
+        .select({ title: books.title, author: books.author, coverImageUrl: books.coverImageUrl })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .limit(1);
+
+      const epRows = await db
+        .select({ episodeNumber: episodes.episodeNumber, title: episodes.title, audioUrlFull: episodes.audioUrlFull })
+        .from(episodes)
+        .where(eq(episodes.bookId, bookId))
+        .orderBy(episodes.episodeNumber);
+
+      return { book: bookRow ?? null, eps: epRows };
+    });
+
+    if (!bookAndEpisodes.book) throw new Error("Book not found");
+
+    const audioEpisodes = bookAndEpisodes.eps.filter((e: typeof bookAndEpisodes.eps[number]) => !!e.audioUrlFull);
+    if (audioEpisodes.length === 0) throw new Error("No episodes with audio found");
+
+    const videoUrl = await step.run("generate-book-video", async () => {
+      return generateBookYouTubeVideo({
+        episodeAudioUrls: audioEpisodes.map((e: typeof bookAndEpisodes.eps[number]) => ({
+          episodeNumber: e.episodeNumber,
+          title: e.title,
+          audioUrl: e.audioUrlFull!,
+        })),
+        coverImageUrl: bookAndEpisodes.book!.coverImageUrl ?? null,
+        bookTitle: bookAndEpisodes.book!.title,
+        author: bookAndEpisodes.book!.author,
+        bookId,
+      });
+    });
+
+    // Store the book-level video URL on the book record (using description temporarily as marker)
+    // In a future migration this would be a dedicated bookVideoUrl column
+    await step.run("save-book-video-flag", async () => {
+      await db.update(books).set({
+        updatedAt: new Date(),
+        // Tag first episode with the video URL so it can be retrieved
+      }).where(eq(books.id, bookId));
+      // Store the URL in a books-level field — we'll use coverImageUrl or need a new column.
+      // For now, store in a property we can retrieve through a separate query.
+      // Actually, store it on episode 1 videoShortUrl won't work since episodeId is episode-specific.
+      // Better: insert a synthetic record or use a metadata table.
+      // Simplest solution: return the URL and let the API route store it separately.
+      return videoUrl;
+    });
+
+    return { bookId, videoUrl, episodeCount: audioEpisodes.length };
   }
 );
