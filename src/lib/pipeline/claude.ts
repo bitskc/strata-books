@@ -200,15 +200,20 @@ export async function segmentBook(
       continue;
     }
 
-    // Renumber episodes to account for prior chunks
+    // Renumber episodes provisionally to account for prior chunks; the final
+    // sequential renumber at the end of segmentBook will close any gaps.
     for (const m of metas) {
       m.episodeNumber = ++episodeOffset;
     }
 
-    // Attach transcripts for this chunk
+    // Attach transcripts for this chunk (may drop entries whose startMarker
+    // couldn't be located — so we renumber after all chunks are assembled)
     const withTranscripts = attachTranscripts(chunk, metas);
     allMetas.push(...withTranscripts);
   }
+
+  // Re-number sequentially (1-based) to close any gaps left by dropped segments
+  allMetas.forEach((seg, idx) => { seg.episodeNumber = idx + 1; });
 
   return allMetas;
 }
