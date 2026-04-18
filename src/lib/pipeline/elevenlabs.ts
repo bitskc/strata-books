@@ -100,6 +100,59 @@ export async function generateSpeech(
 }
 
 /**
+ * Generate speech in "host" mode: more expressive, conversational settings.
+ * Used for episode intros and commentary — sounds like a person speaking
+ * directly to the listener rather than narrating a story.
+ */
+async function generateSpeechHost(
+  text: string,
+  voiceId?: string,
+  modelId: string = "eleven_multilingual_v2"
+): Promise<Buffer> {
+  const apiKey = await getApiKey();
+  if (!voiceId) voiceId = await getNarratorVoiceId();
+  const chunks = splitTextForTTS(text);
+
+  const buffers: Buffer[] = [];
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const chunk = chunks[ci];
+    console.log(`[ElevenLabs] Host TTS chunk ${ci + 1}/${chunks.length} — ${chunk.length} chars, voice=${voiceId}`);
+    const t0 = Date.now();
+    const res = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
+      method: "POST",
+      headers: {
+        "xi-api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
+      body: JSON.stringify({
+        text: chunk,
+        model_id: modelId,
+        // More expressive / conversational: higher style, lower stability
+        voice_settings: {
+          stability: 0.3,
+          similarity_boost: 0.75,
+          style: 0.6,
+          use_speaker_boost: true,
+        },
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`ElevenLabs host TTS failed (${res.status}): ${err}`);
+    }
+
+    const arrayBuffer = await res.arrayBuffer();
+    buffers.push(Buffer.from(arrayBuffer));
+    console.log(`[ElevenLabs] Host TTS chunk ${ci + 1}/${chunks.length} done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  }
+
+  return Buffer.concat(buffers);
+}
+
+/**
  * Generate ambient sound effects from a text prompt using ElevenLabs SFX API.
  * Returns the audio as a Buffer.
  */
@@ -160,36 +213,62 @@ function estimateMp3DurationSecs(buffer: Buffer): number {
  * Generate narration + commentary audio for an episode.
  * Each segment is generated separately so we can record individual durations
  * needed for Podcast 2.0 chapter markers and YouTube chapter descriptions.
- * The two buffers are concatenated into a single narration.mp3 file.
+ *
+ * Audio structure: [intro][0.5s pause][transcript][1.5s pause][commentary]
+ * - intro + commentary use host voice settings (expressive, conversational)
+ * - transcript uses narrator voice settings (stable, story-reading)
+ * - commentaryVoiceId (if set) is used for intro and commentary; otherwise
+ *   falls back to the narrator voiceId with different ElevenLabs settings
  */
 export async function generateEpisodeNarration(
   transcript: string,
   commentary: string,
   bookId: number,
   episodeId: number,
-  voiceId?: string
-): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number }> {
-  console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
-  // Generate sequentially to stay within ElevenLabs rate limits
-  const t0 = Date.now();
-  const transcriptBuffer = await generateSpeech(transcript, voiceId);
-  console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
+  voiceId?: string,
+  introText?: string,
+  commentaryVoiceId?: string,
+): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; durationIntroSecs: number }> {
+  const hostVoiceId = commentaryVoiceId || voiceId;
+  console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c intro=${introText?.length ?? 0}c`);
 
+  // 1. Intro (host voice + conversational settings)
+  let introBuffer: Buffer | null = null;
+  if (introText && introText.trim()) {
+    const t0 = Date.now();
+    introBuffer = await generateSpeechHost(introText, hostVoiceId);
+    console.log(`[ElevenLabs] intro speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${introBuffer.length} bytes`);
+  }
+
+  // 2. Narration (narrator voice + reading settings)
   const t1 = Date.now();
-  const commentaryBuffer = await generateSpeech(commentary, voiceId);
-  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  const transcriptBuffer = await generateSpeech(transcript, voiceId);
+  console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
 
-  // Insert 1.5 seconds of silence between narration and commentary
-  const silenceBuffer = await generateSilenceMp3(1.5);
-
-  const fullBuffer = Buffer.concat([transcriptBuffer, silenceBuffer, commentaryBuffer]);
-  console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
+  // 3. Commentary (host voice + conversational settings)
   const t2 = Date.now();
+  const commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId);
+  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+
+  // Assemble: [intro?][0.5s pause][narration][1.5s pause][commentary]
+  const shortPause = await generateSilenceMp3(0.5);
+  const longPause = await generateSilenceMp3(1.5);
+
+  const parts: Buffer[] = [];
+  if (introBuffer) {
+    parts.push(introBuffer, shortPause);
+  }
+  parts.push(transcriptBuffer, longPause, commentaryBuffer);
+
+  const fullBuffer = Buffer.concat(parts);
+  console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
+  const t3 = Date.now();
   const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
-  console.log(`[ElevenLabs] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
+  console.log(`[ElevenLabs] narration uploaded in ${((Date.now() - t3) / 1000).toFixed(1)}s → ${narrationUrl}`);
 
   return {
     narrationUrl,
+    durationIntroSecs: introBuffer ? estimateMp3DurationSecs(introBuffer) : 0,
     durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
     durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
   };

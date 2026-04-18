@@ -107,6 +107,20 @@ Write a 60–120 second spoken commentary (130–250 words) to insert after the 
 
 Write ONLY the commentary text. No labels, no markdown.`;
 
+const INTRO_PROMPT = `Write a short spoken intro for an audiobook episode (25–45 words, about 12–18 seconds of audio).
+
+For the FIRST episode (episode 1) use this structure:
+"Welcome to [title] by [author]. In today's opening episode, [one punchy sentence previewing what happens]."
+
+For all other episodes use:
+"Welcome back to [title]. In today's episode, [one punchy sentence previewing what happens]."
+
+Rules:
+- Warm, inviting, conversational tone — a host speaking directly to the listener
+- The preview sentence should be enticing but not spoil the ending
+- Do NOT include labels, markdown, or quotation marks around the whole intro
+- Write ONLY the spoken text`;
+
 const ABRIDGMENT_PROMPT = `Create abridged versions of a novel episode for listeners with different time constraints.
 
 1. STANDARD (60–70% of original): Remove repetition and minor details but keep all plot points.
@@ -220,6 +234,30 @@ export async function segmentBook(
   allMetas.forEach((seg, idx) => { seg.episodeNumber = idx + 1; });
 
   return allMetas;
+}
+
+/**
+ * Generate a short spoken intro for an episode (welcome + episode preview).
+ */
+export async function generateEpisodeIntro(
+  episodeNumber: number,
+  episodeTitle: string,
+  bookTitle: string,
+  author: string,
+  transcript: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<string> {
+  const isFirst = episodeNumber === 1;
+  const prompt = `Book: "${bookTitle}" by ${author}
+Episode ${episodeNumber}: "${episodeTitle}"
+${isFirst ? "" : ""}
+Episode excerpt (first 600 chars):
+${transcript.slice(0, 600)}
+
+${INTRO_PROMPT}`;
+
+  const raw = await llmComplete(llmConfig, prompt, "fast", 256);
+  return raw.trim();
 }
 
 /**

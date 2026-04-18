@@ -465,6 +465,7 @@ export default function PipelinePage() {
   const bookSearchTimer = useRef<NodeJS.Timeout | null>(null);
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
+  const [commentaryVoiceId, setCommentaryVoiceId] = useState("");
   const [voiceSearch, setVoiceSearch] = useState("");
   const [voiceDropdownOpen, setVoiceDropdownOpen] = useState(false);
   const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
@@ -786,6 +787,7 @@ export default function PipelinePage() {
           gutenbergUrl: url.trim(),
           maxChars: maxChars || undefined,
           voiceId: voiceId || undefined,
+          commentaryVoiceId: commentaryVoiceId || undefined,
           llmProvider,
           llmModel: llmModel || undefined,
           textOnly,
@@ -1587,6 +1589,29 @@ export default function PipelinePage() {
             ) : (
               <p className="mt-1.5 text-sm text-gray-400">Leave blank to use the default narrator voice.</p>
             )}
+          </div>
+
+          {/* Commentary / host voice picker */}
+          <div>
+            <label htmlFor="commentaryVoice" className="block text-sm font-medium text-gray-300 mb-1">
+              Commentary &amp; intro voice <span className="text-gray-500 font-normal">(optional)</span>
+            </label>
+            <select
+              id="commentaryVoice"
+              value={commentaryVoiceId}
+              onChange={(e) => setCommentaryVoiceId(e.target.value)}
+              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2.5 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+            >
+              <option value="">Same voice, conversational tone (default)</option>
+              {voices.map((v) => (
+                <option key={v.voiceId} value={v.voiceId}>
+                  {v.name}{[v.gender, v.accent].filter(Boolean).length ? ` — ${[v.gender, v.accent].filter(Boolean).join(", ")}` : ""}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-sm text-gray-400">
+              Used for the episode intro and literary commentary. When left blank, the narrator voice is used but with expressive/conversational settings to distinguish it from the reading.
+            </p>
           </div>
 
           {/* TTS usage estimate */}

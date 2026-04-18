@@ -61,6 +61,7 @@ export const books = pgTable("books", {
   status: varchar("status", { length: 50 }).notNull().default("processing"),
   isSleepRated: boolean("is_sleep_rated").notNull().default(false),
   voiceId: varchar("voice_id", { length: 255 }),
+  commentaryVoiceId: varchar("commentary_voice_id", { length: 255 }),
   totalEpisodes: integer("total_episodes").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -93,6 +94,7 @@ export const episodes = pgTable("episodes", {
   transcriptStandard: text("transcript_standard"),
   transcriptEssentials: text("transcript_essentials"),
   transcriptHighlights: text("transcript_highlights"),
+  introText: text("intro_text"),
   commentary: text("commentary"),
   // Tagging
   sceneMood: varchar("scene_mood", { length: 100 }),
@@ -148,6 +150,7 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   multiVoice: boolean("multi_voice").notNull().default(false),
   skipAtmosphere: boolean("skip_atmosphere").notNull().default(false),
   atmosphereStyle: text("atmosphere_style"),
+  commentaryVoiceId: varchar("commentary_voice_id", { length: 255 }),
   episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   llmModel: varchar("llm_model", { length: 100 }),
