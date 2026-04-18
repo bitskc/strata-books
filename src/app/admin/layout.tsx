@@ -45,6 +45,12 @@ export default function AdminLayout({
         {/* Desktop nav */}
         <div className="hidden md:flex items-center gap-6 text-base">
           <Link
+            href="/admin/book-finder"
+            className={`transition-colors ${pathname?.startsWith("/admin/book-finder") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Book Finder
+          </Link>
+          <Link
             href="/admin/pipeline"
             className={`transition-colors ${pathname?.startsWith("/admin/pipeline") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
@@ -85,6 +91,13 @@ export default function AdminLayout({
       {/* Mobile menu */}
       {menuOpen && (
         <div className="md:hidden border-b border-gray-700 px-4 py-4 flex flex-col gap-4 text-base">
+          <Link
+            href="/admin/book-finder"
+            onClick={() => setMenuOpen(false)}
+            className={`transition-colors ${pathname?.startsWith("/admin/book-finder") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Book Finder
+          </Link>
           <Link
             href="/admin/pipeline"
             onClick={() => setMenuOpen(false)}

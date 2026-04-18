@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars, voiceId, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice, commentaryPrompt, skipAtmosphere, atmosphereStyle, commentaryVoiceId, hostId } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice, commentaryPrompt, skipAtmosphere, atmosphereStyle, commentaryVoiceId, hostId, audiobookMode, audiobookIntroText } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -109,6 +109,8 @@ export async function POST(req: NextRequest) {
       atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : null,
       commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : null,
       hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : null,
+      audiobookMode: audiobookMode === true,
+      audiobookIntroText: typeof audiobookIntroText === "string" && audiobookIntroText.trim() ? audiobookIntroText.trim() : null,
     })
     .returning({ id: pipelineJobs.id });
 
@@ -116,7 +118,7 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphere === true, atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : undefined },
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphere === true, atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : undefined, audiobookMode: audiobookMode === true, audiobookIntroText: typeof audiobookIntroText === "string" && audiobookIntroText.trim() ? audiobookIntroText.trim() : undefined },
     });
   } catch (err) {
     const errorDetail = err instanceof Error ? err.message : String(err);

@@ -463,3 +463,148 @@ export function buildElevenLabsProjectJson(
     return { name: ep.title, blocks };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Gutenberg text cleanup (audiobook mode)
+// ---------------------------------------------------------------------------
+
+const GUTENBERG_CLEAN_PROMPT = `You are preparing a Project Gutenberg text file for professional audiobook narration.
+
+Your task:
+1. REMOVE all Project Gutenberg boilerplate — the standard legal header (everything before the actual text begins, e.g. "The Project Gutenberg eBook of...", "START OF THE PROJECT GUTENBERG EBOOK"), the standard license footer (everything after the actual text ends, e.g. "END OF THE PROJECT GUTENBERG EBOOK", "Produced by...", "Updated editions will replace the previous one"), transcriber's notes, and any HTML/markup artifacts.
+2. REMOVE table of contents listings (chapter lists at the start), but KEEP chapter headings in the body text.
+3. NORMALIZE for spoken narration:
+   - Expand abbreviations that would sound odd when read aloud (e.g. "Mr." → "Mr", "Dr." → "Dr", "Mrs." → "Mrs" — remove the period so TTS doesn't pause)
+   - Spell out Roman numerals used as chapter numbers (e.g. "CHAPTER I" → "CHAPTER ONE")
+   - Remove footnote markers (e.g. [1], *, †) — the footnote text itself should also be removed or integrated only if it's essential to understanding
+   - Ensure chapter and section headings are on their own lines
+4. PRESERVE everything else exactly — all dialogue, narrative text, paragraph structure, and the author's own words must be unchanged.
+
+Return ONLY the cleaned text. No commentary, no explanation.`;
+
+/**
+ * Use the LLM to strip Project Gutenberg boilerplate and normalize a text
+ * for clean audiobook narration.
+ *
+ * For long texts, processes the first 8,000 chars (header cleanup) and last
+ * 4,000 chars (footer cleanup) while keeping the middle verbatim.
+ */
+export async function cleanGutenbergText(
+  rawText: string,
+  bookTitle: string,
+  author: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<string> {
+  // For large texts, only the header and footer need LLM cleaning.
+  // The middle body text is left verbatim (just normalization handled later).
+  const HEAD_SIZE = 8000;
+  const TAIL_SIZE = 4000;
+
+  if (rawText.length <= HEAD_SIZE + TAIL_SIZE) {
+    // Short book — clean the whole thing in one pass
+    const prompt = `Book: "${bookTitle}" by ${author}\n\n${rawText}\n\n${GUTENBERG_CLEAN_PROMPT}`;
+    const cleaned = await llmComplete(llmConfig, prompt, "fast", 8192);
+    return cleaned.trim();
+  }
+
+  // Long book — clean head + tail, keep middle verbatim
+  const head = rawText.slice(0, HEAD_SIZE);
+  const middle = rawText.slice(HEAD_SIZE, rawText.length - TAIL_SIZE);
+  const tail = rawText.slice(rawText.length - TAIL_SIZE);
+
+  const [cleanedHead, cleanedTail] = await Promise.all([
+    llmComplete(
+      llmConfig,
+      `Book: "${bookTitle}" by ${author}\n\nThis is the BEGINNING section of the text. Remove all Gutenberg header boilerplate but keep the actual book text.\n\n${head}\n\n${GUTENBERG_CLEAN_PROMPT}`,
+      "fast",
+      4096,
+    ).then((r) => r.trim()),
+    llmComplete(
+      llmConfig,
+      `Book: "${bookTitle}" by ${author}\n\nThis is the ENDING section of the text. Remove all Gutenberg footer boilerplate but keep the actual book text. Return empty string if only boilerplate remains.\n\n${tail}\n\n${GUTENBERG_CLEAN_PROMPT}`,
+      "fast",
+      4096,
+    ).then((r) => r.trim()),
+  ]);
+
+  return [cleanedHead, middle, cleanedTail].filter(Boolean).join("\n\n");
+}
+
+/**
+ * Split a cleaned book text into chapter segments by detecting chapter headings.
+ * Falls back to fixed-size chunks if no chapter headings are found.
+ * Returns array of { chapterNumber, title, text }.
+ */
+export function splitIntoChapters(
+  text: string,
+  maxCharsPerSegment: number = 40000,
+): Array<{ chapterNumber: number; title: string; text: string }> {
+  // Match common chapter heading patterns (case-insensitive, at start of line)
+  const chapterPattern = /^(chapter\s+(?:\w+|\d+)[^\n]*|part\s+(?:\w+|\d+)[^\n]*|book\s+(?:\w+|\d+)[^\n]*|prologue[^\n]*|epilogue[^\n]*|preface[^\n]*|introduction[^\n]*)/gim;
+
+  const matches: Array<{ index: number; title: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = chapterPattern.exec(text)) !== null) {
+    matches.push({ index: m.index, title: m[0].trim() });
+  }
+
+  if (matches.length === 0) {
+    // No chapter headings found — split into fixed chunks
+    const chunks: Array<{ chapterNumber: number; title: string; text: string }> = [];
+    let i = 0;
+    let chapterNum = 1;
+    while (i < text.length) {
+      const end = Math.min(i + maxCharsPerSegment, text.length);
+      // Try to break at a paragraph boundary
+      let breakAt = end;
+      if (end < text.length) {
+        const paraBreak = text.lastIndexOf("\n\n", end);
+        if (paraBreak > i + maxCharsPerSegment * 0.5) breakAt = paraBreak;
+      }
+      chunks.push({
+        chapterNumber: chapterNum++,
+        title: `Part ${chapterNum - 1}`,
+        text: text.slice(i, breakAt).trim(),
+      });
+      i = breakAt;
+    }
+    return chunks;
+  }
+
+  // Build chapter segments from match positions
+  const chapters: Array<{ chapterNumber: number; title: string; text: string }> = [];
+  for (let i = 0; i < matches.length; i++) {
+    const start = matches[i].index;
+    const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+    const chapterText = text.slice(start, end).trim();
+
+    // If a chapter is too long, split it into sub-chunks
+    if (chapterText.length > maxCharsPerSegment) {
+      let offset = 0;
+      let part = 1;
+      while (offset < chapterText.length) {
+        const chunkEnd = Math.min(offset + maxCharsPerSegment, chapterText.length);
+        let breakAt = chunkEnd;
+        if (chunkEnd < chapterText.length) {
+          const paraBreak = chapterText.lastIndexOf("\n\n", chunkEnd);
+          if (paraBreak > offset + maxCharsPerSegment * 0.5) breakAt = paraBreak;
+        }
+        chapters.push({
+          chapterNumber: chapters.length + 1,
+          title: part === 1 ? matches[i].title : `${matches[i].title} (continued)`,
+          text: chapterText.slice(offset, breakAt).trim(),
+        });
+        offset = breakAt;
+        part++;
+      }
+    } else {
+      chapters.push({
+        chapterNumber: chapters.length + 1,
+        title: matches[i].title,
+        text: chapterText,
+      });
+    }
+  }
+
+  return chapters.filter((c) => c.text.length > 50); // drop any empty stubs
+}

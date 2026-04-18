@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs, characterVoices, hosts } from "../../../shared/schema";
 import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, cleanGutenbergText, splitIntoChapters, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -118,7 +118,7 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, skipAtmosphere, atmosphereStyle, customInstructions, commentaryPrompt, episodeLength, multiVoice, commentaryVoiceId, hostId } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, skipAtmosphere, atmosphereStyle, customInstructions, commentaryPrompt, episodeLength, multiVoice, commentaryVoiceId, hostId, audiobookMode, audiobookIntroText } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
@@ -134,6 +134,8 @@ export const pipelineRun = inngest.createFunction(
       multiVoice?: boolean;
       commentaryVoiceId?: string;
       hostId?: number;
+      audiobookMode?: boolean;
+      audiobookIntroText?: string;
     };
 
     const [jobConfig] = await db
@@ -145,6 +147,8 @@ export const pipelineRun = inngest.createFunction(
         atmosphereStyle: pipelineJobs.atmosphereStyle,
         commentaryVoiceId: pipelineJobs.commentaryVoiceId,
         hostId: pipelineJobs.hostId,
+        audiobookMode: pipelineJobs.audiobookMode,
+        audiobookIntroText: pipelineJobs.audiobookIntroText,
       })
       .from(pipelineJobs)
       .where(eq(pipelineJobs.id, jobId))
@@ -160,6 +164,8 @@ export const pipelineRun = inngest.createFunction(
     const effectiveAtmosphereStyle = atmosphereStyle || jobConfig?.atmosphereStyle || undefined;
     const effectiveCommentaryVoiceId = commentaryVoiceId || jobConfig?.commentaryVoiceId || undefined;
     const effectiveHostId = hostId ?? jobConfig?.hostId ?? undefined;
+    const effectiveAudiobookMode = audiobookMode ?? jobConfig?.audiobookMode ?? false;
+    const effectiveAudiobookIntroText = audiobookIntroText || jobConfig?.audiobookIntroText || undefined;
 
     // Look up host record if a hostId is set
     let effectiveHostRecord: HostRecord | null = null;
@@ -223,15 +229,53 @@ export const pipelineRun = inngest.createFunction(
       `${(textToProcess.length / 1000).toFixed(0)}K chars`
     );
 
+    // ── Step 1.5: Gutenberg cleanup (audiobook mode only) ─────────────
+    let cleanedTextToProcess = textToProcess;
+    if (effectiveAudiobookMode) {
+      cleanedTextToProcess = await step.run("clean-gutenberg", async () => {
+        await assertJobNotCancelled(jobId);
+        await updateJob(jobId, { currentStep: "clean-gutenberg", stepsLog });
+        const cleaned = await cleanGutenbergText(
+          textToProcess,
+          gutenbergMeta.title,
+          gutenbergMeta.author,
+          llmConfig,
+        );
+        // Persist the cleaned version as the canonical rawText
+        await updateBook(bookId, { rawText: cleaned });
+        return cleaned;
+      });
+      stepsLog = log(stepsLog, "clean-gutenberg", "ok", `${(cleanedTextToProcess.length / 1000).toFixed(0)}K chars after cleanup`);
+      await updateJob(jobId, { stepsLog });
+    }
+
     // ── Step 2: Segmentation ──────────────────────────────────────────
     const segments = await step.run("segmentation", async () => {
       await assertJobNotCancelled(jobId);
       await updateJob(jobId, { currentStep: "segmentation", stepsLog });
       await updateBook(bookId, { processingStage: "segmentation" });
 
+      if (effectiveAudiobookMode) {
+        // Audiobook mode: split by chapter headings, no AI segmentation needed
+        const chapters = splitIntoChapters(cleanedTextToProcess);
+        return chapters.map((c): EpisodeSegment => ({
+          episodeNumber: c.chapterNumber,
+          title: c.title,
+          chapterRef: c.title,
+          startMarker: c.text.slice(0, 60),
+          transcript: c.text,
+          sceneMood: "reflective",
+          atmospherePrompt: "",
+          segmentType: "exposition",
+          mustRead: false,
+          characters: [],
+          mostQuotedPassages: [],
+        }));
+      }
+
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength, effectiveSkipAtmosphere ? undefined : effectiveAtmosphereStyle);
+      return segmentBook(cleanedTextToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength, effectiveSkipAtmosphere ? undefined : effectiveAtmosphereStyle);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
@@ -297,7 +341,7 @@ export const pipelineRun = inngest.createFunction(
     });
 
     // ── Step 3b: Collect unique characters → character_voices ─────────
-    if (multiVoice) {
+    if (multiVoice && !effectiveAudiobookMode) {
     await step.run("collect-characters", async () => {
       await assertJobNotCancelled(jobId);
       const allChars = new Set<string>();
@@ -340,7 +384,7 @@ export const pipelineRun = inngest.createFunction(
         let introText = "";
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
-        if (!skipCommentary) {
+        if (!skipCommentary && !effectiveAudiobookMode) {
           try {
             commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, effectiveCommentaryPrompt);
           } catch (err) {
@@ -348,16 +392,31 @@ export const pipelineRun = inngest.createFunction(
           }
         }
 
-        try {
-          introText = await generateEpisodeIntro(seg.episodeNumber, seg.title, gutenbergMeta.title, gutenbergMeta.author, seg.transcript, llmConfig);
-        } catch (err) {
-          console.error(`[Pipeline] intro:ep${i + 1} error:`, err);
+        if (effectiveAudiobookMode) {
+          // Audiobook mode: episode 1 gets the brand announcement; others get nothing
+          if (i === 0) {
+            const template =
+              effectiveAudiobookIntroText ||
+              (await getSetting("AUDIOBOOK_BRAND_INTRO")) ||
+              "You're listening to {title} by {author}. A Strata Audiobook.";
+            introText = template
+              .replace(/\{title\}/g, gutenbergMeta.title)
+              .replace(/\{author\}/g, gutenbergMeta.author);
+          }
+        } else {
+          try {
+            introText = await generateEpisodeIntro(seg.episodeNumber, seg.title, gutenbergMeta.title, gutenbergMeta.author, seg.transcript, llmConfig);
+          } catch (err) {
+            console.error(`[Pipeline] intro:ep${i + 1} error:`, err);
+          }
         }
 
-        try {
-          abridgments = await generateAbridgments(seg, llmConfig, customInstructions);
-        } catch (err) {
-          console.error(`[Pipeline] abridgment:ep${i + 1} error:`, err);
+        if (!effectiveAudiobookMode) {
+          try {
+            abridgments = await generateAbridgments(seg, llmConfig, customInstructions);
+          } catch (err) {
+            console.error(`[Pipeline] abridgment:ep${i + 1} error:`, err);
+          }
         }
 
         await db.update(episodes).set({
@@ -372,15 +431,15 @@ export const pipelineRun = inngest.createFunction(
       });
     }
 
-    if (skipCommentary) {
-      stepsLog = log(stepsLog, "commentary", "skip", "Commentary generation skipped by user");
+    if (skipCommentary || effectiveAudiobookMode) {
+      stepsLog = log(stepsLog, "commentary", "skip", effectiveAudiobookMode ? "Audiobook mode — no commentary" : "Commentary generation skipped by user");
       await updateJob(jobId, { stepsLog });
     }
 
     await updateBook(bookId, { processingStage: "speaker_annotation" });
 
-    // ── Step 4a: Speaker annotation (multi-voice only) ────────────────
-    if (multiVoice) {
+    // ── Step 4a: Speaker annotation (multi-voice only, not audiobook mode) ───
+    if (multiVoice && !effectiveAudiobookMode) {
     for (let i = 0; i < segments.length; i++) {
       await assertJobNotCancelled(jobId);
       const seg = segments[i];
@@ -415,7 +474,11 @@ export const pipelineRun = inngest.createFunction(
     await updateJob(jobId, { stepsLog });
     await updateBook(bookId, { processingStage: "image_generation" });
 
-    // ── Step 4b: Episode artwork ──────────────────────────────────────
+    // ── Step 4b: Episode artwork (skip in audiobook mode) ─────────────
+    if (effectiveAudiobookMode) {
+      stepsLog = log(stepsLog, "images", "skip", "Audiobook mode — image generation skipped");
+      await updateJob(jobId, { stepsLog });
+    } else {
     const hasGeminiKey = await step.run("check-gemini-key", async () => {
       return !!(await getSetting("GEMINI_API_KEY"));
     });
@@ -463,6 +526,7 @@ export const pipelineRun = inngest.createFunction(
       stepsLog = log(stepsLog, "images", "ok", `${segments.length} episode images generated`);
       await updateJob(jobId, { stepsLog });
     }
+    } // end: !effectiveAudiobookMode (image generation)
 
     await updateBook(bookId, { processingStage: "audio_generation" });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 
 interface StepLog {
   step: string;
@@ -455,7 +456,8 @@ function estimateLlmCost(maxChars: number, provider: string, skipCommentary: boo
 }
 
 export default function PipelinePage() {
-  const [url, setUrl] = useState("");
+  const searchParams = useSearchParams();
+  const [url, setUrl] = useState(() => searchParams?.get("gutenbergUrl") ?? "");
   const [bookSearch, setBookSearch] = useState("");
   const [bookTopic, setBookTopic] = useState("");
   const [bookResults, setBookResults] = useState<{ id: number; title: string; author: string; subjects: string[]; bookshelves: string[]; coverUrl: string | null; downloadCount: number; gutenbergUrl: string }[]>([]);
@@ -498,6 +500,8 @@ export default function PipelinePage() {
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
   const [commentaryPrompt, setCommentaryPrompt] = useState("");
+  const [audiobookMode, setAudiobookMode] = useState(false);
+  const [audiobookIntroText, setAudiobookIntroText] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
@@ -807,13 +811,15 @@ export default function PipelinePage() {
           llmProvider,
           llmModel: llmModel || undefined,
           textOnly,
-          skipCommentary,
-          skipAtmosphere,
-          atmosphereStyle: atmosphereStyle.trim() || undefined,
-          multiVoice,
+          skipCommentary: audiobookMode ? true : skipCommentary,
+          skipAtmosphere: audiobookMode ? true : skipAtmosphere,
+          atmosphereStyle: audiobookMode ? undefined : atmosphereStyle.trim() || undefined,
+          multiVoice: audiobookMode ? false : multiVoice,
           episodeLength,
           customInstructions: customInstructions.trim() || undefined,
-          commentaryPrompt: commentaryPrompt.trim() || undefined,
+          commentaryPrompt: audiobookMode ? undefined : commentaryPrompt.trim() || undefined,
+          audiobookMode: audiobookMode || undefined,
+          audiobookIntroText: audiobookMode && audiobookIntroText.trim() ? audiobookIntroText.trim() : undefined,
         }),
       });
       const data = await res.json();
@@ -1855,8 +1861,50 @@ export default function PipelinePage() {
             </div>
           </div>
 
+          {/* Audiobook mode toggle */}
+          <div className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-4 space-y-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={audiobookMode}
+                onClick={() => setAudiobookMode((v) => !v)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${audiobookMode ? "bg-amber-500" : "bg-gray-600"}`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${audiobookMode ? "translate-x-5" : "translate-x-1"}`}
+                />
+              </button>
+              <div>
+                <span className="text-sm font-semibold text-amber-200">Audiobook mode</span>
+                <p className="text-sm text-amber-300/70">
+                  Narrate the full book as a straight audiobook — no episode commentary, no AI intros. The AI will strip Gutenberg boilerplate and split by chapter headings. A brand announcement plays at the start.
+                </p>
+              </div>
+            </div>
+
+            {audiobookMode && (
+              <div>
+                <label htmlFor="audiobookIntroText" className="block text-sm font-medium text-amber-200 mb-1">
+                  Brand announcement <span className="text-amber-300/60 font-normal">(optional — leave blank to use the setting default)</span>
+                </label>
+                <input
+                  id="audiobookIntroText"
+                  type="text"
+                  value={audiobookIntroText}
+                  onChange={(e) => setAudiobookIntroText(e.target.value)}
+                  placeholder="You're listening to {title} by {author}. A Strata Audiobook."
+                  className="w-full bg-gray-900 border border-amber-700/50 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus:border-amber-400 text-sm transition-colors"
+                />
+                <p className="mt-1.5 text-sm text-amber-300/60">
+                  Use <code className="bg-amber-950 px-1 rounded">{"{title}"}</code> and <code className="bg-amber-950 px-1 rounded">{"{author}"}</code> as placeholders.
+                </p>
+              </div>
+            )}
+          </div>
+
           {/* Skip commentary toggle */}
-          <div className="flex items-center gap-3">
+          <div className={`flex items-center gap-3 transition-opacity ${audiobookMode ? "opacity-30 pointer-events-none" : ""}`}>
             <button
               type="button"
               role="switch"
@@ -1877,7 +1925,7 @@ export default function PipelinePage() {
           </div>
 
           {/* Skip atmosphere toggle */}
-          <div className="flex items-center gap-3">
+          <div className={`flex items-center gap-3 transition-opacity ${audiobookMode ? "opacity-30 pointer-events-none" : ""}`}>
             <button
               type="button"
               role="switch"
@@ -1918,7 +1966,7 @@ export default function PipelinePage() {
           )}
 
           {/* Multi-voice toggle */}
-          <div className="flex items-center gap-3">
+          <div className={`flex items-center gap-3 transition-opacity ${audiobookMode ? "opacity-30 pointer-events-none" : ""}`}>
             <button
               type="button"
               role="switch"

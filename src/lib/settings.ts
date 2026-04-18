@@ -176,4 +176,20 @@ export const SETTING_KEYS = [
     category: "Podcast 2.0",
     isSecret: false,
   },
+  // ── Book Discovery ────────────────────────────────────────────────────────
+  {
+    key: "YOUTUBE_API_KEY",
+    label: "YouTube Data API v3 Key",
+    description: "Optional — used by Book Finder to check how many audiobook results exist on YouTube for each title. Without this, YouTube counts are estimated via search URL.",
+    category: "Book Discovery",
+    isSecret: true,
+  },
+  // ── Audiobook ─────────────────────────────────────────────────────────────
+  {
+    key: "AUDIOBOOK_BRAND_INTRO",
+    label: "Audiobook Brand Announcement",
+    description: "Default spoken intro prepended to audiobooks, e.g. \"You're listening to a Strata Audiobook!\" — use {title} and {author} as placeholders.",
+    category: "Audiobook",
+    isSecret: false,
+  },
 ] as const;
