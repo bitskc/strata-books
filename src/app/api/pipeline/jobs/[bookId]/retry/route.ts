@@ -34,20 +34,27 @@ export async function POST(
     );
   }
 
-  // Reset book + incomplete episodes back to processing state
+  // Reset book status to processing
   await db
     .update(books)
     .set({ status: "processing", processingStage: "queued", updatedAt: new Date() })
     .where(eq(books.id, bookId));
 
+  // Delete all non-ready episodes so the pipeline can re-insert them without hitting the unique
+  // (bookId, episodeNumber) constraint on insert-episodes
   await db
-    .update(episodes)
-    .set({ status: "pending", updatedAt: new Date() })
+    .delete(episodes)
     .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
 
-  // Look up maxChars and llmProvider from the most recent job for this book so retries use the same config
+  // Look up all config from the most recent job for this book so retries use the same settings
   const [prevJob] = await db
-    .select({ maxChars: pipelineJobs.maxChars, llmProvider: pipelineJobs.llmProvider })
+    .select({
+      maxChars: pipelineJobs.maxChars,
+      llmProvider: pipelineJobs.llmProvider,
+      llmModel: pipelineJobs.llmModel,
+      commentaryPrompt: pipelineJobs.commentaryPrompt,
+      customInstructions: pipelineJobs.customInstructions,
+    })
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
     .orderBy(desc(pipelineJobs.createdAt))
@@ -55,6 +62,9 @@ export async function POST(
 
   const maxChars = prevJob?.maxChars ?? null;
   const llmProvider = prevJob?.llmProvider ?? "anthropic";
+  const llmModel = prevJob?.llmModel ?? null;
+  const commentaryPrompt = prevJob?.commentaryPrompt ?? null;
+  const customInstructions = prevJob?.customInstructions ?? null;
 
   // Create a new job record for this retry
   const [job] = await db
@@ -66,13 +76,24 @@ export async function POST(
       stepsLog: [],
       maxChars,
       llmProvider,
+      llmModel,
+      commentaryPrompt,
+      customInstructions,
     })
     .returning({ id: pipelineJobs.id });
 
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId, jobId: job.id, ...(maxChars ? { maxChars } : {}), llmProvider },
+      data: {
+        bookId,
+        jobId: job.id,
+        ...(maxChars ? { maxChars } : {}),
+        llmProvider,
+        ...(llmModel ? { llmModel } : {}),
+        ...(commentaryPrompt ? { commentaryPrompt } : {}),
+        ...(customInstructions ? { customInstructions } : {}),
+      },
     });
   } catch {
     await db

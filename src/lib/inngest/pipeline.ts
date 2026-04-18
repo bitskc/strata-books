@@ -1,9 +1,9 @@
 import { inngest } from "@/lib/inngest/client";
 import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs, characterVoices } from "../../../shared/schema";
-import { eq, ne, and } from "drizzle-orm";
+import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -710,5 +710,429 @@ export const episodeRetryAudio = inngest.createFunction(
     });
 
     return { episodeId, status: audioUrlFull ? "ready" : "audio_error" };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Episode commentary regeneration — re-runs LLM commentary + abridgments for
+// a single episode without touching audio. Useful when you want to improve or
+// fix the commentary text after the initial pipeline run.
+// ---------------------------------------------------------------------------
+export const episodeRegenerateCommentary = inngest.createFunction(
+  {
+    id: "episode-regenerate-commentary",
+    triggers: [{ event: "episode/regenerate-commentary" }],
+    retries: 1,
+    timeouts: { finish: "10m" },
+  },
+  async ({ event, step }) => {
+    const { episodeId } = event.data as { episodeId: number };
+
+    // 1. Fetch the episode
+    const ep = await step.run("fetch-episode", async () => {
+      const [row] = await db
+        .select({
+          id: episodes.id,
+          bookId: episodes.bookId,
+          episodeNumber: episodes.episodeNumber,
+          title: episodes.title,
+          chapterRef: episodes.chapterRef,
+          transcript: episodes.transcript,
+          sceneMood: episodes.sceneMood,
+          atmospherePrompt: episodes.atmospherePrompt,
+          segmentType: episodes.segmentType,
+          mustRead: episodes.mustRead,
+          characters: episodes.characters,
+          mostQuotedPassages: episodes.mostQuotedPassages,
+          status: episodes.status,
+        })
+        .from(episodes)
+        .where(eq(episodes.id, episodeId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!ep || !ep.transcript) {
+      return { episodeId, error: "episode not found or missing transcript" };
+    }
+
+    // 2. Fetch book metadata
+    const book = await step.run("fetch-book", async () => {
+      const [row] = await db
+        .select({ title: books.title, author: books.author })
+        .from(books)
+        .where(eq(books.id, ep.bookId))
+        .limit(1);
+      return row ?? null;
+    });
+
+    if (!book) {
+      return { episodeId, error: "book not found" };
+    }
+
+    // 3. Fetch LLM config from the most recent job for this book
+    const jobConfig = await step.run("fetch-job-config", async () => {
+      const [row] = await db
+        .select({
+          llmProvider: pipelineJobs.llmProvider,
+          llmModel: pipelineJobs.llmModel,
+          commentaryPrompt: pipelineJobs.commentaryPrompt,
+          customInstructions: pipelineJobs.customInstructions,
+        })
+        .from(pipelineJobs)
+        .where(eq(pipelineJobs.bookId, ep.bookId))
+        .orderBy(desc(pipelineJobs.createdAt))
+        .limit(1);
+      return row ?? null;
+    });
+
+    const llmConfig: LLMConfig = {
+      provider: (jobConfig?.llmProvider as LLMConfig["provider"] | undefined) ?? "anthropic",
+      model: jobConfig?.llmModel ?? undefined,
+    };
+
+    // Build a minimal EpisodeSegment from stored episode data
+    const segment: EpisodeSegment = {
+      episodeNumber: ep.episodeNumber ?? 1,
+      title: ep.title ?? "",
+      chapterRef: ep.chapterRef ?? "",
+      startMarker: "",
+      sceneMood: ep.sceneMood ?? "",
+      atmospherePrompt: ep.atmospherePrompt ?? "",
+      segmentType: ep.segmentType ?? "exposition",
+      mustRead: ep.mustRead ?? false,
+      characters: ep.characters ? ep.characters.split(", ").filter(Boolean) : [],
+      mostQuotedPassages: ep.mostQuotedPassages ? ep.mostQuotedPassages.split("\n---\n").filter(Boolean) : [],
+      transcript: ep.transcript,
+    };
+
+    // 4. Generate commentary
+    const commentary = await step.run("generate-commentary", async () => {
+      try {
+        return await generateCommentary(
+          segment,
+          book.title ?? "",
+          book.author ?? "",
+          llmConfig,
+          jobConfig?.customInstructions ?? undefined,
+          jobConfig?.commentaryPrompt ?? undefined,
+        );
+      } catch (err) {
+        console.error(`[CommentaryRegen] commentary error ep=${episodeId}:`, err);
+        return "";
+      }
+    });
+
+    // 5. Generate abridgments
+    const abridgments = await step.run("generate-abridgments", async () => {
+      try {
+        return await generateAbridgments(segment, llmConfig, jobConfig?.customInstructions ?? undefined);
+      } catch (err) {
+        console.error(`[CommentaryRegen] abridgments error ep=${episodeId}:`, err);
+        return { standard: "", essentials: "", highlights: "" };
+      }
+    });
+
+    // 6. Persist results
+    await step.run("persist-results", async () => {
+      // Advance status: pending → commentary_done, audio_error → commentary_done,
+      // text_ready stays text_ready, ready stays ready (don't regress audio-done episodes)
+      const upstreamStatuses = ["pending", "audio_error", "error"];
+      const newStatus = upstreamStatuses.includes(ep.status ?? "")
+        ? "commentary_done"
+        : ep.status;
+
+      await db.update(episodes).set({
+        commentary,
+        transcriptStandard: abridgments.standard,
+        transcriptEssentials: abridgments.essentials,
+        transcriptHighlights: abridgments.highlights,
+        status: newStatus as typeof ep.status,
+        errorMessage: null,
+        updatedAt: new Date(),
+      }).where(eq(episodes.id, episodeId));
+    });
+
+    return { episodeId, status: "commentary_done" };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Pipeline extend — adds more chapters to an existing (partially) processed
+// book by segmenting addional text beyond what was already processed and
+// running full commentary + audio for the new episodes only.
+// ---------------------------------------------------------------------------
+export const pipelineExtend = inngest.createFunction(
+  {
+    id: "pipeline-extend",
+    triggers: [{ event: "pipeline/extend" }],
+    retries: 1,
+    timeouts: { finish: "2h" },
+    onFailure: async ({ event, error }: any) => {
+      const { jobId } = event.data as { jobId: number };
+      const message = error instanceof Error ? error.message : String(error ?? "Unknown failure");
+      await db.update(pipelineJobs).set({
+        status: "error",
+        errorMessage: message,
+        completedAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(pipelineJobs.id, jobId));
+    },
+  },
+  async ({ event, step }: any) => {
+    const {
+      bookId,
+      jobId,
+      startOffset,
+      newMaxChars,
+    } = event.data as {
+      bookId: number;
+      jobId: number;
+      startOffset: number;
+      newMaxChars: number;
+    };
+
+    // Fetch job config
+    const [jobRow] = await db
+      .select({
+        llmProvider: pipelineJobs.llmProvider,
+        llmModel: pipelineJobs.llmModel,
+        commentaryPrompt: pipelineJobs.commentaryPrompt,
+        customInstructions: pipelineJobs.customInstructions,
+      })
+      .from(pipelineJobs)
+      .where(eq(pipelineJobs.id, jobId))
+      .limit(1);
+
+    const llmConfig: LLMConfig = {
+      provider: (jobRow?.llmProvider as LLMConfig["provider"] | undefined) ?? "anthropic",
+      model: jobRow?.llmModel ?? undefined,
+    };
+
+    await updateJob(jobId, { status: "running", currentStep: "extend_ingest", startedAt: new Date() });
+
+    // ── Step 1: Fetch and slice book text ─────────────────────────────
+    const { textSlice, gutenbergTitle, gutenbergAuthor } = await step.run("extend-fetch-text", async () => {
+      const [book] = await db
+        .select({ rawText: books.rawText, title: books.title, author: books.author })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .limit(1);
+
+      if (!book?.rawText) throw new Error("Book raw text not found — run the initial pipeline first");
+
+      const end = newMaxChars < book.rawText.length ? newMaxChars : book.rawText.length;
+      const slice = book.rawText.slice(startOffset, end);
+      if (slice.length < 100) throw new Error(`Slice too short (${slice.length} chars) — nothing new to process`);
+
+      return {
+        textSlice: slice,
+        gutenbergTitle: book.title ?? "",
+        gutenbergAuthor: book.author ?? "",
+      };
+    });
+
+    await updateBook(bookId, { processingStage: "segmentation" });
+    await updateJob(jobId, { currentStep: "extend_segmentation" });
+
+    // ── Step 2: Segmentation ──────────────────────────────────────────
+    const newSegments = await step.run("extend-segmentation", async () => {
+      return segmentBook(
+        textSlice,
+        gutenbergTitle,
+        gutenbergAuthor,
+        llmConfig,
+        jobRow?.customInstructions ?? undefined,
+      );
+    });
+
+    // ── Step 3: Get current max episode number and offset new episodes ─
+    const startEpisodeNumber = await step.run("extend-get-max-episode", async () => {
+      const [row] = await db
+        .select({ maxEp: max(episodes.episodeNumber) })
+        .from(episodes)
+        .where(eq(episodes.bookId, bookId));
+      return (row?.maxEp ?? 0) + 1;
+    });
+
+    // Re-number new segments starting from the offset
+    (newSegments as EpisodeSegment[]).forEach((seg: EpisodeSegment, idx: number) => {
+      seg.episodeNumber = startEpisodeNumber + idx;
+    });
+
+    await updateJob(jobId, { currentStep: "extend_insert", totalEpisodes: newSegments.length });
+
+    // ── Step 4: Insert new episode records ────────────────────────────
+    const insertedNew = await step.run("extend-insert-episodes", async () => {
+      const result: Array<{ id: number; episodeNumber: number }> = [];
+      for (const seg of newSegments) {
+        const [ep] = await db
+          .insert(episodes)
+          .values({
+            bookId,
+            slug: `episode-${seg.episodeNumber}`,
+            title: seg.title,
+            episodeNumber: seg.episodeNumber,
+            chapterRef: seg.chapterRef,
+            transcript: seg.transcript,
+            sceneMood: seg.sceneMood,
+            atmospherePrompt: seg.atmospherePrompt,
+            segmentType: seg.segmentType,
+            mustRead: seg.mustRead,
+            characters: seg.characters.join(", "),
+            mostQuotedPassages: seg.mostQuotedPassages.join("\n---\n"),
+            status: "pending",
+          })
+          .returning({ id: episodes.id, episodeNumber: episodes.episodeNumber });
+        result.push(ep);
+      }
+      return result;
+    });
+
+    await updateJob(jobId, { currentStep: "extend_commentary" });
+
+    // ── Step 5: Commentary + abridgments for new episodes ─────────────
+    for (let i = 0; i < newSegments.length; i++) {
+      const seg = newSegments[i];
+      const { id: episodeId } = insertedNew[i];
+
+      await step.run(`extend-commentary-${i + 1}`, async () => {
+        await updateJob(jobId, { currentStep: `extend_commentary:${i + 1}/${newSegments.length}`, episodesDone: i });
+
+        let commentary = "";
+        let abridgments = { standard: "", essentials: "", highlights: "" };
+
+        try {
+          commentary = await generateCommentary(
+            seg,
+            gutenbergTitle,
+            gutenbergAuthor,
+            llmConfig,
+            jobRow?.customInstructions ?? undefined,
+            jobRow?.commentaryPrompt ?? undefined,
+          );
+        } catch (err) {
+          console.error(`[Extend] commentary:ep${i + 1} error:`, err);
+        }
+
+        try {
+          abridgments = await generateAbridgments(seg, llmConfig, jobRow?.customInstructions ?? undefined);
+        } catch (err) {
+          console.error(`[Extend] abridgments:ep${i + 1} error:`, err);
+        }
+
+        await db.update(episodes).set({
+          commentary,
+          transcriptStandard: abridgments.standard,
+          transcriptEssentials: abridgments.essentials,
+          transcriptHighlights: abridgments.highlights,
+          status: "commentary_done",
+          updatedAt: new Date(),
+        }).where(eq(episodes.id, episodeId));
+      });
+    }
+
+    await updateJob(jobId, { currentStep: "extend_audio" });
+    await updateBook(bookId, { processingStage: "audio_generation" });
+
+    // ── Step 6: Audio for new episodes ────────────────────────────────
+    const elevenLabsKey = await step.run("extend-check-elevenlabs-key", async () => {
+      return !!(await getSetting("ELEVENLABS_API_KEY"));
+    });
+
+    if (elevenLabsKey) {
+      for (let i = 0; i < insertedNew.length; i++) {
+        const { id: episodeId } = insertedNew[i];
+        const seg = newSegments[i];
+
+        await step.run(`extend-audio-${i + 1}`, async () => {
+          await updateJob(jobId, { currentStep: `extend_audio:${i + 1}/${newSegments.length}`, episodesDone: i });
+
+          let narrationUrl: string | null = null;
+          let atmosphereUrl: string | null = null;
+          let audioUrlFull: string | null = null;
+          let durationSeconds: number | null = null;
+          let durationNarrationSecs: number | null = null;
+          let durationCommentarySecs: number | null = null;
+
+          const [ep] = await db.select({ commentary: episodes.commentary }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
+          const [book] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
+
+          let audioErrorMessage: string | null = null;
+          try {
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
+              seg.transcript,
+              ep?.commentary || "",
+              bookId,
+              episodeId,
+              book?.voiceId ?? undefined,
+            ));
+          } catch (err) {
+            console.error(`[Extend] narration:ep${i + 1} error:`, err);
+            audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
+          }
+
+          try {
+            ({ atmosphereUrl } = await generateEpisodeAtmosphere(seg.atmospherePrompt, bookId, episodeId));
+          } catch (err) {
+            console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
+            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          }
+
+          if (narrationUrl && atmosphereUrl) {
+            try {
+              audioUrlFull = await mixEpisodeAudio(narrationUrl, atmosphereUrl, bookId, episodeId);
+            } catch (err) {
+              console.error(`[Extend] mix:ep${i + 1} error:`, err);
+              audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else if (!audioErrorMessage) {
+            audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
+          }
+
+          if (audioUrlFull) {
+            try {
+              durationSeconds = await getAudioDuration(audioUrlFull);
+            } catch { /* non-fatal */ }
+          }
+
+          await db.update(episodes).set({
+            audioUrlNarration: narrationUrl,
+            audioUrlAtmosphere: atmosphereUrl,
+            audioUrlFull,
+            durationSeconds,
+            durationNarrationSecs,
+            durationCommentarySecs,
+            status: audioUrlFull ? "ready" : "audio_error",
+            errorMessage: audioUrlFull ? null : audioErrorMessage,
+            publishedAt: audioUrlFull ? new Date() : null,
+            updatedAt: new Date(),
+          }).where(eq(episodes.id, episodeId));
+        });
+      }
+    }
+
+    // ── Done ──────────────────────────────────────────────────────────
+    // Update book totalEpisodes by recount
+    await step.run("extend-finalize", async () => {
+      const [cnt] = await db
+        .select({ total: max(episodes.episodeNumber) })
+        .from(episodes)
+        .where(eq(episodes.bookId, bookId));
+
+      await updateBook(bookId, {
+        totalEpisodes: cnt?.total ?? newSegments.length,
+        processingStage: "complete",
+        status: "ready",
+      });
+      await updateJob(jobId, {
+        status: "done",
+        currentStep: "complete",
+        episodesDone: newSegments.length,
+        completedAt: new Date(),
+      });
+    });
+
+    return { bookId, newEpisodesAdded: newSegments.length, startEpisodeNumber };
   }
 );

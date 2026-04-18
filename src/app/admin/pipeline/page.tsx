@@ -504,10 +504,20 @@ export default function PipelinePage() {
   const [editLlmModelsLoading, setEditLlmModelsLoading] = useState(false);
   const [retryingEpisode, setRetryingEpisode] = useState<number | null>(null);
   const [episodeRetryError, setEpisodeRetryError] = useState<string | null>(null);
+  const [regenCommentaryEpisode, setRegenCommentaryEpisode] = useState<number | null>(null);
+  const [regenCommentaryError, setRegenCommentaryError] = useState<string | null>(null);
   const [expandedEpisode, setExpandedEpisode] = useState<number | null>(null);
   const [editingEpisodeField, setEditingEpisodeField] = useState<{ id: number; field: "transcript" | "commentary" } | null>(null);
   const [episodeEditValue, setEpisodeEditValue] = useState("");
   const [savingEpisodeText, setSavingEpisodeText] = useState(false);
+  // Bulk + extend actions
+  const [bulkAudioing, setBulkAudioing] = useState<number | null>(null);
+  const [bulkCommentarying, setBulkCommentarying] = useState<number | null>(null);
+  const [bulkActionError, setBulkActionError] = useState<string | null>(null);
+  const [extending, setExtending] = useState<number | null>(null);
+  const [extendError, setExtendError] = useState<string | null>(null);
+  const [showExtendPanel, setShowExtendPanel] = useState<number | null>(null);
+  const [extendMaxCharsInput, setExtendMaxCharsInput] = useState("");
   const [triggerResult, setTriggerResult] = useState<{
     success?: boolean;
     error?: string;
@@ -962,6 +972,86 @@ export default function PipelinePage() {
       // ignore — user can retry
     } finally {
       setSavingEpisodeText(false);
+    }
+  }
+
+  async function handleEpisodeRegenerateCommentary(episodeId: number) {
+    setRegenCommentaryEpisode(episodeId);
+    setRegenCommentaryError(null);
+    try {
+      const res = await fetch(`/api/pipeline/episodes/${episodeId}/regenerate-commentary`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setRegenCommentaryError(data.error ?? `Request failed (${res.status})`);
+      }
+    } catch {
+      setRegenCommentaryError("Could not reach server.");
+    } finally {
+      setRegenCommentaryEpisode(null);
+      if (expandedJob != null) fetchJobDetail(expandedJob);
+    }
+  }
+
+  async function handleBulkAudio(bookId: number) {
+    setBulkAudioing(bookId);
+    setBulkActionError(null);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/bulk-audio`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkActionError(data.error ?? `Bulk audio failed (${res.status})`);
+      }
+    } catch {
+      setBulkActionError("Could not reach server.");
+    } finally {
+      setBulkAudioing(null);
+      if (expandedJob != null) fetchJobDetail(expandedJob);
+    }
+  }
+
+  async function handleBulkCommentary(bookId: number) {
+    setBulkCommentarying(bookId);
+    setBulkActionError(null);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/bulk-commentary`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkActionError(data.error ?? `Bulk commentary failed (${res.status})`);
+      }
+    } catch {
+      setBulkActionError("Could not reach server.");
+    } finally {
+      setBulkCommentarying(null);
+    }
+  }
+
+  async function handleExtend(bookId: number, newMaxCharsStr: string) {
+    const newMaxChars = parseInt(newMaxCharsStr, 10);
+    if (isNaN(newMaxChars) || newMaxChars <= 0) {
+      setExtendError("Enter a valid character count.");
+      return;
+    }
+    setExtending(bookId);
+    setExtendError(null);
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${bookId}/extend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newMaxChars }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setExtendError(data.error ?? `Extend failed (${res.status})`);
+      } else {
+        setShowExtendPanel(null);
+        setExtendMaxCharsInput("");
+        fetchJobs();
+        setExpandedJob(bookId);
+      }
+    } catch {
+      setExtendError("Could not reach server.");
+    } finally {
+      setExtending(null);
     }
   }
 
@@ -2067,6 +2157,74 @@ export default function PipelinePage() {
                             <span className="ml-2 text-xs font-normal text-red-400">({jobDetail.failedAudioCount} need audio)</span>
                           )}
                         </h3>
+
+                        {/* Bulk actions bar */}
+                        <div className="flex items-center gap-3 flex-wrap mb-3 pb-3 border-b border-gray-700">
+                          {(jobDetail.failedAudioCount ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleBulkAudio(job.bookId)}
+                              disabled={bulkAudioing === job.bookId}
+                              className="text-xs font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50 transition-colors"
+                            >
+                              {bulkAudioing === job.bookId ? "Queueing…" : `↻ Retry all audio (${jobDetail.failedAudioCount})`}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleBulkCommentary(job.bookId)}
+                            disabled={bulkCommentarying === job.bookId}
+                            className="text-xs font-semibold text-purple-400 hover:text-purple-300 disabled:opacity-50 transition-colors"
+                          >
+                            {bulkCommentarying === job.bookId ? "Queueing…" : "↻ Redo all commentary"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setShowExtendPanel(showExtendPanel === job.bookId ? null : job.bookId); setExtendError(null); setExtendMaxCharsInput(""); }}
+                            className="text-xs font-semibold text-green-400 hover:text-green-300 transition-colors"
+                          >
+                            ➕ Add more chapters…
+                          </button>
+                          {bulkActionError && (
+                            <span className="text-xs text-red-400">{bulkActionError}</span>
+                          )}
+                        </div>
+
+                        {/* Extend panel */}
+                        {showExtendPanel === job.bookId && (
+                          <div className="mb-4 p-3 bg-gray-800/60 border border-gray-700 rounded space-y-2">
+                            <p className="text-xs text-gray-300">
+                              Process additional text beyond what was already done. Enter the new total character limit (must be greater than the current one).
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                value={extendMaxCharsInput}
+                                onChange={(e) => setExtendMaxCharsInput(e.target.value)}
+                                placeholder="e.g. 200000"
+                                className="w-36 bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-green-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleExtend(job.bookId, extendMaxCharsInput)}
+                                disabled={extending === job.bookId}
+                                className="text-sm font-semibold text-green-400 hover:text-green-300 disabled:opacity-50 transition-colors"
+                              >
+                                {extending === job.bookId ? "Queuing…" : "▶ Extend"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowExtendPanel(null); setExtendError(null); }}
+                                className="text-xs text-gray-400 hover:text-gray-200 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            {extendError && <p className="text-xs text-red-400">{extendError}</p>}
+                          </div>
+                        )}
+
                         {episodeRetryError && (
                           <p className="mb-2 text-xs text-red-400">{episodeRetryError}</p>
                         )}
@@ -2220,9 +2378,19 @@ export default function PipelinePage() {
                                               )}
                                             </div>
 
-                                            {/* Retry button inside detail panel (prominent) */}
-                                            {needsAudioRetry && (
-                                              <div className="flex items-center gap-3 pt-1 border-t border-gray-700">
+                                            {/* Action buttons inside detail panel */}
+                                            <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-gray-700">
+                                              {ep.transcript && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleEpisodeRegenerateCommentary(ep.id)}
+                                                  disabled={regenCommentaryEpisode === ep.id}
+                                                  className="text-sm font-semibold text-purple-400 hover:text-purple-300 disabled:opacity-50 transition-colors"
+                                                >
+                                                  {regenCommentaryEpisode === ep.id ? "Queueing…" : "↻ Regenerate commentary"}
+                                                </button>
+                                              )}
+                                              {needsAudioRetry && (
                                                 <button
                                                   type="button"
                                                   onClick={() => handleEpisodeRetry(ep.id)}
@@ -2231,9 +2399,11 @@ export default function PipelinePage() {
                                                 >
                                                   {retryingEpisode === ep.id ? "Queuing retry…" : "↻ Retry audio generation"}
                                                 </button>
-                                                <span className="text-xs text-gray-500">Re-generates narration, atmosphere, and mix for this episode.</span>
-                                              </div>
-                                            )}
+                                              )}
+                                              {regenCommentaryError && regenCommentaryEpisode === null && (
+                                                <span className="text-xs text-red-400">{regenCommentaryError}</span>
+                                              )}
+                                            </div>
                                           </div>
                                         </td>
                                       </tr>
