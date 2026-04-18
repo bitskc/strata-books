@@ -2182,14 +2182,16 @@ export default function PipelinePage() {
           <div className="divide-y divide-gray-700">
             {jobs.map((job) => (
               <div key={job.jobId}>
-                <button
-                  className="w-full text-left px-6 py-4 hover:bg-gray-700/30 transition-colors"
-                  onClick={() =>
-                    setExpandedJob(
-                      expandedJob === job.bookId ? null : job.bookId
-                    )
-                  }
-                >
+                <div className="flex items-center gap-0">
+                  {/* Expand/collapse toggle — takes up most of the row */}
+                  <button
+                    className="flex-1 text-left px-6 py-4 hover:bg-gray-700/30 transition-colors"
+                    onClick={() =>
+                      setExpandedJob(
+                        expandedJob === job.bookId ? null : job.bookId
+                      )
+                    }
+                  >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <span className="text-gray-100 text-sm font-medium">
@@ -2230,7 +2232,17 @@ export default function PipelinePage() {
                       ✗ {job.errorMessage}
                     </p>
                   )}
-                </button>
+                  </button>
+                  {/* Direct link to book detail page */}
+                  <a
+                    href={`/admin/books/${job.bookId}`}
+                    className="flex-shrink-0 px-4 py-4 text-sm text-blue-400 hover:text-blue-300 hover:bg-gray-700/30 transition-colors border-l border-gray-700 h-full flex items-center"
+                    title="Open book detail"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    Open →
+                  </a>
+                </div>
 
                 {/* Actions for active jobs (running / pending / paused) */}
                 {(job.jobStatus === "running" || job.jobStatus === "pending" || job.jobStatus === "paused") && (
