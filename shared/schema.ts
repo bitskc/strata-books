@@ -10,6 +10,7 @@ import {
   pgEnum,
   uuid,
   unique,
+  real,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -22,6 +23,20 @@ export const pipelineStatusEnum = pgEnum("pipeline_status", [
   "done",
   "error",
 ]);
+
+export const hosts = pgTable("hosts", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+  description: text("description"),
+  voiceId: varchar("voice_id", { length: 255 }).notNull(),
+  stability: real("stability").notNull().default(0.3),
+  similarityBoost: real("similarity_boost").notNull().default(0.75),
+  style: real("style").notNull().default(0.6),
+  useSpeakerBoost: boolean("use_speaker_boost").notNull().default(true),
+  samplePreviewUrl: text("sample_preview_url"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -62,6 +77,7 @@ export const books = pgTable("books", {
   isSleepRated: boolean("is_sleep_rated").notNull().default(false),
   voiceId: varchar("voice_id", { length: 255 }),
   commentaryVoiceId: varchar("commentary_voice_id", { length: 255 }),
+  hostId: integer("host_id").references(() => hosts.id, { onDelete: "set null" }),
   totalEpisodes: integer("total_episodes").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -151,6 +167,7 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   skipAtmosphere: boolean("skip_atmosphere").notNull().default(false),
   atmosphereStyle: text("atmosphere_style"),
   commentaryVoiceId: varchar("commentary_voice_id", { length: 255 }),
+  hostId: integer("host_id").references(() => hosts.id, { onDelete: "set null" }),
   episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   llmModel: varchar("llm_model", { length: 100 }),
@@ -169,13 +186,19 @@ export const usersRelations = relations(users, ({ many }) => ({
   chatMessages: many(chatMessages),
 }));
 
-export const booksRelations = relations(books, ({ many }) => ({
+export const booksRelations = relations(books, ({ many, one }) => ({
   episodes: many(episodes),
   characterVoices: many(characterVoices),
   userProgress: many(userProgress),
   notes: many(notes),
   highlights: many(highlights),
   chatThreads: many(chatThreads),
+  pipelineJobs: many(pipelineJobs),
+  host: one(hosts, { fields: [books.hostId], references: [hosts.id] }),
+}));
+
+export const hostsRelations = relations(hosts, ({ many }) => ({
+  books: many(books),
   pipelineJobs: many(pipelineJobs),
 }));
 
@@ -190,6 +213,7 @@ export const episodesRelations = relations(episodes, ({ one, many }) => ({
 
 export const pipelineJobsRelations = relations(pipelineJobs, ({ one }) => ({
   book: one(books, { fields: [pipelineJobs.bookId], references: [books.id] }),
+  host: one(hosts, { fields: [pipelineJobs.hostId], references: [hosts.id] }),
 }));
 
 export const characterVoicesRelations = relations(characterVoices, ({ one }) => ({

@@ -24,6 +24,28 @@ async function getNarratorVoiceId(): Promise<string> {
 const ELEVENLABS_MAX_CHARS = 9500;
 
 /**
+ * Voice settings for ElevenLabs TTS — maps 1:1 to the API's voice_settings object.
+ */
+export interface HostVoiceSettings {
+  stability: number;
+  similarityBoost: number;
+  style: number;
+  useSpeakerBoost: boolean;
+}
+
+/** Full host record — voice settings plus the ElevenLabs voice ID. */
+export interface HostRecord extends HostVoiceSettings {
+  voiceId: string;
+}
+
+export const DEFAULT_HOST_VOICE_SETTINGS: HostVoiceSettings = {
+  stability: 0.3,
+  similarityBoost: 0.75,
+  style: 0.6,
+  useSpeakerBoost: true,
+};
+
+/**
  * Split text into chunks ≤ ELEVENLABS_MAX_CHARS, breaking at sentence boundaries.
  */
 function splitTextForTTS(text: string): string[] {
@@ -107,11 +129,13 @@ export async function generateSpeech(
 async function generateSpeechHost(
   text: string,
   voiceId?: string,
-  modelId: string = "eleven_multilingual_v2"
+  modelId: string = "eleven_multilingual_v2",
+  settings?: HostVoiceSettings
 ): Promise<Buffer> {
   const apiKey = await getApiKey();
   if (!voiceId) voiceId = await getNarratorVoiceId();
   const chunks = splitTextForTTS(text);
+  const { stability, similarityBoost, style, useSpeakerBoost } = settings ?? DEFAULT_HOST_VOICE_SETTINGS;
 
   const buffers: Buffer[] = [];
   for (let ci = 0; ci < chunks.length; ci++) {
@@ -130,10 +154,10 @@ async function generateSpeechHost(
         model_id: modelId,
         // More expressive / conversational: higher style, lower stability
         voice_settings: {
-          stability: 0.3,
-          similarity_boost: 0.75,
-          style: 0.6,
-          use_speaker_boost: true,
+          stability,
+          similarity_boost: similarityBoost,
+          style,
+          use_speaker_boost: useSpeakerBoost,
         },
       }),
       signal: AbortSignal.timeout(120_000),
@@ -228,6 +252,7 @@ export async function generateEpisodeNarration(
   voiceId?: string,
   introText?: string,
   commentaryVoiceId?: string,
+  hostSettings?: HostVoiceSettings,
 ): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; durationIntroSecs: number }> {
   const hostVoiceId = commentaryVoiceId || voiceId;
   console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c intro=${introText?.length ?? 0}c`);
@@ -236,7 +261,7 @@ export async function generateEpisodeNarration(
   let introBuffer: Buffer | null = null;
   if (introText && introText.trim()) {
     const t0 = Date.now();
-    introBuffer = await generateSpeechHost(introText, hostVoiceId);
+    introBuffer = await generateSpeechHost(introText, hostVoiceId, undefined, hostSettings);
     console.log(`[ElevenLabs] intro speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${introBuffer.length} bytes`);
   }
 
@@ -247,7 +272,7 @@ export async function generateEpisodeNarration(
 
   // 3. Commentary (host voice + conversational settings)
   const t2 = Date.now();
-  const commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId);
+  const commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId, undefined, hostSettings);
   console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
 
   // Assemble: [intro?][0.5s pause][narration][1.5s pause][commentary]

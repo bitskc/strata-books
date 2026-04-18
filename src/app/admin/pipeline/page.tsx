@@ -466,6 +466,8 @@ export default function PipelinePage() {
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
   const [commentaryVoiceId, setCommentaryVoiceId] = useState("");
+  const [hostId, setHostId] = useState<number | null>(null);
+  const [pipelineHosts, setPipelineHosts] = useState<{ id: number; name: string; description: string | null }[]>([]);
   const [voiceSearch, setVoiceSearch] = useState("");
   const [voiceDropdownOpen, setVoiceDropdownOpen] = useState(false);
   const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
@@ -563,6 +565,18 @@ export default function PipelinePage() {
       setVoicesError("Failed to connect to voices API.");
     } finally {
       setVoicesLoading(false);
+    }
+  }, []);
+
+  const fetchPipelineHosts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/hosts");
+      if (res.ok) {
+        const data = await res.json();
+        setPipelineHosts(Array.isArray(data) ? data : []);
+      }
+    } catch {
+      // non-critical
     }
   }, []);
 
@@ -713,6 +727,7 @@ export default function PipelinePage() {
     fetchVoices();
     fetchQuota();
     fetchLlmProviders();
+    fetchPipelineHosts();
     pollingRef.current = setInterval(fetchJobs, 5000);
 
     // Stop polling when tab is backgrounded; resume when it becomes visible again
@@ -732,7 +747,7 @@ export default function PipelinePage() {
       if (pollingRef.current) clearInterval(pollingRef.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchJobs, fetchVoices, fetchQuota, fetchLlmProviders]);
+  }, [fetchJobs, fetchVoices, fetchQuota, fetchLlmProviders, fetchPipelineHosts]);
 
   // Stop polling when no active/pending jobs remain
   useEffect(() => {
@@ -788,6 +803,7 @@ export default function PipelinePage() {
           maxChars: maxChars || undefined,
           voiceId: voiceId || undefined,
           commentaryVoiceId: commentaryVoiceId || undefined,
+          hostId: hostId ?? undefined,
           llmProvider,
           llmModel: llmModel || undefined,
           textOnly,
@@ -1590,6 +1606,32 @@ export default function PipelinePage() {
               <p className="mt-1.5 text-sm text-gray-400">Leave blank to use the default narrator voice.</p>
             )}
           </div>
+
+          {/* Host selector */}
+          {pipelineHosts.length > 0 && (
+            <div>
+              <label htmlFor="hostSelect" className="block text-sm font-medium text-gray-300 mb-1">
+                Host <span className="text-gray-500 font-normal">(optional)</span>
+              </label>
+              <select
+                id="hostSelect"
+                value={hostId ?? ""}
+                onChange={(e) => setHostId(e.target.value ? Number(e.target.value) : null)}
+                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2.5 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+              >
+                <option value="">No host — use commentary voice setting</option>
+                {pipelineHosts.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}{h.description ? ` — ${h.description}` : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-sm text-gray-400">
+                Selects a saved host profile (voice + settings) for intros and commentary. Overrides the commentary voice field above.{" "}
+                <a href="/admin/hosts" className="text-blue-400 hover:underline">Manage hosts ↗</a>
+              </p>
+            </div>
+          )}
 
           {/* Commentary / host voice picker */}
           <div>
