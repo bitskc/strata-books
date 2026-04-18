@@ -471,6 +471,9 @@ export default function PipelinePage() {
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const [ttsPreviewLoading, setTtsPreviewLoading] = useState<string | null>(null);
   const [showFullBookConfirm, setShowFullBookConfirm] = useState(false);
+  const [bookCharCount, setBookCharCount] = useState<number | null>(null);
+  const [bookCharCountLoading, setBookCharCountLoading] = useState(false);
+  const bookCharFetchRef = useRef<AbortController | null>(null);
   const voiceDropdownRef = useRef<HTMLDivElement>(null);
   const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null; description: string | null; own: boolean }[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
@@ -747,6 +750,26 @@ export default function PipelinePage() {
       return () => clearInterval(t);
     }
   }, [expandedJob, fetchJobDetail]);
+
+  // Auto-fetch book char count when "Full book" scope is selected and URL is set
+  useEffect(() => {
+    if (maxChars !== 0 || !url.trim()) {
+      setBookCharCount(null);
+      setBookCharCountLoading(false);
+      if (bookCharFetchRef.current) { bookCharFetchRef.current.abort(); bookCharFetchRef.current = null; }
+      return;
+    }
+    const ctrl = new AbortController();
+    bookCharFetchRef.current = ctrl;
+    setBookCharCount(null);
+    setBookCharCountLoading(true);
+    fetch(`/api/pipeline/book-chars?gutenbergUrl=${encodeURIComponent(url.trim())}`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((data) => { if (typeof data.charCount === "number") setBookCharCount(data.charCount); })
+      .catch(() => { /* aborted or network error — silently ignore */ })
+      .finally(() => { setBookCharCountLoading(false); bookCharFetchRef.current = null; });
+    return () => { ctrl.abort(); };
+  }, [maxChars, url]);
 
   async function handleTrigger(e: React.FormEvent) {
     e.preventDefault();
@@ -1623,7 +1646,33 @@ export default function PipelinePage() {
                 </div>
               )}
               {maxChars === 0 && (
-                <p className="text-sm text-amber-300">Full book — character estimate unavailable until text is ingested.</p>
+                <div className="text-sm text-gray-400">
+                  {bookCharCountLoading ? (
+                    <span className="text-gray-500 animate-pulse">Fetching book size…</span>
+                  ) : bookCharCount !== null ? (
+                    <>
+                      <span className="text-gray-300 font-medium">
+                        Est. ~{Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)).toLocaleString()} chars
+                      </span>{" "}
+                      for this job ({skipCommentary ? "transcript only" : "transcript + commentary"}) — full book ({bookCharCount.toLocaleString()} chars).{" "}
+                      {ttsQuota.characterLimit > 0 && (
+                        <span>
+                          {ttsQuota.characterCount + Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)) > ttsQuota.characterLimit ? (
+                            <span className="text-red-400 font-medium">
+                              Exceeds remaining quota by ~{(ttsQuota.characterCount + Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)) - ttsQuota.characterLimit).toLocaleString()} chars.
+                            </span>
+                          ) : (
+                            <span className="text-gray-500">
+                              {(ttsQuota.characterLimit - ttsQuota.characterCount).toLocaleString()} chars remaining after.
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-amber-300">Enter a Gutenberg URL above to estimate quota usage for the full book.</span>
+                  )}
+                </div>
               )}
               {ttsQuota.nextResetUnix && (
                 <p className="text-sm text-gray-500">
@@ -1634,11 +1683,12 @@ export default function PipelinePage() {
           )}
 
           {/* LLM cost estimate */}
-          {maxChars > 0 && (
+          {(maxChars > 0 || (maxChars === 0 && bookCharCount !== null)) && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-1">
               <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
               {(() => {
-                const est = estimateLlmCost(maxChars, llmProvider, skipCommentary);
+                const chars = maxChars > 0 ? maxChars : (bookCharCount ?? 0);
+                const est = estimateLlmCost(chars, llmProvider, skipCommentary);
                 return (
                   <div className="text-sm text-gray-400">
                     <span className="text-gray-300 font-medium">
@@ -1657,10 +1707,16 @@ export default function PipelinePage() {
               })()}
             </div>
           )}
-          {maxChars === 0 && (
+          {maxChars === 0 && bookCharCountLoading && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3">
               <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
-              <p className="text-sm text-amber-300">Full book — token estimate unavailable until text is ingested.</p>
+              <p className="text-sm text-gray-500 animate-pulse">Fetching book size…</p>
+            </div>
+          )}
+          {maxChars === 0 && !bookCharCountLoading && bookCharCount === null && (
+            <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3">
+              <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
+              <p className="text-sm text-amber-300">Enter a Gutenberg URL above to see the full-book estimate.</p>
             </div>
           )}
 
