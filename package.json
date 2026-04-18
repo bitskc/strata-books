@@ -17,7 +17,8 @@
     "supabase:push": "supabase db reset --local",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/e2e-test.mjs"
+    "test:e2e": "node scripts/e2e-test.mjs",
+    "test:e2e:admin": "node scripts/e2e-admin-test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.88.0",
