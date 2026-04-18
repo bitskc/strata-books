@@ -486,6 +486,8 @@ export default function PipelinePage() {
   const [submitting, setSubmitting] = useState(false);
   const [textOnly, setTextOnly] = useState(false);
   const [skipCommentary, setSkipCommentary] = useState(false);
+  const [skipAtmosphere, setSkipAtmosphere] = useState(false);
+  const [atmosphereStyle, setAtmosphereStyle] = useState("");
   const [multiVoice, setMultiVoice] = useState(false);
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
@@ -765,6 +767,8 @@ export default function PipelinePage() {
           llmModel: llmModel || undefined,
           textOnly,
           skipCommentary,
+          skipAtmosphere,
+          atmosphereStyle: atmosphereStyle.trim() || undefined,
           multiVoice,
           episodeLength,
           customInstructions: customInstructions.trim() || undefined,
@@ -1748,6 +1752,47 @@ export default function PipelinePage() {
               </p>
             </div>
           </div>
+
+          {/* Skip atmosphere toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={skipAtmosphere}
+              onClick={() => setSkipAtmosphere((v) => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${skipAtmosphere ? "bg-blue-500" : "bg-gray-600"}`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${skipAtmosphere ? "translate-x-5" : "translate-x-1"}`}
+              />
+            </button>
+            <div>
+              <span className="text-sm font-medium text-gray-100">Skip atmosphere</span>
+              <p className="text-sm text-gray-400">
+                Disable ambient background audio entirely. Narration becomes the full track.
+              </p>
+            </div>
+          </div>
+
+          {/* Atmosphere style */}
+          {!skipAtmosphere && (
+            <div>
+              <label htmlFor="atmosphereStyle" className="block text-sm font-medium text-gray-300 mb-1">
+                Atmosphere style <span className="text-gray-500 font-normal">(optional)</span>
+              </label>
+              <input
+                id="atmosphereStyle"
+                type="text"
+                value={atmosphereStyle}
+                onChange={(e) => setAtmosphereStyle(e.target.value)}
+                placeholder="e.g. soft piano only, nature sounds, no percussion…"
+                className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-sm transition-colors"
+              />
+              <p className="mt-1.5 text-sm text-gray-400">
+                Guide the style of ambient sounds generated for each episode. Applied to every atmosphere prompt.
+              </p>
+            </div>
+          )}
 
           {/* Multi-voice toggle */}
           <div className="flex items-center gap-3">

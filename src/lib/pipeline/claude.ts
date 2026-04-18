@@ -70,13 +70,16 @@ const EPISODE_LENGTH_CONFIG: Record<EpisodeLength, { minutes: string; words: str
 // Prompts
 // ---------------------------------------------------------------------------
 
-function buildSegmentationPrompt(episodeLength: EpisodeLength = "long"): string {
+function buildSegmentationPrompt(episodeLength: EpisodeLength = "long", atmosphereStyle?: string): string {
   const cfg = EPISODE_LENGTH_CONFIG[episodeLength];
+  const atmosphereLine = atmosphereStyle
+    ? `\nAtmosphere style for this book: ${atmosphereStyle}. All atmospherePrompt values must reflect this style.`
+    : "";
   return `You are segmenting a classic novel into ${cfg.minutes} minute listening episodes for an audio platform.
 
 Given the book text, identify natural episode breaks (chapter or scene boundaries).
 Each episode should cover roughly ${cfg.words} words (${cfg.minutes} min at 180 wpm).
-${cfg.guidance}
+${cfg.guidance}${atmosphereLine}
 
 For EACH episode return a JSON object with these fields ONLY — do NOT include the episode text itself:
 - episodeNumber: integer starting at 1
@@ -168,6 +171,7 @@ export async function segmentBook(
   llmConfig: LLMConfig = DEFAULT_CONFIG,
   customInstructions?: string,
   episodeLength: EpisodeLength = "long",
+  atmosphereStyle?: string,
 ): Promise<EpisodeSegment[]> {
   // Split into ~25,000 char chunks — small enough for reliable processing on
   // rate-limited providers (Gemini free tier) while still being efficient.
@@ -183,7 +187,7 @@ export async function segmentBook(
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
-    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength)}`;
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength, atmosphereStyle)}`;
 
     const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
     const jsonStr = extractJson(raw, true);

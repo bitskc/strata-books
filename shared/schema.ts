@@ -146,6 +146,8 @@ export const pipelineJobs = pgTable("pipeline_jobs", {
   skipCommentary: boolean("skip_commentary").notNull().default(false),
   customInstructions: text("custom_instructions"),
   multiVoice: boolean("multi_voice").notNull().default(false),
+  skipAtmosphere: boolean("skip_atmosphere").notNull().default(false),
+  atmosphereStyle: text("atmosphere_style"),
   episodeLength: varchar("episode_length", { length: 10 }).notNull().default("long"),
   llmProvider: varchar("llm_provider", { length: 30 }).notNull().default("anthropic"),
   llmModel: varchar("llm_model", { length: 100 }),

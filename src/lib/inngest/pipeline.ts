@@ -116,7 +116,7 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, commentaryPrompt, episodeLength, multiVoice } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, skipAtmosphere, atmosphereStyle, customInstructions, commentaryPrompt, episodeLength, multiVoice } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
@@ -124,6 +124,8 @@ export const pipelineRun = inngest.createFunction(
       llmModel?: string;
       textOnly?: boolean;
       skipCommentary?: boolean;
+      skipAtmosphere?: boolean;
+      atmosphereStyle?: string;
       customInstructions?: string;
       commentaryPrompt?: string;
       episodeLength?: EpisodeLength;
@@ -135,6 +137,8 @@ export const pipelineRun = inngest.createFunction(
         llmProvider: pipelineJobs.llmProvider,
         llmModel: pipelineJobs.llmModel,
         commentaryPrompt: pipelineJobs.commentaryPrompt,
+        skipAtmosphere: pipelineJobs.skipAtmosphere,
+        atmosphereStyle: pipelineJobs.atmosphereStyle,
       })
       .from(pipelineJobs)
       .where(eq(pipelineJobs.id, jobId))
@@ -146,6 +150,8 @@ export const pipelineRun = inngest.createFunction(
       "anthropic";
     const effectiveLlmModel = llmModel || jobConfig?.llmModel || undefined;
     const effectiveCommentaryPrompt = commentaryPrompt || jobConfig?.commentaryPrompt || undefined;
+    const effectiveSkipAtmosphere = skipAtmosphere ?? jobConfig?.skipAtmosphere ?? false;
+    const effectiveAtmosphereStyle = atmosphereStyle || jobConfig?.atmosphereStyle || undefined;
 
     const llmConfig: LLMConfig = {
       provider: effectiveLlmProvider,
@@ -206,7 +212,7 @@ export const pipelineRun = inngest.createFunction(
 
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength);
+      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength, effectiveSkipAtmosphere ? undefined : effectiveAtmosphereStyle);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
@@ -515,18 +521,25 @@ export const pipelineRun = inngest.createFunction(
           }
 
           await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
-          try {
-            console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
-            const t0 = Date.now();
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(
-              seg.atmospherePrompt,
-              bookId,
-              episodeId
-            ));
-            console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-          } catch (err) {
-            console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (!effectiveSkipAtmosphere && seg.atmospherePrompt) {
+            try {
+              console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
+              const t0 = Date.now();
+              const finalAtmospherePrompt = effectiveAtmosphereStyle
+                ? `${effectiveAtmosphereStyle}. ${seg.atmospherePrompt}`
+                : seg.atmospherePrompt;
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(
+                finalAtmospherePrompt,
+                bookId,
+                episodeId
+              ));
+              console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+            } catch (err) {
+              console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else if (effectiveSkipAtmosphere) {
+            console.log(`[Pipeline] ep${i + 1}: atmosphere skipped (skipAtmosphere=true)`);
           }
 
           if (narrationUrl && atmosphereUrl) {
@@ -545,6 +558,9 @@ export const pipelineRun = inngest.createFunction(
               console.error(`[Pipeline] mix:ep${i + 1} error:`, err);
               audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
+          } else if (narrationUrl && (effectiveSkipAtmosphere || !seg.atmospherePrompt)) {
+            // No atmosphere — narration is the full track
+            audioUrlFull = narrationUrl;
           } else {
             console.warn(`[Pipeline] ep${i + 1}: skipping mix — narrationUrl=${narrationUrl} atmosphereUrl=${atmosphereUrl}`);
             if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
@@ -635,6 +651,19 @@ export const episodeRetryAudio = inngest.createFunction(
       return row ?? null;
     });
 
+    const jobConfig = await step.run("fetch-job-config", async () => {
+      const [row] = await db
+        .select({ skipAtmosphere: pipelineJobs.skipAtmosphere, atmosphereStyle: pipelineJobs.atmosphereStyle })
+        .from(pipelineJobs)
+        .where(eq(pipelineJobs.bookId, ep.bookId))
+        .orderBy(desc(pipelineJobs.createdAt))
+        .limit(1);
+      return row ?? null;
+    });
+
+    const retrySkipAtmosphere = jobConfig?.skipAtmosphere ?? false;
+    const retryAtmosphereStyle = jobConfig?.atmosphereStyle ?? undefined;
+
     let narrationUrl: string | null = null;
     let durationNarrationSecs: number | null = null;
     let durationCommentarySecs: number | null = null;
@@ -657,15 +686,20 @@ export const episodeRetryAudio = inngest.createFunction(
 
     let atmosphereUrl: string | null = null;
 
-    if (ep.atmospherePrompt) {
+    if (!retrySkipAtmosphere && ep.atmospherePrompt) {
+      const finalAtmospherePrompt = retryAtmosphereStyle
+        ? `${retryAtmosphereStyle}. ${ep.atmospherePrompt}`
+        : ep.atmospherePrompt;
       try {
         ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
-          generateEpisodeAtmosphere(ep.atmospherePrompt!, ep.bookId, episodeId)
+          generateEpisodeAtmosphere(finalAtmospherePrompt, ep.bookId, episodeId)
         ));
       } catch (err) {
         console.error(`[EpisodeRetry] atmosphere error ep=${episodeId}:`, err);
         if (!retryErrorMessage) retryErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
       }
+    } else if (retrySkipAtmosphere) {
+      console.log(`[EpisodeRetry] ep=${episodeId}: atmosphere skipped (skipAtmosphere=true)`);
     }
 
     let audioUrlFull: string | null = null;
@@ -679,7 +713,7 @@ export const episodeRetryAudio = inngest.createFunction(
         console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
         retryErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
       }
-    } else if (narrationUrl && !ep.atmospherePrompt) {
+    } else if (narrationUrl && (retrySkipAtmosphere || !ep.atmospherePrompt)) {
       audioUrlFull = narrationUrl;
     } else if (!retryErrorMessage) {
       retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
@@ -899,6 +933,8 @@ export const pipelineExtend = inngest.createFunction(
         llmModel: pipelineJobs.llmModel,
         commentaryPrompt: pipelineJobs.commentaryPrompt,
         customInstructions: pipelineJobs.customInstructions,
+        skipAtmosphere: pipelineJobs.skipAtmosphere,
+        atmosphereStyle: pipelineJobs.atmosphereStyle,
       })
       .from(pipelineJobs)
       .where(eq(pipelineJobs.id, jobId))
@@ -908,6 +944,8 @@ export const pipelineExtend = inngest.createFunction(
       provider: (jobRow?.llmProvider as LLMConfig["provider"] | undefined) ?? "anthropic",
       model: jobRow?.llmModel ?? undefined,
     };
+    const extendSkipAtmosphere = jobRow?.skipAtmosphere ?? false;
+    const extendAtmosphereStyle = jobRow?.atmosphereStyle ?? undefined;
 
     await updateJob(jobId, { status: "running", currentStep: "extend_ingest", startedAt: new Date() });
 
@@ -943,6 +981,8 @@ export const pipelineExtend = inngest.createFunction(
         gutenbergAuthor,
         llmConfig,
         jobRow?.customInstructions ?? undefined,
+        "long",
+        extendSkipAtmosphere ? undefined : extendAtmosphereStyle,
       );
     });
 
@@ -1072,11 +1112,18 @@ export const pipelineExtend = inngest.createFunction(
             audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
-          try {
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(seg.atmospherePrompt, bookId, episodeId));
-          } catch (err) {
-            console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (!extendSkipAtmosphere && seg.atmospherePrompt) {
+            const finalAtmospherePrompt = extendAtmosphereStyle
+              ? `${extendAtmosphereStyle}. ${seg.atmospherePrompt}`
+              : seg.atmospherePrompt;
+            try {
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(finalAtmospherePrompt, bookId, episodeId));
+            } catch (err) {
+              console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else if (extendSkipAtmosphere) {
+            console.log(`[Extend] ep${i + 1}: atmosphere skipped (skipAtmosphere=true)`);
           }
 
           if (narrationUrl && atmosphereUrl) {
@@ -1086,6 +1133,8 @@ export const pipelineExtend = inngest.createFunction(
               console.error(`[Extend] mix:ep${i + 1} error:`, err);
               audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
+          } else if (narrationUrl && (extendSkipAtmosphere || !seg.atmospherePrompt)) {
+            audioUrlFull = narrationUrl;
           } else if (!audioErrorMessage) {
             audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
