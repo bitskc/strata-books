@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs, episodes } from "../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
-import { eq, asc } from "drizzle-orm";
+import { eq, desc, asc, sql } from "drizzle-orm";
 
 export async function GET(
   _req: NextRequest,
@@ -32,6 +32,7 @@ export async function GET(
       isSleepRated: books.isSleepRated,
       createdAt: books.createdAt,
       updatedAt: books.updatedAt,
+      rawTextLength: sql<number | null>`length(${books.rawText})`,
     })
     .from(books)
     .where(eq(books.id, bookId))
@@ -45,7 +46,7 @@ export async function GET(
     .select()
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
-    .orderBy(asc(pipelineJobs.createdAt))
+    .orderBy(desc(pipelineJobs.createdAt))
     .limit(1);
 
   const epList = await db
