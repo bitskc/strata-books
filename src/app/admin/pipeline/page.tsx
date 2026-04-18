@@ -532,6 +532,8 @@ export default function PipelinePage() {
     episodes: EpisodeRow[];
     stepsLog?: StepLog[];
     failedAudioCount?: number;
+    rawTextLength?: number | null;
+    currentMaxChars?: number | null;
   } | null>(null);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -688,6 +690,8 @@ export default function PipelinePage() {
           episodes: data.episodes || [],
           stepsLog: data.job?.stepsLog || [],
           failedAudioCount: data.failedAudioCount ?? 0,
+          rawTextLength: data.book?.rawTextLength ?? null,
+          currentMaxChars: data.job?.maxChars ?? null,
         });
       }
     } catch {
@@ -848,7 +852,10 @@ export default function PipelinePage() {
     }
   }, [voiceDropdownOpen]);
 
-  async function handleRetry(bookId: number) {
+  async function handleRetry(bookId: number, isProcessing = false) {
+    if (isProcessing) {
+      if (!confirm("This book is still marked as processing. Only restart if the pipeline is stuck (not actively running). Restart will delete incomplete episodes. Continue?")) return;
+    }
     setRetrying(bookId);
     try {
       const res = await fetch(`/api/pipeline/jobs/${bookId}/retry`, { method: "POST" });
@@ -2093,18 +2100,18 @@ export default function PipelinePage() {
                   </>
                 )}
 
-                {/* Retry button for error jobs */}
-                {job.jobStatus === "error" && (
+                {/* Retry button for error jobs and stuck processing books */}
+                {(job.jobStatus === "error" || (job.bookStatus === "processing" && job.jobStatus !== "running" && job.jobStatus !== "pending" && job.jobStatus !== "paused")) && job.bookStatus !== "ready" && job.bookStatus !== "text_ready" && (
                   <div className="px-6 py-2 border-t border-gray-700 flex items-center gap-3 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => handleRetry(job.bookId)}
+                      onClick={() => handleRetry(job.bookId, job.bookStatus === "processing")}
                       disabled={retrying === job.bookId}
                       className="text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors"
                     >
                       {retrying === job.bookId ? "Requeueing…" : "↻ Restart pipeline"}
                     </button>
-                    <span className="text-sm text-gray-400">Resets all incomplete episodes and re-runs the full pipeline from the beginning.</span>
+                    <span className="text-sm text-gray-400">Deletes incomplete episodes and re-runs the full pipeline. Episodes with ✓ audio are preserved.</span>
                   </div>
                 )}
 
@@ -2191,12 +2198,21 @@ export default function PipelinePage() {
                         </div>
 
                         {/* Extend panel */}
-                        {showExtendPanel === job.bookId && (
+                        {showExtendPanel === job.bookId && (() => {
+                          const currentEnd = jobDetail.currentMaxChars ?? jobDetail.rawTextLength ?? null;
+                          const totalLength = jobDetail.rawTextLength ?? null;
+                          const hasMore = totalLength != null && currentEnd != null && currentEnd < totalLength;
+                          return (
                           <div className="mb-4 p-3 bg-gray-800/60 border border-gray-700 rounded space-y-2">
                             <p className="text-xs text-gray-300">
-                              Process additional text beyond what was already done. Enter the new total character limit (must be greater than the current one).
+                              Process additional text beyond what was already done. Enter the total character limit for the new slice.
+                              {currentEnd != null && (
+                                <span className="text-gray-400"> Currently processed up to <span className="text-gray-200 font-mono">{currentEnd.toLocaleString()}</span> chars
+                                {totalLength != null && <span> of <span className="text-gray-200 font-mono">{totalLength.toLocaleString()}</span> total</span>}.
+                                </span>
+                              )}
                             </p>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <input
                                 type="number"
                                 min={1}
@@ -2208,11 +2224,21 @@ export default function PipelinePage() {
                               <button
                                 type="button"
                                 onClick={() => handleExtend(job.bookId, extendMaxCharsInput)}
-                                disabled={extending === job.bookId}
+                                disabled={extending === job.bookId || !extendMaxCharsInput}
                                 className="text-sm font-semibold text-green-400 hover:text-green-300 disabled:opacity-50 transition-colors"
                               >
                                 {extending === job.bookId ? "Queuing…" : "▶ Extend"}
                               </button>
+                              {hasMore && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleExtend(job.bookId, String(totalLength))}
+                                  disabled={extending === job.bookId}
+                                  className="text-sm font-semibold text-green-300 hover:text-green-200 disabled:opacity-50 transition-colors"
+                                >
+                                  ▶▶ Process all remaining
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => { setShowExtendPanel(null); setExtendError(null); }}
@@ -2223,7 +2249,8 @@ export default function PipelinePage() {
                             </div>
                             {extendError && <p className="text-xs text-red-400">{extendError}</p>}
                           </div>
-                        )}
+                          );
+                        })()}
 
                         {episodeRetryError && (
                           <p className="mb-2 text-xs text-red-400">{episodeRetryError}</p>

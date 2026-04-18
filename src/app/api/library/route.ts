@@ -80,6 +80,7 @@ export async function GET() {
       firstEpisodeTitle: agg?.firstEpisodeTitle ?? null,
       newestEpisodeTitle: agg?.newestEpisodeTitle ?? null,
       estimatedHours: Math.round((agg?.totalDurationSeconds ?? 0) / 3600),
+      totalDurationSeconds: agg?.totalDurationSeconds ?? 0,
       progress: progressByBook.get(book.id) ?? null,
     };
   });

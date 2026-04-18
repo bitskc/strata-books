@@ -23,6 +23,7 @@ interface LibraryBook {
   firstEpisodeTitle: string | null;
   newestEpisodeTitle: string | null;
   estimatedHours: number;
+  totalDurationSeconds: number;
   progress: {
     episodeId: number;
     positionSeconds: number;
@@ -219,10 +220,24 @@ function LibraryContent() {
                     )}
                   </div>
 
+                  {/* Progress bar */}
+                  {book.progress && book.totalDurationSeconds > 0 && (
+                    <div className="mt-4 mb-2">
+                      <div className="h-1 bg-[#2C1810] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#C9A84C] rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, (book.progress.positionSeconds / book.totalDurationSeconds) * 100).toFixed(1)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2 text-sm mb-6">
                     {book.progress ? (
                       <p className="text-[#F5F0E8]">
-                        Resume at {formatTime(book.progress.positionSeconds)}
+                        {book.progress.completed ? "Completed" : `Resume at ${formatTime(book.progress.positionSeconds)}`}
                       </p>
                     ) : book.firstEpisodeTitle ? (
                       <p className="text-[#F5F0E8]">Start with: {book.firstEpisodeTitle}</p>

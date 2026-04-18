@@ -27,24 +27,49 @@ export async function POST(
     return NextResponse.json({ error: "Book not found" }, { status: 404 });
   }
 
-  if (book.status !== "error" && book.status !== "ready" && book.status !== "text_ready") {
+  if (book.status !== "error" && book.status !== "ready" && book.status !== "text_ready" && book.status !== "processing") {
     return NextResponse.json(
-      { error: "Only books in error, ready, or text_ready state can be reprocessed" },
+      { error: "Only books in error, ready, text_ready, or stale processing state can be reprocessed" },
       { status: 409 }
     );
   }
 
-  // Reset book status to processing
+  // For processing books, check the latest job isn't actively running/pending/paused.
+  // Restarting an active pipeline would create a second concurrent job and delete live episodes.
+  if (book.status === "processing") {
+    const [latestJob] = await db
+      .select({ id: pipelineJobs.id, status: pipelineJobs.status })
+      .from(pipelineJobs)
+      .where(eq(pipelineJobs.bookId, bookId))
+      .orderBy(desc(pipelineJobs.createdAt))
+      .limit(1);
+
+    if (latestJob && ["running", "pending", "paused"].includes(latestJob.status)) {
+      return NextResponse.json(
+        { error: "Pipeline is actively running. Cancel or pause it before restarting." },
+        { status: 409 }
+      );
+    }
+  }
+
+  // Strategy: fully-done books (ready/text_ready) delete all episodes for a clean slate;
+  // error/stale-processing books delete only non-ready episodes to preserve finished audio.
+  const isFullyDone = book.status === "ready" || book.status === "text_ready";
+
+  // Reset book status
   await db
     .update(books)
     .set({ status: "processing", processingStage: "queued", updatedAt: new Date() })
     .where(eq(books.id, bookId));
 
-  // Delete all non-ready episodes so the pipeline can re-insert them without hitting the unique
-  // (bookId, episodeNumber) constraint on insert-episodes
-  await db
-    .delete(episodes)
-    .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
+  // Delete episodes based on strategy (see isFullyDone comment above)
+  if (isFullyDone) {
+    await db.delete(episodes).where(eq(episodes.bookId, bookId));
+  } else {
+    await db
+      .delete(episodes)
+      .where(and(eq(episodes.bookId, bookId), ne(episodes.status, "ready")));
+  }
 
   // Look up all config from the most recent job for this book so retries use the same settings
   const [prevJob] = await db

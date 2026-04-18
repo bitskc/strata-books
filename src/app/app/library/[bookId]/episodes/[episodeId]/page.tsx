@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { formatTime } from "@/lib/format";
+import { formatTime, formatTimeClock } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
 
@@ -104,6 +104,9 @@ export default function EpisodePlayerPage() {
   const [showSleepPrompt, setShowSleepPrompt] = useState(false);
   const sleepScreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevPlaybackRateRef = useRef(1);
+  // Mirrors playbackRate state so effects/callbacks can read it without stale closures
+  const playbackRateRef = useRef(1);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [notesMessage, setNotesMessage] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -294,7 +297,11 @@ export default function EpisodePlayerPage() {
       if (previousTime > 0) {
         audio.currentTime = previousTime;
       }
-
+      // audio.load() resets playbackRate to 1.0 — restore it from our ref
+      if (playbackRateRef.current !== 1) {
+        audio.playbackRate = playbackRateRef.current;
+        if (atmosphereRef.current) atmosphereRef.current.playbackRate = playbackRateRef.current;
+      }
       if (wasPlaying) {
         void audio.play().catch(() => {
           // Ignore autoplay restrictions after source changes.
@@ -312,11 +319,15 @@ export default function EpisodePlayerPage() {
     if (!audio) return;
 
     const onPlay = () => setIsPlaying(true);
-    const onPause = () => setIsPlaying(false);
-    const onEnded = () => setIsPlaying(false);
+    const onPause = () => { setIsPlaying(false); setIsBuffering(false); };
+    const onEnded = () => { setIsPlaying(false); setIsBuffering(false); };
     const onTimeUpdate = () => setCurrentTime(audio.currentTime);
     const onDurationChange = () => setAudioDuration(audio.duration || 0);
     const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
+    // Buffering: waiting fires when network stalls; clear on canplay, playing, pause, or ended
+    const onWaiting = () => setIsBuffering(true);
+    const onCanPlay = () => setIsBuffering(false);
+    const onPlaying = () => setIsBuffering(false);
 
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
@@ -324,6 +335,9 @@ export default function EpisodePlayerPage() {
     audio.addEventListener("timeupdate", onTimeUpdate);
     audio.addEventListener("durationchange", onDurationChange);
     audio.addEventListener("loadedmetadata", onLoadedMetadata);
+    audio.addEventListener("waiting", onWaiting);
+    audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("playing", onPlaying);
 
     return () => {
       audio.removeEventListener("play", onPlay);
@@ -332,6 +346,9 @@ export default function EpisodePlayerPage() {
       audio.removeEventListener("timeupdate", onTimeUpdate);
       audio.removeEventListener("durationchange", onDurationChange);
       audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+      audio.removeEventListener("waiting", onWaiting);
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("playing", onPlaying);
     };
   }, [data]);
 
@@ -364,6 +381,45 @@ export default function EpisodePlayerPage() {
     };
   }, []);
 
+  // Keyboard shortcuts — uses refs to avoid stale closures
+  useEffect(() => {
+    const INTERACTIVE = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      // Don't fire when typing or when focus is on an interactive control
+      if (INTERACTIVE.has(target.tagName) || target.isContentEditable) return;
+
+      switch (e.key) {
+        case " ":
+        case "k":
+          e.preventDefault();
+          togglePlay();
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          skip(e.shiftKey ? -30 : -10);
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          skip(e.shiftKey ? 30 : 10);
+          break;
+        case ",":
+        case "<":
+          e.preventDefault();
+          changePlaybackRate(Math.max(0.5, playbackRateRef.current - 0.1));
+          break;
+        case ".":
+        case ">":
+          e.preventDefault();
+          changePlaybackRate(Math.min(3.0, playbackRateRef.current + 0.1));
+          break;
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // intentionally empty — all access via stable refs / functions
+
   // Focus Mode: auto-advance to next episode when audio ends
   useEffect(() => {
     const audio = audioRef.current;
@@ -391,8 +447,8 @@ export default function EpisodePlayerPage() {
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       ["play", () => { audioRef.current?.play(); }],
       ["pause", () => { audioRef.current?.pause(); }],
-      ["seekbackward", () => { const a = audioRef.current; if (a) a.currentTime = Math.max(0, a.currentTime - 15); }],
-      ["seekforward", () => { const a = audioRef.current; if (a) a.currentTime = Math.min(a.duration || 0, a.currentTime + 15); }],
+      ["seekbackward", () => { const a = audioRef.current; if (a) a.currentTime = Math.max(0, a.currentTime - 10); }],
+      ["seekforward", () => { const a = audioRef.current; if (a) a.currentTime = Math.min(a.duration || 0, a.currentTime + 10); }],
       ["previoustrack", () => { if (data.navigation.previousEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`); }],
       ["nexttrack", () => { if (data.navigation.nextEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`); }],
     ];
@@ -437,11 +493,13 @@ export default function EpisodePlayerPage() {
   }
 
   function changePlaybackRate(rate: number) {
+    const clamped = Math.round(rate * 10) / 10; // avoid floating-point drift
     const audio = audioRef.current;
     if (!audio) return;
-    audio.playbackRate = rate;
-    if (atmosphereRef.current) atmosphereRef.current.playbackRate = rate;
-    setPlaybackRate(rate);
+    audio.playbackRate = clamped;
+    if (atmosphereRef.current) atmosphereRef.current.playbackRate = clamped;
+    setPlaybackRate(clamped);
+    playbackRateRef.current = clamped;
   }
 
   function setSleepTimer(minutes: number | null) {
@@ -492,13 +550,9 @@ export default function EpisodePlayerPage() {
     setIsFocusMode(entering);
     if (entering) {
       setIsSleepMode(false);
-      const focusSpeeds = [1.25, 1.5, 1.75];
-      if (!focusSpeeds.includes(playbackRate)) {
-        // Clamp to nearest focus speed
-        const closest = focusSpeeds.reduce((a, b) =>
-          Math.abs(b - playbackRate) < Math.abs(a - playbackRate) ? b : a
-        );
-        changePlaybackRate(closest);
+      // Bump speed to at least 1.25× on focus entry rather than snapping to a pre-set list
+      if (playbackRateRef.current < 1.25) {
+        changePlaybackRate(1.25);
       }
     }
   }
@@ -817,7 +871,7 @@ export default function EpisodePlayerPage() {
                   <div className="space-y-4">
                     {/* Progress bar — larger touch target on mobile */}
                     <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
-                      <span className="tabular-nums w-10 text-right">{formatTime(currentTime)}</span>
+                      <span className="tabular-nums w-10 text-right">{formatTimeClock(currentTime)}</span>
                       <input
                         type="range"
                         min={0}
@@ -829,65 +883,98 @@ export default function EpisodePlayerPage() {
                           if (audio) audio.currentTime = Number(e.target.value);
                         }}
                         aria-label="Seek"
-                        className="flex-1 h-2 cursor-pointer"
+                        className="flex-1 h-2 cursor-pointer accent-[#C9A84C]"
                       />
-                      <span className="tabular-nums w-10">{formatTime(audioDuration)}</span>
+                      <span className="tabular-nums w-12 text-right">
+                        −{formatTimeClock(Math.max(0, Math.floor(audioDuration - currentTime)))}
+                      </span>
                     </div>
 
                     {/* Main transport — centered, touch-friendly */}
-                    <div className="flex items-center justify-center gap-4">
-                      {/* Skip back */}
+                    <div className="flex items-center justify-center gap-3">
+                      {/* Skip back 30 */}
                       <button
                         type="button"
-                        onClick={() => skip(-15)}
-                        aria-label="Skip back 15 seconds"
+                        onClick={() => skip(-30)}
+                        aria-label="Skip back 30 seconds"
+                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                      >
+                        −30
+                      </button>
+
+                      {/* Skip back 10 */}
+                      <button
+                        type="button"
+                        onClick={() => skip(-10)}
+                        aria-label="Skip back 10 seconds"
                         className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
                       >
-                        −15
+                        −10
                       </button>
 
                       {/* Play/pause */}
                       <button
                         type="button"
                         onClick={togglePlay}
-                        aria-label={isPlaying ? "Pause" : "Play"}
+                        aria-label={isBuffering ? "Buffering…" : isPlaying ? "Pause" : "Play"}
                         className="flex items-center justify-center w-16 h-16 md:w-11 md:h-11 rounded-full bg-[#C9A84C] text-[#0F0B08] hover:bg-[#A88B3A] transition-colors font-bold text-2xl md:text-lg"
                       >
-                        {isPlaying ? "⏸" : "▶"}
+                        {isBuffering ? "⏳" : isPlaying ? "⏸" : "▶"}
                       </button>
 
-                      {/* Skip forward */}
+                      {/* Skip forward 10 */}
                       <button
                         type="button"
-                        onClick={() => skip(15)}
-                        aria-label="Skip forward 15 seconds"
+                        onClick={() => skip(10)}
+                        aria-label="Skip forward 10 seconds"
                         className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
                       >
-                        +15
+                        +10
+                      </button>
+
+                      {/* Skip forward 30 */}
+                      <button
+                        type="button"
+                        onClick={() => skip(30)}
+                        aria-label="Skip forward 30 seconds"
+                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                      >
+                        +30
                       </button>
                     </div>
 
                     {/* Secondary controls — wrap nicely on mobile */}
                     <div className="flex flex-wrap items-center justify-center md:justify-between gap-x-4 gap-y-3">
-                      {/* Speed selector */}
+                      {/* Speed stepper — 0.1× increments */}
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs text-[#8B7D6B]">Speed</span>
-                        {(isFocusMode ? [1.25, 1.5, 1.75] : [0.5, 0.75, 1, 1.25, 1.5, 2]).map((rate) => (
-                          <button
-                            key={rate}
-                            type="button"
-                            onClick={() => changePlaybackRate(rate)}
-                            aria-label={`${rate}× speed`}
-                            aria-pressed={playbackRate === rate}
-                            className={`min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 text-xs px-2 py-1.5 md:py-1 rounded transition-colors ${
-                              playbackRate === rate
-                                ? "bg-[#C9A84C] text-[#0F0B08] font-semibold"
-                                : "text-[#8B7D6B] hover:text-[#F5F0E8]"
-                            }`}
-                          >
-                            {rate}×
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={() => changePlaybackRate(playbackRate - 0.1)}
+                          disabled={playbackRate <= 0.5}
+                          aria-label="Decrease speed"
+                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#8B7D6B] hover:text-[#F5F0E8] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => changePlaybackRate(1)}
+                          title="Reset to 1×"
+                          aria-label={`Current speed: ${playbackRate.toFixed(1)}×. Click to reset to 1×`}
+                          className="min-w-[52px] min-h-[36px] md:min-h-0 text-xs px-2 py-1 rounded font-semibold text-[#C9A84C] hover:text-[#F5F0E8] transition-colors tabular-nums"
+                        >
+                          {playbackRate.toFixed(1)}×
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => changePlaybackRate(playbackRate + 0.1)}
+                          disabled={playbackRate >= 3.0}
+                          aria-label="Increase speed"
+                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#8B7D6B] hover:text-[#F5F0E8] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          +
+                        </button>
                       </div>
 
                       {/* Sleep timer */}
