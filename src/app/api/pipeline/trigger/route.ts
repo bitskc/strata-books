@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { books, pipelineJobs } from "../../../../../shared/schema";
+import { books, hosts, pipelineJobs } from "../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
@@ -23,10 +23,50 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const charLimit: number =
-    typeof maxChars === "number" && maxChars > 0
-      ? maxChars
+  if (typeof maxChars === "number" && (!Number.isFinite(maxChars) || maxChars < 0)) {
+    return NextResponse.json(
+      { error: "maxChars must be a non-negative number" },
+      { status: 400 }
+    );
+  }
+
+  // maxChars=0 means "full book"; omitted maxChars keeps the default 50K.
+  const charLimit: number | null =
+    typeof maxChars === "number"
+      ? (maxChars > 0 ? Math.floor(maxChars) : null)
       : DEFAULT_MAX_CHARS;
+
+  const skipAtmosphereFlag = skipAtmosphere === true;
+  const normalizedAtmosphereStyle =
+    skipAtmosphereFlag
+      ? null
+      : (typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : null);
+
+  const parsedHostId =
+    typeof hostId === "number" && Number.isInteger(hostId) && hostId > 0
+      ? hostId
+      : null;
+
+  if (hostId !== undefined && hostId !== null && parsedHostId === null) {
+    return NextResponse.json(
+      { error: "hostId must be a positive integer" },
+      { status: 400 }
+    );
+  }
+
+  if (parsedHostId !== null) {
+    const [host] = await db
+      .select({ id: hosts.id })
+      .from(hosts)
+      .where(eq(hosts.id, parsedHostId))
+      .limit(1);
+    if (!host) {
+      return NextResponse.json(
+        { error: "Selected host was not found" },
+        { status: 404 }
+      );
+    }
+  }
 
   let gutenbergId: string;
   try {
@@ -96,7 +136,7 @@ export async function POST(req: NextRequest) {
       status: "pending",
       currentStep: "queued",
       stepsLog: [],
-      maxChars: charLimit || null,
+      maxChars: charLimit,
       textOnly: textOnly === true,
       skipCommentary: skipCommentary === true,
       customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
@@ -105,10 +145,10 @@ export async function POST(req: NextRequest) {
       llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : null,
       commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : null,
       multiVoice: multiVoice === true,
-      skipAtmosphere: skipAtmosphere === true,
-      atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : null,
+      skipAtmosphere: skipAtmosphereFlag,
+      atmosphereStyle: normalizedAtmosphereStyle,
       commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : null,
-      hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : null,
+      hostId: parsedHostId,
     })
     .returning({ id: pipelineJobs.id });
 
@@ -116,7 +156,7 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphere === true, atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : undefined },
+      data: { bookId: book.id, jobId: job.id, ...(charLimit !== null ? { maxChars: charLimit } : {}), llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphereFlag, atmosphereStyle: normalizedAtmosphereStyle ?? undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: parsedHostId ?? undefined },
     });
   } catch (err) {
     const errorDetail = err instanceof Error ? err.message : String(err);
@@ -143,6 +183,8 @@ export async function POST(req: NextRequest) {
     bookId: book.id,
     jobId: job.id,
     maxChars: charLimit,
-    message: `Pipeline started (first ${(charLimit / 1000).toFixed(0)}K chars). Poll /api/pipeline/jobs for status.`,
+    message: charLimit !== null
+      ? `Pipeline started (first ${(charLimit / 1000).toFixed(0)}K chars). Poll /api/pipeline/jobs for status.`
+      : "Pipeline started (full book). Poll /api/pipeline/jobs for status.",
   });
 }

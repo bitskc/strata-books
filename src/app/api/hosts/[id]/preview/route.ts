@@ -8,6 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 import { DEFAULT_HOST_VOICE_SETTINGS, HostVoiceSettings } from "@/lib/pipeline/elevenlabs";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
+const MAX_PREVIEW_CHARS = 500;
 const SAMPLE_TEXT = "Welcome to today's episode. I'm your host, and I'm delighted to guide you through the most fascinating moments of this literary journey. Let's dive in.";
 
 /**
@@ -35,7 +36,7 @@ export async function POST(
   const body = await req.json().catch(() => ({}));
 
   // Allow live tuning: body params override saved host settings
-  const text: string = (typeof body.text === "string" && body.text.trim()) ? body.text.trim() : SAMPLE_TEXT;
+  let text: string = (typeof body.text === "string" && body.text.trim()) ? body.text.trim() : SAMPLE_TEXT;
   const voiceId: string = (typeof body.voiceId === "string" && body.voiceId.trim()) ? body.voiceId.trim() : host.voiceId;
   const settings: HostVoiceSettings = {
     stability: typeof body.stability === "number" ? Math.max(0, Math.min(1, body.stability)) : (host.stability ?? DEFAULT_HOST_VOICE_SETTINGS.stability),
@@ -44,11 +45,25 @@ export async function POST(
     useSpeakerBoost: typeof body.useSpeakerBoost === "boolean" ? body.useSpeakerBoost : (host.useSpeakerBoost ?? DEFAULT_HOST_VOICE_SETTINGS.useSpeakerBoost),
   };
 
+  // Truncate preview text to prevent accidental quota spikes.
+  if (text.length > MAX_PREVIEW_CHARS) {
+    const truncated = text.slice(0, MAX_PREVIEW_CHARS);
+    const lastSentence = truncated.search(/[.!?][^.!?]*$/);
+    text = lastSentence > 100 ? truncated.slice(0, lastSentence + 1) : truncated;
+  }
+
+  // Ensure storage is configured before consuming TTS quota.
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) {
+    return NextResponse.json({ error: "Storage not configured" }, { status: 503 });
+  }
+
   // Generate TTS
   const apiKey = await getSetting("ELEVENLABS_API_KEY");
   if (!apiKey) return NextResponse.json({ error: "ELEVENLABS_API_KEY not set" }, { status: 503 });
 
-  const ttsRes = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
+  const ttsRes = await fetch(`${BASE_URL}/text-to-speech/${encodeURIComponent(voiceId)}`, {
     method: "POST",
     headers: {
       "xi-api-key": apiKey,
@@ -74,13 +89,6 @@ export async function POST(
   }
 
   const audioBuffer = Buffer.from(await ttsRes.arrayBuffer());
-
-  // Upload to Supabase Storage
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    return NextResponse.json({ error: "Storage not configured" }, { status: 503 });
-  }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
   const storagePath = `hosts/host-${id}/preview.mp3`;

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs } from "../../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
-import { eq, max, desc } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 
 export async function POST(
   req: NextRequest,
@@ -45,6 +45,10 @@ export async function POST(
       llmModel: pipelineJobs.llmModel,
       commentaryPrompt: pipelineJobs.commentaryPrompt,
       customInstructions: pipelineJobs.customInstructions,
+      skipAtmosphere: pipelineJobs.skipAtmosphere,
+      atmosphereStyle: pipelineJobs.atmosphereStyle,
+      commentaryVoiceId: pipelineJobs.commentaryVoiceId,
+      hostId: pipelineJobs.hostId,
     })
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
@@ -74,6 +78,10 @@ export async function POST(
       llmModel: prevJob?.llmModel ?? null,
       commentaryPrompt: prevJob?.commentaryPrompt ?? null,
       customInstructions: prevJob?.customInstructions ?? null,
+      skipAtmosphere: prevJob?.skipAtmosphere ?? false,
+      atmosphereStyle: prevJob?.atmosphereStyle ?? null,
+      commentaryVoiceId: prevJob?.commentaryVoiceId ?? null,
+      hostId: prevJob?.hostId ?? null,
     })
     .returning({ id: pipelineJobs.id });
 

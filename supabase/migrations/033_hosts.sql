@@ -13,6 +13,23 @@ CREATE TABLE IF NOT EXISTS hosts (
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
+-- Enable RLS and deny direct PostgREST access by default.
+-- Server-side APIs use service role/direct DB and bypass RLS.
+ALTER TABLE public.hosts ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'hosts'
+      AND policyname = 'hosts_deny'
+  ) THEN
+    CREATE POLICY hosts_deny ON public.hosts USING (false);
+  END IF;
+END $$;
+
 -- Link books to a host (optional — falls back to commentaryVoiceId if null)
 ALTER TABLE books ADD COLUMN IF NOT EXISTS host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL;
 

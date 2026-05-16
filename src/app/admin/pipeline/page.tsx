@@ -783,7 +783,12 @@ export default function PipelinePage() {
       .then((r) => r.json())
       .then((data) => { if (typeof data.charCount === "number") setBookCharCount(data.charCount); })
       .catch(() => { /* aborted or network error — silently ignore */ })
-      .finally(() => { setBookCharCountLoading(false); bookCharFetchRef.current = null; });
+      .finally(() => {
+        if (bookCharFetchRef.current === ctrl) {
+          setBookCharCountLoading(false);
+          bookCharFetchRef.current = null;
+        }
+      });
     return () => { ctrl.abort(); };
   }, [maxChars, url]);
 
@@ -800,7 +805,7 @@ export default function PipelinePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           gutenbergUrl: url.trim(),
-          maxChars: maxChars || undefined,
+          maxChars: maxChars === 0 ? 0 : (maxChars || undefined),
           voiceId: voiceId || undefined,
           commentaryVoiceId: commentaryVoiceId || undefined,
           hostId: hostId ?? undefined,

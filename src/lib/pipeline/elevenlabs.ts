@@ -255,6 +255,7 @@ export async function generateEpisodeNarration(
   hostSettings?: HostVoiceSettings,
 ): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; durationIntroSecs: number }> {
   const hostVoiceId = commentaryVoiceId || voiceId;
+  const hasCommentary = Boolean(commentary?.trim());
   console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c intro=${introText?.length ?? 0}c`);
 
   // 1. Intro (host voice + conversational settings)
@@ -271,19 +272,27 @@ export async function generateEpisodeNarration(
   console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
 
   // 3. Commentary (host voice + conversational settings)
-  const t2 = Date.now();
-  const commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId, undefined, hostSettings);
-  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  let commentaryBuffer: Buffer | null = null;
+  if (hasCommentary) {
+    const t2 = Date.now();
+    commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId, undefined, hostSettings);
+    console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  } else {
+    console.log("[ElevenLabs] commentary skipped (empty text)");
+  }
 
-  // Assemble: [intro?][0.5s pause][narration][1.5s pause][commentary]
-  const shortPause = await generateSilenceMp3(0.5);
-  const longPause = await generateSilenceMp3(1.5);
+  // Assemble: [intro?][0.5s pause][narration][1.5s pause][commentary?]
+  const shortPause = introBuffer ? await generateSilenceMp3(0.5) : null;
+  const longPause = commentaryBuffer ? await generateSilenceMp3(1.5) : null;
 
   const parts: Buffer[] = [];
   if (introBuffer) {
-    parts.push(introBuffer, shortPause);
+    parts.push(introBuffer);
+    if (shortPause) parts.push(shortPause);
   }
-  parts.push(transcriptBuffer, longPause, commentaryBuffer);
+  parts.push(transcriptBuffer);
+  if (longPause) parts.push(longPause);
+  if (commentaryBuffer) parts.push(commentaryBuffer);
 
   const fullBuffer = Buffer.concat(parts);
   console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
@@ -293,9 +302,11 @@ export async function generateEpisodeNarration(
 
   return {
     narrationUrl,
-    durationIntroSecs: introBuffer ? estimateMp3DurationSecs(introBuffer) : 0,
-    durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
-    durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
+    durationIntroSecs: introBuffer
+      ? estimateMp3DurationSecs(introBuffer) + (shortPause ? estimateMp3DurationSecs(shortPause) : 0)
+      : 0,
+    durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer) + (longPause ? estimateMp3DurationSecs(longPause) : 0),
+    durationCommentarySecs: commentaryBuffer ? estimateMp3DurationSecs(commentaryBuffer) : 0,
   };
 }
 

@@ -91,22 +91,35 @@ function HostEditPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(host.samplePreviewUrl ?? null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [playingPreview, setPlayingPreview] = useState(false);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
   async function handleSave() {
     if (!name.trim() || !voiceId.trim()) return;
     setSaving(true);
-    await onSave({ name, description: description || null, voiceId, stability, similarityBoost, style, useSpeakerBoost });
-    setSaving(false);
+    setActionError(null);
+    try {
+      await onSave({ name, description: description || null, voiceId, stability, similarityBoost, style, useSpeakerBoost });
+    } catch {
+      setActionError("Failed to save host. Please try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleDelete() {
     if (!onDelete) return;
     if (!confirm(`Delete host "${name}"? Books using this host will fall back to their commentary voice setting.`)) return;
     setDeleting(true);
-    await onDelete();
-    setDeleting(false);
+    setActionError(null);
+    try {
+      await onDelete();
+    } catch {
+      setActionError("Failed to delete host. Please try again.");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function handlePreview() {
@@ -325,6 +338,7 @@ function HostEditPanel({
           </button>
         )}
       </div>
+      {actionError && <p className="text-sm text-red-400">{actionError}</p>}
     </div>
   );
 }
@@ -358,12 +372,20 @@ function HostCard({
       const updated = await res.json();
       onUpdate(updated);
       setEditing(false);
+      return;
     }
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? "Failed to update host");
   }
 
   async function handleDelete() {
     const res = await fetch(`/api/hosts/${host.id}`, { method: "DELETE" });
-    if (res.ok) onDelete(host.id);
+    if (res.ok) {
+      onDelete(host.id);
+      return;
+    }
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? "Failed to delete host");
   }
 
   function handlePlayPreview() {
@@ -505,10 +527,12 @@ export default function HostsPage() {
       const created = await res.json();
       setHosts((prev) => [...prev, created]);
       setShowNewForm(false);
-    } else {
-      const body = await res.json().catch(() => ({}));
-      setCreateError(body.error ?? "Failed to create host");
+      return;
     }
+    const body = await res.json().catch(() => ({}));
+    const message = body.error ?? "Failed to create host";
+    setCreateError(message);
+    throw new Error(message);
   }
 
   function handleUpdate(updated: Host) {
