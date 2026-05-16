@@ -145,7 +145,7 @@ function HostEditPanel({
     }
   }
 
-  function handlePlay() {
+  async function handlePlay() {
     if (!previewUrl) return;
     if (playingPreview && audioRef.current) {
       audioRef.current.pause();
@@ -154,10 +154,17 @@ function HostEditPanel({
       return;
     }
     if (audioRef.current) {
+      setPreviewError(null);
       audioRef.current.src = previewUrl;
       audioRef.current.onended = () => setPlayingPreview(false);
-      audioRef.current.play();
-      setPlayingPreview(true);
+      audioRef.current.onerror = () => setPlayingPreview(false);
+      try {
+        await audioRef.current.play();
+        setPlayingPreview(true);
+      } catch {
+        setPlayingPreview(false);
+        setPreviewError("Unable to play preview audio");
+      }
     }
   }
 
@@ -219,7 +226,9 @@ function HostEditPanel({
             type="button"
             onClick={() => {
               const a = new Audio(selectedVoice.previewUrl!);
-              a.play();
+              a.play().catch(() => {
+                setPreviewError("Unable to play voice sample");
+              });
             }}
             className="mt-1.5 text-xs text-blue-400 hover:underline"
           >
@@ -358,6 +367,7 @@ function HostCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [playingPreview, setPlayingPreview] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
   const voiceName = voices.find((v) => v.voiceId === host.voiceId)?.name ?? host.voiceId;
@@ -388,7 +398,7 @@ function HostCard({
     throw new Error(body.error ?? "Failed to delete host");
   }
 
-  function handlePlayPreview() {
+  async function handlePlayPreview() {
     if (!host.samplePreviewUrl) return;
     if (playingPreview && audioRef.current) {
       audioRef.current.pause();
@@ -396,11 +406,18 @@ function HostCard({
       setPlayingPreview(false);
       return;
     }
+    setPlaybackError(null);
     if (!audioRef.current) audioRef.current = new Audio();
     audioRef.current.src = host.samplePreviewUrl;
     audioRef.current.onended = () => setPlayingPreview(false);
-    audioRef.current.play();
-    setPlayingPreview(true);
+    audioRef.current.onerror = () => setPlayingPreview(false);
+    try {
+      await audioRef.current.play();
+      setPlayingPreview(true);
+    } catch {
+      setPlayingPreview(false);
+      setPlaybackError("Unable to play preview audio");
+    }
   }
 
   if (editing) {
@@ -445,6 +462,7 @@ function HostCard({
           </button>
         </div>
       </div>
+      {playbackError && <p className="text-sm text-red-400">{playbackError}</p>}
 
       {/* Settings summary */}
       <div className="flex flex-wrap gap-2 text-xs">

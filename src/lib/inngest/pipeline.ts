@@ -171,6 +171,22 @@ export const pipelineRun = inngest.createFunction(
         .limit(1);
       if (hostRow) effectiveHostRecord = hostRow;
     }
+    if (!effectiveHostRecord) {
+      const [bookHost] = await db
+        .select({ hostId: books.hostId })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .limit(1);
+      const hostIdToLookup = bookHost?.hostId;
+      if (hostIdToLookup) {
+        const [hostRow] = await db
+          .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+          .from(hosts)
+          .where(eq(hosts.id, hostIdToLookup))
+          .limit(1);
+        if (hostRow) effectiveHostRecord = hostRow;
+      }
+    }
 
     const llmConfig: LLMConfig = {
       provider: effectiveLlmProvider,
@@ -525,7 +541,7 @@ export const pipelineRun = inngest.createFunction(
             .limit(1);
 
           const [book] = await db
-            .select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId, hostId: books.hostId })
+            .select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId })
             .from(books)
             .where(eq(books.id, bookId))
             .limit(1);
@@ -535,11 +551,8 @@ export const pipelineRun = inngest.createFunction(
           try {
             console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c, intro=${ep?.introText?.length ?? 0}c)`);
             const t0 = Date.now();
-            // Resolve host: event/job hostId > book hostId; then fallback to commentaryVoiceId
-            const resolvedHostRecord: HostRecord | null = effectiveHostRecord ?? (book?.hostId ? await (async () => {
-              const [h] = await db.select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost }).from(hosts).where(eq(hosts.id, book.hostId!)).limit(1);
-              return h ?? null;
-            })() : null);
+            // Resolved once before the episode loop: event/job hostId > book hostId
+            const resolvedHostRecord: HostRecord | null = effectiveHostRecord;
             const resolvedCommentaryVoiceId = resolvedHostRecord?.voiceId ?? effectiveCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
             const hostSettings: HostVoiceSettings | undefined = resolvedHostRecord ?? undefined;
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(
@@ -1017,6 +1030,22 @@ export const pipelineExtend = inngest.createFunction(
         .limit(1);
       if (h) extendHostRecord = h;
     }
+    if (!extendHostRecord) {
+      const [bookHost] = await db
+        .select({ hostId: books.hostId })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .limit(1);
+      const hostIdToLookup = bookHost?.hostId;
+      if (hostIdToLookup) {
+        const [h] = await db
+          .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+          .from(hosts)
+          .where(eq(hosts.id, hostIdToLookup))
+          .limit(1);
+        if (h) extendHostRecord = h;
+      }
+    }
     const extendCommentaryVoiceId = extendHostRecord?.voiceId ?? jobRow?.commentaryVoiceId ?? undefined;
 
     await updateJob(jobId, { status: "running", currentStep: "extend_ingest", startedAt: new Date() });
@@ -1177,16 +1206,12 @@ export const pipelineExtend = inngest.createFunction(
           let durationIntroSecs: number | null = null;
 
           const [ep] = await db.select({ commentary: episodes.commentary, introText: episodes.introText }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
-          const [book] = await db.select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId, hostId: books.hostId }).from(books).where(eq(books.id, bookId)).limit(1);
+          const [book] = await db.select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId }).from(books).where(eq(books.id, bookId)).limit(1);
 
           let audioErrorMessage: string | null = null;
           try {
-            // Resolve host: job hostId > book hostId; then fallback to commentaryVoiceId
-            let resolvedExtendHostRecord: HostRecord | null = extendHostRecord;
-            if (!resolvedExtendHostRecord && book?.hostId) {
-              const [h] = await db.select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost }).from(hosts).where(eq(hosts.id, book.hostId)).limit(1);
-              if (h) resolvedExtendHostRecord = h;
-            }
+            // Resolved once before the episode loop: job hostId > book hostId
+            const resolvedExtendHostRecord: HostRecord | null = extendHostRecord;
             const resolvedCommentaryVoiceId = resolvedExtendHostRecord?.voiceId ?? extendCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(
               seg.transcript,

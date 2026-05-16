@@ -247,10 +247,8 @@ export async function generateEpisodeIntro(
   transcript: string,
   llmConfig: LLMConfig = DEFAULT_CONFIG,
 ): Promise<string> {
-  const isFirst = episodeNumber === 1;
   const prompt = `Book: "${bookTitle}" by ${author}
 Episode ${episodeNumber}: "${episodeTitle}"
-${isFirst ? "" : ""}
 Episode excerpt (first 600 chars):
 ${transcript.slice(0, 600)}
 
