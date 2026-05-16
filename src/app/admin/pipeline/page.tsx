@@ -465,12 +465,18 @@ export default function PipelinePage() {
   const bookSearchTimer = useRef<NodeJS.Timeout | null>(null);
   const [maxChars, setMaxChars] = useState(50000);
   const [voiceId, setVoiceId] = useState("");
+  const [commentaryVoiceId, setCommentaryVoiceId] = useState("");
+  const [hostId, setHostId] = useState<number | null>(null);
+  const [pipelineHosts, setPipelineHosts] = useState<{ id: number; name: string; description: string | null }[]>([]);
   const [voiceSearch, setVoiceSearch] = useState("");
   const [voiceDropdownOpen, setVoiceDropdownOpen] = useState(false);
   const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const [ttsPreviewLoading, setTtsPreviewLoading] = useState<string | null>(null);
   const [showFullBookConfirm, setShowFullBookConfirm] = useState(false);
+  const [bookCharCount, setBookCharCount] = useState<number | null>(null);
+  const [bookCharCountLoading, setBookCharCountLoading] = useState(false);
+  const bookCharFetchRef = useRef<AbortController | null>(null);
   const voiceDropdownRef = useRef<HTMLDivElement>(null);
   const [voices, setVoices] = useState<{ voiceId: string; name: string; category: string; gender: string | null; accent: string | null; previewUrl: string | null; description: string | null; own: boolean }[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
@@ -486,6 +492,8 @@ export default function PipelinePage() {
   const [submitting, setSubmitting] = useState(false);
   const [textOnly, setTextOnly] = useState(false);
   const [skipCommentary, setSkipCommentary] = useState(false);
+  const [skipAtmosphere, setSkipAtmosphere] = useState(false);
+  const [atmosphereStyle, setAtmosphereStyle] = useState("");
   const [multiVoice, setMultiVoice] = useState(false);
   const [episodeLength, setEpisodeLength] = useState("long");
   const [customInstructions, setCustomInstructions] = useState("");
@@ -557,6 +565,18 @@ export default function PipelinePage() {
       setVoicesError("Failed to connect to voices API.");
     } finally {
       setVoicesLoading(false);
+    }
+  }, []);
+
+  const fetchPipelineHosts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/hosts");
+      if (res.ok) {
+        const data = await res.json();
+        setPipelineHosts(Array.isArray(data) ? data : []);
+      }
+    } catch {
+      // non-critical
     }
   }, []);
 
@@ -707,6 +727,7 @@ export default function PipelinePage() {
     fetchVoices();
     fetchQuota();
     fetchLlmProviders();
+    fetchPipelineHosts();
     pollingRef.current = setInterval(fetchJobs, 5000);
 
     // Stop polling when tab is backgrounded; resume when it becomes visible again
@@ -726,7 +747,7 @@ export default function PipelinePage() {
       if (pollingRef.current) clearInterval(pollingRef.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchJobs, fetchVoices, fetchQuota, fetchLlmProviders]);
+  }, [fetchJobs, fetchVoices, fetchQuota, fetchLlmProviders, fetchPipelineHosts]);
 
   // Stop polling when no active/pending jobs remain
   useEffect(() => {
@@ -746,6 +767,31 @@ export default function PipelinePage() {
     }
   }, [expandedJob, fetchJobDetail]);
 
+  // Auto-fetch book char count when "Full book" scope is selected and URL is set
+  useEffect(() => {
+    if (maxChars !== 0 || !url.trim()) {
+      setBookCharCount(null);
+      setBookCharCountLoading(false);
+      if (bookCharFetchRef.current) { bookCharFetchRef.current.abort(); bookCharFetchRef.current = null; }
+      return;
+    }
+    const ctrl = new AbortController();
+    bookCharFetchRef.current = ctrl;
+    setBookCharCount(null);
+    setBookCharCountLoading(true);
+    fetch(`/api/pipeline/book-chars?gutenbergUrl=${encodeURIComponent(url.trim())}`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((data) => { if (typeof data.charCount === "number") setBookCharCount(data.charCount); })
+      .catch(() => { /* aborted or network error — silently ignore */ })
+      .finally(() => {
+        if (bookCharFetchRef.current === ctrl) {
+          setBookCharCountLoading(false);
+          bookCharFetchRef.current = null;
+        }
+      });
+    return () => { ctrl.abort(); };
+  }, [maxChars, url]);
+
   async function handleTrigger(e: React.FormEvent) {
     e.preventDefault();
     if (!url.trim()) return;
@@ -759,12 +805,16 @@ export default function PipelinePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           gutenbergUrl: url.trim(),
-          maxChars: maxChars || undefined,
+          maxChars: maxChars === 0 ? 0 : (maxChars || undefined),
           voiceId: voiceId || undefined,
+          commentaryVoiceId: commentaryVoiceId || undefined,
+          hostId: hostId ?? undefined,
           llmProvider,
           llmModel: llmModel || undefined,
           textOnly,
           skipCommentary,
+          skipAtmosphere,
+          atmosphereStyle: atmosphereStyle.trim() || undefined,
           multiVoice,
           episodeLength,
           customInstructions: customInstructions.trim() || undefined,
@@ -1562,6 +1612,55 @@ export default function PipelinePage() {
             )}
           </div>
 
+          {/* Host selector */}
+          {pipelineHosts.length > 0 && (
+            <div>
+              <label htmlFor="hostSelect" className="block text-sm font-medium text-gray-300 mb-1">
+                Host <span className="text-gray-500 font-normal">(optional)</span>
+              </label>
+              <select
+                id="hostSelect"
+                value={hostId ?? ""}
+                onChange={(e) => setHostId(e.target.value ? Number(e.target.value) : null)}
+                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2.5 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+              >
+                <option value="">No host — use commentary voice setting</option>
+                {pipelineHosts.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}{h.description ? ` — ${h.description}` : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-sm text-gray-400">
+                Selects a saved host profile (voice + settings) for intros and commentary. Overrides the commentary voice field above.{" "}
+                <a href="/admin/hosts" className="text-blue-400 hover:underline">Manage hosts ↗</a>
+              </p>
+            </div>
+          )}
+
+          {/* Commentary / host voice picker */}
+          <div>
+            <label htmlFor="commentaryVoice" className="block text-sm font-medium text-gray-300 mb-1">
+              Commentary &amp; intro voice <span className="text-gray-500 font-normal">(optional)</span>
+            </label>
+            <select
+              id="commentaryVoice"
+              value={commentaryVoiceId}
+              onChange={(e) => setCommentaryVoiceId(e.target.value)}
+              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2.5 text-gray-100 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 transition-colors"
+            >
+              <option value="">Same voice, conversational tone (default)</option>
+              {voices.map((v) => (
+                <option key={v.voiceId} value={v.voiceId}>
+                  {v.name}{[v.gender, v.accent].filter(Boolean).length ? ` — ${[v.gender, v.accent].filter(Boolean).join(", ")}` : ""}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-sm text-gray-400">
+              Used for the episode intro and literary commentary. When left blank, the narrator voice is used but with expressive/conversational settings to distinguish it from the reading.
+            </p>
+          </div>
+
           {/* TTS usage estimate */}
           {!textOnly && ttsQuota && typeof ttsQuota.characterCount === "number" && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-2">
@@ -1619,7 +1718,33 @@ export default function PipelinePage() {
                 </div>
               )}
               {maxChars === 0 && (
-                <p className="text-sm text-amber-300">Full book — character estimate unavailable until text is ingested.</p>
+                <div className="text-sm text-gray-400">
+                  {bookCharCountLoading ? (
+                    <span className="text-gray-500 animate-pulse">Fetching book size…</span>
+                  ) : bookCharCount !== null ? (
+                    <>
+                      <span className="text-gray-300 font-medium">
+                        Est. ~{Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)).toLocaleString()} chars
+                      </span>{" "}
+                      for this job ({skipCommentary ? "transcript only" : "transcript + commentary"}) — full book ({bookCharCount.toLocaleString()} chars).{" "}
+                      {ttsQuota.characterLimit > 0 && (
+                        <span>
+                          {ttsQuota.characterCount + Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)) > ttsQuota.characterLimit ? (
+                            <span className="text-red-400 font-medium">
+                              Exceeds remaining quota by ~{(ttsQuota.characterCount + Math.round(bookCharCount * (skipCommentary ? 1.0 : 1.15)) - ttsQuota.characterLimit).toLocaleString()} chars.
+                            </span>
+                          ) : (
+                            <span className="text-gray-500">
+                              {(ttsQuota.characterLimit - ttsQuota.characterCount).toLocaleString()} chars remaining after.
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-amber-300">Enter a Gutenberg URL above to estimate quota usage for the full book.</span>
+                  )}
+                </div>
               )}
               {ttsQuota.nextResetUnix && (
                 <p className="text-sm text-gray-500">
@@ -1630,11 +1755,12 @@ export default function PipelinePage() {
           )}
 
           {/* LLM cost estimate */}
-          {maxChars > 0 && (
+          {(maxChars > 0 || (maxChars === 0 && bookCharCount !== null)) && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 space-y-1">
               <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
               {(() => {
-                const est = estimateLlmCost(maxChars, llmProvider, skipCommentary);
+                const chars = maxChars > 0 ? maxChars : (bookCharCount ?? 0);
+                const est = estimateLlmCost(chars, llmProvider, skipCommentary);
                 return (
                   <div className="text-sm text-gray-400">
                     <span className="text-gray-300 font-medium">
@@ -1653,10 +1779,16 @@ export default function PipelinePage() {
               })()}
             </div>
           )}
-          {maxChars === 0 && (
+          {maxChars === 0 && bookCharCountLoading && (
             <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3">
               <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
-              <p className="text-sm text-amber-300">Full book — token estimate unavailable until text is ingested.</p>
+              <p className="text-sm text-gray-500 animate-pulse">Fetching book size…</p>
+            </div>
+          )}
+          {maxChars === 0 && !bookCharCountLoading && bookCharCount === null && (
+            <div className="bg-gray-900 border border-gray-700 rounded-lg px-4 py-3">
+              <span className="text-sm font-medium text-gray-300">LLM parsing estimate</span>
+              <p className="text-sm text-amber-300">Enter a Gutenberg URL above to see the full-book estimate.</p>
             </div>
           )}
 
@@ -1748,6 +1880,47 @@ export default function PipelinePage() {
               </p>
             </div>
           </div>
+
+          {/* Skip atmosphere toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={skipAtmosphere}
+              onClick={() => setSkipAtmosphere((v) => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${skipAtmosphere ? "bg-blue-500" : "bg-gray-600"}`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${skipAtmosphere ? "translate-x-5" : "translate-x-1"}`}
+              />
+            </button>
+            <div>
+              <span className="text-sm font-medium text-gray-100">Skip atmosphere</span>
+              <p className="text-sm text-gray-400">
+                Disable ambient background audio entirely. Narration becomes the full track.
+              </p>
+            </div>
+          </div>
+
+          {/* Atmosphere style */}
+          {!skipAtmosphere && (
+            <div>
+              <label htmlFor="atmosphereStyle" className="block text-sm font-medium text-gray-300 mb-1">
+                Atmosphere style <span className="text-gray-500 font-normal">(optional)</span>
+              </label>
+              <input
+                id="atmosphereStyle"
+                type="text"
+                value={atmosphereStyle}
+                onChange={(e) => setAtmosphereStyle(e.target.value)}
+                placeholder="e.g. soft piano only, nature sounds, no percussion…"
+                className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus:border-blue-400 text-sm transition-colors"
+              />
+              <p className="mt-1.5 text-sm text-gray-400">
+                Guide the style of ambient sounds generated for each episode. Applied to every atmosphere prompt.
+              </p>
+            </div>
+          )}
 
           {/* Multi-voice toggle */}
           <div className="flex items-center gap-3">

@@ -79,6 +79,10 @@ export async function POST(
       llmModel: pipelineJobs.llmModel,
       commentaryPrompt: pipelineJobs.commentaryPrompt,
       customInstructions: pipelineJobs.customInstructions,
+      skipAtmosphere: pipelineJobs.skipAtmosphere,
+      atmosphereStyle: pipelineJobs.atmosphereStyle,
+      commentaryVoiceId: pipelineJobs.commentaryVoiceId,
+      hostId: pipelineJobs.hostId,
     })
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
@@ -90,6 +94,10 @@ export async function POST(
   const llmModel = prevJob?.llmModel ?? null;
   const commentaryPrompt = prevJob?.commentaryPrompt ?? null;
   const customInstructions = prevJob?.customInstructions ?? null;
+  const skipAtmosphere = prevJob?.skipAtmosphere ?? false;
+  const atmosphereStyle = prevJob?.atmosphereStyle ?? null;
+  const commentaryVoiceId = prevJob?.commentaryVoiceId ?? null;
+  const hostId = prevJob?.hostId ?? null;
 
   // Create a new job record for this retry
   const [job] = await db
@@ -104,6 +112,10 @@ export async function POST(
       llmModel,
       commentaryPrompt,
       customInstructions,
+      skipAtmosphere,
+      atmosphereStyle,
+      commentaryVoiceId,
+      hostId,
     })
     .returning({ id: pipelineJobs.id });
 
@@ -118,6 +130,10 @@ export async function POST(
         ...(llmModel ? { llmModel } : {}),
         ...(commentaryPrompt ? { commentaryPrompt } : {}),
         ...(customInstructions ? { customInstructions } : {}),
+        ...(skipAtmosphere ? { skipAtmosphere: true } : {}),
+        ...(atmosphereStyle ? { atmosphereStyle } : {}),
+        ...(commentaryVoiceId ? { commentaryVoiceId } : {}),
+        ...(hostId ? { hostId } : {}),
       },
     });
   } catch {

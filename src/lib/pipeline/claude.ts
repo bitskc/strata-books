@@ -70,13 +70,16 @@ const EPISODE_LENGTH_CONFIG: Record<EpisodeLength, { minutes: string; words: str
 // Prompts
 // ---------------------------------------------------------------------------
 
-function buildSegmentationPrompt(episodeLength: EpisodeLength = "long"): string {
+function buildSegmentationPrompt(episodeLength: EpisodeLength = "long", atmosphereStyle?: string): string {
   const cfg = EPISODE_LENGTH_CONFIG[episodeLength];
+  const atmosphereLine = atmosphereStyle
+    ? `\nAtmosphere style for this book: ${atmosphereStyle}. All atmospherePrompt values must reflect this style.`
+    : "";
   return `You are segmenting a classic novel into ${cfg.minutes} minute listening episodes for an audio platform.
 
 Given the book text, identify natural episode breaks (chapter or scene boundaries).
 Each episode should cover roughly ${cfg.words} words (${cfg.minutes} min at 180 wpm).
-${cfg.guidance}
+${cfg.guidance}${atmosphereLine}
 
 For EACH episode return a JSON object with these fields ONLY — do NOT include the episode text itself:
 - episodeNumber: integer starting at 1
@@ -103,6 +106,20 @@ Write a 60–120 second spoken commentary (130–250 words) to insert after the 
 - End with a brief "what to watch for next" teaser
 
 Write ONLY the commentary text. No labels, no markdown.`;
+
+const INTRO_PROMPT = `Write a short spoken intro for an audiobook episode (25–45 words, about 12–18 seconds of audio).
+
+For the FIRST episode (episode 1) use this structure:
+"Welcome to [title] by [author]. In today's opening episode, [one punchy sentence previewing what happens]."
+
+For all other episodes use:
+"Welcome back to [title]. In today's episode, [one punchy sentence previewing what happens]."
+
+Rules:
+- Warm, inviting, conversational tone — a host speaking directly to the listener
+- The preview sentence should be enticing but not spoil the ending
+- Do NOT include labels, markdown, or quotation marks around the whole intro
+- Write ONLY the spoken text`;
 
 const ABRIDGMENT_PROMPT = `Create abridged versions of a novel episode for listeners with different time constraints.
 
@@ -168,6 +185,7 @@ export async function segmentBook(
   llmConfig: LLMConfig = DEFAULT_CONFIG,
   customInstructions?: string,
   episodeLength: EpisodeLength = "long",
+  atmosphereStyle?: string,
 ): Promise<EpisodeSegment[]> {
   // Split into ~25,000 char chunks — small enough for reliable processing on
   // rate-limited providers (Gemini free tier) while still being efficient.
@@ -183,7 +201,7 @@ export async function segmentBook(
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
-    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength)}`;
+    const prompt = `Book: "${bookTitle}" by ${author}\nChunk ${i + 1} of ${chunks.length}:\n\n${chunk}${customBlock}\n\n${buildSegmentationPrompt(episodeLength, atmosphereStyle)}`;
 
     const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
     const jsonStr = extractJson(raw, true);
@@ -216,6 +234,30 @@ export async function segmentBook(
   allMetas.forEach((seg, idx) => { seg.episodeNumber = idx + 1; });
 
   return allMetas;
+}
+
+/**
+ * Generate a short spoken intro for an episode (welcome + episode preview).
+ */
+export async function generateEpisodeIntro(
+  episodeNumber: number,
+  episodeTitle: string,
+  bookTitle: string,
+  author: string,
+  transcript: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<string> {
+  const isFirst = episodeNumber === 1;
+  const prompt = `Book: "${bookTitle}" by ${author}
+Episode ${episodeNumber}: "${episodeTitle}"
+${isFirst ? "" : ""}
+Episode excerpt (first 600 chars):
+${transcript.slice(0, 600)}
+
+${INTRO_PROMPT}`;
+
+  const raw = await llmComplete(llmConfig, prompt, "fast", 256);
+  return raw.trim();
 }
 
 /**

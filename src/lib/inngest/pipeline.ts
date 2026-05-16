@@ -1,12 +1,14 @@
 import { inngest } from "@/lib/inngest/client";
 import { db } from "@/lib/db";
-import { books, episodes, pipelineJobs, characterVoices } from "../../../shared/schema";
+import { books, episodes, pipelineJobs, characterVoices, hosts } from "../../../shared/schema";
 import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
+  type HostVoiceSettings,
+  type HostRecord,
 } from "@/lib/pipeline/elevenlabs";
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
 import { getSetting } from "@/lib/settings";
@@ -116,7 +118,7 @@ export const pipelineRun = inngest.createFunction(
     },
   },
   async ({ event, step }: any) => {
-    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, commentaryPrompt, episodeLength, multiVoice } = event.data as {
+    const { bookId, jobId, maxChars, llmProvider, llmModel, textOnly, skipCommentary, skipAtmosphere, atmosphereStyle, customInstructions, commentaryPrompt, episodeLength, multiVoice, commentaryVoiceId, hostId } = event.data as {
       bookId: number;
       jobId: number;
       maxChars?: number;
@@ -124,10 +126,14 @@ export const pipelineRun = inngest.createFunction(
       llmModel?: string;
       textOnly?: boolean;
       skipCommentary?: boolean;
+      skipAtmosphere?: boolean;
+      atmosphereStyle?: string;
       customInstructions?: string;
       commentaryPrompt?: string;
       episodeLength?: EpisodeLength;
       multiVoice?: boolean;
+      commentaryVoiceId?: string;
+      hostId?: number;
     };
 
     const [jobConfig] = await db
@@ -135,6 +141,10 @@ export const pipelineRun = inngest.createFunction(
         llmProvider: pipelineJobs.llmProvider,
         llmModel: pipelineJobs.llmModel,
         commentaryPrompt: pipelineJobs.commentaryPrompt,
+        skipAtmosphere: pipelineJobs.skipAtmosphere,
+        atmosphereStyle: pipelineJobs.atmosphereStyle,
+        commentaryVoiceId: pipelineJobs.commentaryVoiceId,
+        hostId: pipelineJobs.hostId,
       })
       .from(pipelineJobs)
       .where(eq(pipelineJobs.id, jobId))
@@ -146,6 +156,21 @@ export const pipelineRun = inngest.createFunction(
       "anthropic";
     const effectiveLlmModel = llmModel || jobConfig?.llmModel || undefined;
     const effectiveCommentaryPrompt = commentaryPrompt || jobConfig?.commentaryPrompt || undefined;
+    const effectiveSkipAtmosphere = skipAtmosphere ?? jobConfig?.skipAtmosphere ?? false;
+    const effectiveAtmosphereStyle = atmosphereStyle || jobConfig?.atmosphereStyle || undefined;
+    const effectiveCommentaryVoiceId = commentaryVoiceId || jobConfig?.commentaryVoiceId || undefined;
+    const effectiveHostId = hostId ?? jobConfig?.hostId ?? undefined;
+
+    // Look up host record if a hostId is set
+    let effectiveHostRecord: HostRecord | null = null;
+    if (effectiveHostId) {
+      const [hostRow] = await db
+        .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+        .from(hosts)
+        .where(eq(hosts.id, effectiveHostId))
+        .limit(1);
+      if (hostRow) effectiveHostRecord = hostRow;
+    }
 
     const llmConfig: LLMConfig = {
       provider: effectiveLlmProvider,
@@ -206,7 +231,7 @@ export const pipelineRun = inngest.createFunction(
 
       const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
 
-      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength);
+      return segmentBook(textToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength, effectiveSkipAtmosphere ? undefined : effectiveAtmosphereStyle);
     });
 
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
@@ -312,6 +337,7 @@ export const pipelineRun = inngest.createFunction(
         });
 
         let commentary = "";
+        let introText = "";
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
         if (!skipCommentary) {
@@ -323,6 +349,12 @@ export const pipelineRun = inngest.createFunction(
         }
 
         try {
+          introText = await generateEpisodeIntro(seg.episodeNumber, seg.title, gutenbergMeta.title, gutenbergMeta.author, seg.transcript, llmConfig);
+        } catch (err) {
+          console.error(`[Pipeline] intro:ep${i + 1} error:`, err);
+        }
+
+        try {
           abridgments = await generateAbridgments(seg, llmConfig, customInstructions);
         } catch (err) {
           console.error(`[Pipeline] abridgment:ep${i + 1} error:`, err);
@@ -330,6 +362,7 @@ export const pipelineRun = inngest.createFunction(
 
         await db.update(episodes).set({
           commentary,
+          introText,
           transcriptStandard: abridgments.standard,
           transcriptEssentials: abridgments.essentials,
           transcriptHighlights: abridgments.highlights,
@@ -483,15 +516,16 @@ export const pipelineRun = inngest.createFunction(
           let durationSeconds: number | null = null;
           let durationNarrationSecs: number | null = null;
           let durationCommentarySecs: number | null = null;
+          let durationIntroSecs: number | null = null;
 
           const [ep] = await db
-            .select({ commentary: episodes.commentary })
+            .select({ commentary: episodes.commentary, introText: episodes.introText })
             .from(episodes)
             .where(eq(episodes.id, episodeId))
             .limit(1);
 
           const [book] = await db
-            .select({ voiceId: books.voiceId })
+            .select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId, hostId: books.hostId })
             .from(books)
             .where(eq(books.id, bookId))
             .limit(1);
@@ -499,14 +533,24 @@ export const pipelineRun = inngest.createFunction(
           await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:narration` });
           let audioErrorMessage: string | null = null;
           try {
-            console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
+            console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c, intro=${ep?.introText?.length ?? 0}c)`);
             const t0 = Date.now();
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
+            // Resolve host: event/job hostId > book hostId; then fallback to commentaryVoiceId
+            const resolvedHostRecord: HostRecord | null = effectiveHostRecord ?? (book?.hostId ? await (async () => {
+              const [h] = await db.select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost }).from(hosts).where(eq(hosts.id, book.hostId!)).limit(1);
+              return h ?? null;
+            })() : null);
+            const resolvedCommentaryVoiceId = resolvedHostRecord?.voiceId ?? effectiveCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
+            const hostSettings: HostVoiceSettings | undefined = resolvedHostRecord ?? undefined;
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
               episodeId,
-              book?.voiceId ?? undefined
+              book?.voiceId ?? undefined,
+              ep?.introText ?? undefined,
+              resolvedCommentaryVoiceId,
+              hostSettings,
             ));
             console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
           } catch (err) {
@@ -515,18 +559,25 @@ export const pipelineRun = inngest.createFunction(
           }
 
           await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
-          try {
-            console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
-            const t0 = Date.now();
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(
-              seg.atmospherePrompt,
-              bookId,
-              episodeId
-            ));
-            console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-          } catch (err) {
-            console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (!effectiveSkipAtmosphere && seg.atmospherePrompt) {
+            try {
+              console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
+              const t0 = Date.now();
+              const finalAtmospherePrompt = effectiveAtmosphereStyle
+                ? `${effectiveAtmosphereStyle}. ${seg.atmospherePrompt}`
+                : seg.atmospherePrompt;
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(
+                finalAtmospherePrompt,
+                bookId,
+                episodeId
+              ));
+              console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+            } catch (err) {
+              console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else if (effectiveSkipAtmosphere) {
+            console.log(`[Pipeline] ep${i + 1}: atmosphere skipped (skipAtmosphere=true)`);
           }
 
           if (narrationUrl && atmosphereUrl) {
@@ -545,6 +596,9 @@ export const pipelineRun = inngest.createFunction(
               console.error(`[Pipeline] mix:ep${i + 1} error:`, err);
               audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
+          } else if (narrationUrl && (effectiveSkipAtmosphere || !seg.atmospherePrompt)) {
+            // No atmosphere — narration is the full track
+            audioUrlFull = narrationUrl;
           } else {
             console.warn(`[Pipeline] ep${i + 1}: skipping mix — narrationUrl=${narrationUrl} atmosphereUrl=${atmosphereUrl}`);
             if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
@@ -565,6 +619,7 @@ export const pipelineRun = inngest.createFunction(
             durationSeconds,
             durationNarrationSecs,
             durationCommentarySecs,
+            durationIntroSecs: durationIntroSecs ?? undefined,
             status: audioUrlFull ? "ready" : "audio_error",
             errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,
@@ -611,6 +666,7 @@ export const episodeRetryAudio = inngest.createFunction(
           bookId: episodes.bookId,
           transcript: episodes.transcript,
           commentary: episodes.commentary,
+          introText: episodes.introText,
           atmospherePrompt: episodes.atmospherePrompt,
         })
         .from(episodes)
@@ -628,26 +684,56 @@ export const episodeRetryAudio = inngest.createFunction(
 
     const book = await step.run("fetch-book", async () => {
       const [row] = await db
-        .select({ voiceId: books.voiceId })
+        .select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId, hostId: books.hostId })
         .from(books)
         .where(eq(books.id, ep.bookId))
         .limit(1);
       return row ?? null;
     });
 
+    const jobConfig = await step.run("fetch-job-config", async () => {
+      const [row] = await db
+        .select({ skipAtmosphere: pipelineJobs.skipAtmosphere, atmosphereStyle: pipelineJobs.atmosphereStyle, commentaryVoiceId: pipelineJobs.commentaryVoiceId, hostId: pipelineJobs.hostId })
+        .from(pipelineJobs)
+        .where(eq(pipelineJobs.bookId, ep.bookId))
+        .orderBy(desc(pipelineJobs.createdAt))
+        .limit(1);
+      return row ?? null;
+    });
+
+    const retrySkipAtmosphere = jobConfig?.skipAtmosphere ?? false;
+    const retryAtmosphereStyle = jobConfig?.atmosphereStyle ?? undefined;
+
+    // Resolve host for retry
+    const retryHostId = jobConfig?.hostId ?? book?.hostId ?? undefined;
+    let retryHostRecord: HostRecord | null = null;
+    if (retryHostId) {
+      const [h] = await db
+        .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+        .from(hosts)
+        .where(eq(hosts.id, retryHostId))
+        .limit(1);
+      if (h) retryHostRecord = h;
+    }
+    const retryCommentaryVoiceId = retryHostRecord?.voiceId ?? jobConfig?.commentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
+
     let narrationUrl: string | null = null;
     let durationNarrationSecs: number | null = null;
     let durationCommentarySecs: number | null = null;
+    let durationIntroSecs: number | null = null;
     let retryErrorMessage: string | null = null;
 
     try {
-      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await step.run("generate-narration", async () =>
+      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await step.run("generate-narration", async () =>
         generateEpisodeNarration(
           ep.transcript!,
           ep.commentary ?? "",
           ep.bookId,
           episodeId,
-          book?.voiceId ?? undefined
+          book?.voiceId ?? undefined,
+          ep.introText ?? undefined,
+          retryCommentaryVoiceId,
+          retryHostRecord ?? undefined,
         )
       ));
     } catch (err) {
@@ -657,15 +743,20 @@ export const episodeRetryAudio = inngest.createFunction(
 
     let atmosphereUrl: string | null = null;
 
-    if (ep.atmospherePrompt) {
+    if (!retrySkipAtmosphere && ep.atmospherePrompt) {
+      const finalAtmospherePrompt = retryAtmosphereStyle
+        ? `${retryAtmosphereStyle}. ${ep.atmospherePrompt}`
+        : ep.atmospherePrompt;
       try {
         ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
-          generateEpisodeAtmosphere(ep.atmospherePrompt!, ep.bookId, episodeId)
+          generateEpisodeAtmosphere(finalAtmospherePrompt, ep.bookId, episodeId)
         ));
       } catch (err) {
         console.error(`[EpisodeRetry] atmosphere error ep=${episodeId}:`, err);
         if (!retryErrorMessage) retryErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
       }
+    } else if (retrySkipAtmosphere) {
+      console.log(`[EpisodeRetry] ep=${episodeId}: atmosphere skipped (skipAtmosphere=true)`);
     }
 
     let audioUrlFull: string | null = null;
@@ -679,7 +770,7 @@ export const episodeRetryAudio = inngest.createFunction(
         console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
         retryErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
       }
-    } else if (narrationUrl && !ep.atmospherePrompt) {
+    } else if (narrationUrl && (retrySkipAtmosphere || !ep.atmospherePrompt)) {
       audioUrlFull = narrationUrl;
     } else if (!retryErrorMessage) {
       retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
@@ -702,6 +793,7 @@ export const episodeRetryAudio = inngest.createFunction(
         durationSeconds,
         durationNarrationSecs,
         durationCommentarySecs,
+        durationIntroSecs: durationIntroSecs ?? undefined,
         status: audioUrlFull ? "ready" : "audio_error",
         errorMessage: audioUrlFull ? null : retryErrorMessage,
         publishedAt: audioUrlFull ? new Date() : null,
@@ -899,6 +991,10 @@ export const pipelineExtend = inngest.createFunction(
         llmModel: pipelineJobs.llmModel,
         commentaryPrompt: pipelineJobs.commentaryPrompt,
         customInstructions: pipelineJobs.customInstructions,
+        skipAtmosphere: pipelineJobs.skipAtmosphere,
+        atmosphereStyle: pipelineJobs.atmosphereStyle,
+        commentaryVoiceId: pipelineJobs.commentaryVoiceId,
+        hostId: pipelineJobs.hostId,
       })
       .from(pipelineJobs)
       .where(eq(pipelineJobs.id, jobId))
@@ -908,6 +1004,20 @@ export const pipelineExtend = inngest.createFunction(
       provider: (jobRow?.llmProvider as LLMConfig["provider"] | undefined) ?? "anthropic",
       model: jobRow?.llmModel ?? undefined,
     };
+    const extendSkipAtmosphere = jobRow?.skipAtmosphere ?? false;
+    const extendAtmosphereStyle = jobRow?.atmosphereStyle ?? undefined;
+
+    // Resolve extend host
+    let extendHostRecord: HostRecord | null = null;
+    if (jobRow?.hostId) {
+      const [h] = await db
+        .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+        .from(hosts)
+        .where(eq(hosts.id, jobRow.hostId))
+        .limit(1);
+      if (h) extendHostRecord = h;
+    }
+    const extendCommentaryVoiceId = extendHostRecord?.voiceId ?? jobRow?.commentaryVoiceId ?? undefined;
 
     await updateJob(jobId, { status: "running", currentStep: "extend_ingest", startedAt: new Date() });
 
@@ -943,6 +1053,8 @@ export const pipelineExtend = inngest.createFunction(
         gutenbergAuthor,
         llmConfig,
         jobRow?.customInstructions ?? undefined,
+        "long",
+        extendSkipAtmosphere ? undefined : extendAtmosphereStyle,
       );
     });
 
@@ -1000,6 +1112,7 @@ export const pipelineExtend = inngest.createFunction(
         await updateJob(jobId, { currentStep: `extend_commentary:${i + 1}/${newSegments.length}`, episodesDone: i });
 
         let commentary = "";
+        let introText = "";
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
         try {
@@ -1016,6 +1129,12 @@ export const pipelineExtend = inngest.createFunction(
         }
 
         try {
+          introText = await generateEpisodeIntro(seg.episodeNumber, seg.title, gutenbergTitle, gutenbergAuthor, seg.transcript, llmConfig);
+        } catch (err) {
+          console.error(`[Extend] intro:ep${i + 1} error:`, err);
+        }
+
+        try {
           abridgments = await generateAbridgments(seg, llmConfig, jobRow?.customInstructions ?? undefined);
         } catch (err) {
           console.error(`[Extend] abridgments:ep${i + 1} error:`, err);
@@ -1023,6 +1142,7 @@ export const pipelineExtend = inngest.createFunction(
 
         await db.update(episodes).set({
           commentary,
+          introText,
           transcriptStandard: abridgments.standard,
           transcriptEssentials: abridgments.essentials,
           transcriptHighlights: abridgments.highlights,
@@ -1054,29 +1174,47 @@ export const pipelineExtend = inngest.createFunction(
           let durationSeconds: number | null = null;
           let durationNarrationSecs: number | null = null;
           let durationCommentarySecs: number | null = null;
+          let durationIntroSecs: number | null = null;
 
-          const [ep] = await db.select({ commentary: episodes.commentary }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
-          const [book] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
+          const [ep] = await db.select({ commentary: episodes.commentary, introText: episodes.introText }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
+          const [book] = await db.select({ voiceId: books.voiceId, commentaryVoiceId: books.commentaryVoiceId, hostId: books.hostId }).from(books).where(eq(books.id, bookId)).limit(1);
 
           let audioErrorMessage: string | null = null;
           try {
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
+            // Resolve host: job hostId > book hostId; then fallback to commentaryVoiceId
+            let resolvedExtendHostRecord: HostRecord | null = extendHostRecord;
+            if (!resolvedExtendHostRecord && book?.hostId) {
+              const [h] = await db.select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost }).from(hosts).where(eq(hosts.id, book.hostId)).limit(1);
+              if (h) resolvedExtendHostRecord = h;
+            }
+            const resolvedCommentaryVoiceId = resolvedExtendHostRecord?.voiceId ?? extendCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
               episodeId,
               book?.voiceId ?? undefined,
+              ep?.introText ?? undefined,
+              resolvedCommentaryVoiceId,
+              resolvedExtendHostRecord ?? undefined,
             ));
           } catch (err) {
             console.error(`[Extend] narration:ep${i + 1} error:`, err);
             audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
-          try {
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(seg.atmospherePrompt, bookId, episodeId));
-          } catch (err) {
-            console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (!extendSkipAtmosphere && seg.atmospherePrompt) {
+            const finalAtmospherePrompt = extendAtmosphereStyle
+              ? `${extendAtmosphereStyle}. ${seg.atmospherePrompt}`
+              : seg.atmospherePrompt;
+            try {
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(finalAtmospherePrompt, bookId, episodeId));
+            } catch (err) {
+              console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else if (extendSkipAtmosphere) {
+            console.log(`[Extend] ep${i + 1}: atmosphere skipped (skipAtmosphere=true)`);
           }
 
           if (narrationUrl && atmosphereUrl) {
@@ -1086,6 +1224,8 @@ export const pipelineExtend = inngest.createFunction(
               console.error(`[Extend] mix:ep${i + 1} error:`, err);
               audioErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
             }
+          } else if (narrationUrl && (extendSkipAtmosphere || !seg.atmospherePrompt)) {
+            audioUrlFull = narrationUrl;
           } else if (!audioErrorMessage) {
             audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
@@ -1103,6 +1243,7 @@ export const pipelineExtend = inngest.createFunction(
             durationSeconds,
             durationNarrationSecs,
             durationCommentarySecs,
+            durationIntroSecs: durationIntroSecs ?? undefined,
             status: audioUrlFull ? "ready" : "audio_error",
             errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,

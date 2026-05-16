@@ -51,6 +51,12 @@ export default function AdminLayout({
             Pipeline
           </Link>
           <Link
+            href="/admin/hosts"
+            className={`transition-colors ${pathname?.startsWith("/admin/hosts") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Hosts
+          </Link>
+          <Link
             href="/admin/settings"
             className={`transition-colors ${pathname?.startsWith("/admin/settings") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
@@ -85,6 +91,13 @@ export default function AdminLayout({
             className={`transition-colors ${pathname?.startsWith("/admin/pipeline") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
             Pipeline
+          </Link>
+          <Link
+            href="/admin/hosts"
+            onClick={() => setMenuOpen(false)}
+            className={`transition-colors ${pathname?.startsWith("/admin/hosts") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Hosts
           </Link>
           <Link
             href="/admin/settings"
