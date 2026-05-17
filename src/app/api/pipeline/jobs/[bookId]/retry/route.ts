@@ -75,6 +75,10 @@ export async function POST(
   const [prevJob] = await db
     .select({
       maxChars: pipelineJobs.maxChars,
+      textOnly: pipelineJobs.textOnly,
+      skipCommentary: pipelineJobs.skipCommentary,
+      multiVoice: pipelineJobs.multiVoice,
+      episodeLength: pipelineJobs.episodeLength,
       llmProvider: pipelineJobs.llmProvider,
       llmModel: pipelineJobs.llmModel,
       commentaryPrompt: pipelineJobs.commentaryPrompt,
@@ -90,6 +94,10 @@ export async function POST(
     .limit(1);
 
   const maxChars = prevJob?.maxChars ?? null;
+  const textOnly = prevJob?.textOnly ?? false;
+  const skipCommentary = prevJob?.skipCommentary ?? false;
+  const multiVoice = prevJob?.multiVoice ?? false;
+  const episodeLength = prevJob?.episodeLength ?? "long";
   const llmProvider = prevJob?.llmProvider ?? "anthropic";
   const llmModel = prevJob?.llmModel ?? null;
   const commentaryPrompt = prevJob?.commentaryPrompt ?? null;
@@ -108,6 +116,10 @@ export async function POST(
       currentStep: "queued",
       stepsLog: [],
       maxChars,
+      textOnly,
+      skipCommentary,
+      multiVoice,
+      episodeLength,
       llmProvider,
       llmModel,
       commentaryPrompt,
@@ -126,6 +138,10 @@ export async function POST(
         bookId,
         jobId: job.id,
         ...(maxChars ? { maxChars } : {}),
+        textOnly,
+        skipCommentary,
+        multiVoice,
+        episodeLength,
         llmProvider,
         ...(llmModel ? { llmModel } : {}),
         ...(commentaryPrompt ? { commentaryPrompt } : {}),
