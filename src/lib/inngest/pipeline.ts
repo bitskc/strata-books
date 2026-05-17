@@ -170,6 +170,7 @@ export const pipelineRun = inngest.createFunction(
         .where(eq(hosts.id, effectiveHostId))
         .limit(1);
       if (hostRow) effectiveHostRecord = hostRow;
+      else console.warn(`[Pipeline] hostId ${effectiveHostId} not found; falling back to book host`);
     }
     if (!effectiveHostRecord) {
       const [bookHost] = await db
@@ -551,7 +552,7 @@ export const pipelineRun = inngest.createFunction(
           try {
             console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c, intro=${ep?.introText?.length ?? 0}c)`);
             const t0 = Date.now();
-            // Resolved once before the episode loop: event/job hostId > book hostId
+            // Host record is resolved before the episode loop; book voice fallback is loaded per episode.
             const resolvedHostRecord: HostRecord | null = effectiveHostRecord;
             const resolvedCommentaryVoiceId = resolvedHostRecord?.voiceId ?? effectiveCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
             const hostSettings: HostVoiceSettings | undefined = resolvedHostRecord ?? undefined;
@@ -1029,6 +1030,7 @@ export const pipelineExtend = inngest.createFunction(
         .where(eq(hosts.id, jobRow.hostId))
         .limit(1);
       if (h) extendHostRecord = h;
+      else console.warn(`[Extend] hostId ${jobRow.hostId} not found; falling back to book host`);
     }
     if (!extendHostRecord) {
       const [bookHost] = await db
@@ -1210,7 +1212,7 @@ export const pipelineExtend = inngest.createFunction(
 
           let audioErrorMessage: string | null = null;
           try {
-            // Resolved once before the episode loop: job hostId > book hostId
+            // Host record is resolved before the episode loop; book voice fallback is loaded per episode.
             const resolvedExtendHostRecord: HostRecord | null = extendHostRecord;
             const resolvedCommentaryVoiceId = resolvedExtendHostRecord?.voiceId ?? extendCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(

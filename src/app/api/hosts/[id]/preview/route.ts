@@ -15,7 +15,8 @@ const SAMPLE_TEXT = "Welcome to today's episode. I'm your host, and I'm delighte
  * POST /api/hosts/[id]/preview
  *
  * Generates a TTS preview using the given (or current saved) host settings.
- * Saves the audio to Supabase Storage and updates the host's samplePreviewUrl.
+ * Saves the audio to Supabase Storage and updates the host's samplePreviewUrl
+ * only when the generated voice settings match the saved host settings.
  *
  * Body (all optional — falls back to saved host values):
  *   text, voiceId, stability, similarityBoost, style, useSpeakerBoost
@@ -44,6 +45,13 @@ export async function POST(
     style: typeof body.style === "number" ? Math.max(0, Math.min(1, body.style)) : (host.style ?? DEFAULT_HOST_VOICE_SETTINGS.style),
     useSpeakerBoost: typeof body.useSpeakerBoost === "boolean" ? body.useSpeakerBoost : (host.useSpeakerBoost ?? DEFAULT_HOST_VOICE_SETTINGS.useSpeakerBoost),
   };
+  const sameNumber = (a: number, b: number) => Math.abs(a - b) < 0.000001;
+  const usesSavedVoiceSettings =
+    voiceId === host.voiceId &&
+    sameNumber(settings.stability, host.stability) &&
+    sameNumber(settings.similarityBoost, host.similarityBoost) &&
+    sameNumber(settings.style, host.style) &&
+    settings.useSpeakerBoost === host.useSpeakerBoost;
 
   // Truncate preview text to prevent accidental quota spikes.
   if (text.length > MAX_PREVIEW_CHARS) {
@@ -91,7 +99,9 @@ export async function POST(
   const audioBuffer = Buffer.from(await ttsRes.arrayBuffer());
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
-  const storagePath = `hosts/host-${id}/preview.mp3`;
+  const storagePath = usesSavedVoiceSettings
+    ? `hosts/host-${id}/preview.mp3`
+    : `hosts/host-${id}/preview-live.mp3`;
 
   const { error: uploadError } = await supabase.storage
     .from("audio")
@@ -103,8 +113,9 @@ export async function POST(
 
   const { data: { publicUrl } } = supabase.storage.from("audio").getPublicUrl(storagePath);
 
-  // Persist preview URL on the host record
-  await db.update(hosts).set({ samplePreviewUrl: publicUrl, updatedAt: new Date() }).where(eq(hosts.id, id));
+  if (usesSavedVoiceSettings) {
+    await db.update(hosts).set({ samplePreviewUrl: publicUrl, updatedAt: new Date() }).where(eq(hosts.id, id));
+  }
 
   return NextResponse.json({ previewUrl: publicUrl });
 }
