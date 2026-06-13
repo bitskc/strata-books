@@ -78,8 +78,8 @@ export default function BookPage() {
 
   if (loading || pageLoading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-[#111010] flex items-center justify-center">
+        <div className="text-[#9E968C] text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -90,41 +90,41 @@ export default function BookPage() {
   const freeEpisodeLimit = 3;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-[#111010] text-[#EDE8E0]">
       <AppNav active="library" />
 
       {/* Book header */}
-      <div className="bg-[#1A1410] border-b border-[#2C1810]">
+      <div className="bg-[#1C1917] border-b border-[#2F2B27]">
         <div className="max-w-4xl mx-auto px-6 py-10 flex flex-col md:flex-row gap-8 items-start">
-          <div className="w-32 h-44 flex-shrink-0 bg-[#2C1810] rounded border border-[#C9A84C]/20 flex items-center justify-center">
+          <div className="w-32 h-44 flex-shrink-0 bg-[#2F2B27] rounded border border-[#D4933A]/20 flex items-center justify-center">
             {book.coverImageUrl ? (
               <img src={book.coverImageUrl} alt={book.title} className="w-full h-full object-cover rounded" />
             ) : (
               <div className="text-center p-3">
-                <p className="text-[#C9A84C] font-serif text-xs font-bold leading-tight">{book.title}</p>
+                <p className="text-[#D4933A] font-serif text-xs font-bold leading-tight">{book.title}</p>
               </div>
             )}
           </div>
           <div className="flex-1">
-            <div className="text-xs text-[#8B7D6B] uppercase tracking-widest mb-2">
+            <div className="text-xs text-[#9E968C] uppercase tracking-widest mb-2">
               {book.isSleepRated ? "Sleep Mode Available · " : ""}Audiobook
             </div>
-            <h1 className="text-3xl font-serif font-bold text-[#F5F0E8] mb-2">{book.title}</h1>
-            <p className="text-[#8B7D6B] mb-4">{book.author}</p>
+            <h1 className="text-3xl font-serif font-bold text-[#EDE8E0] mb-2">{book.title}</h1>
+            <p className="text-[#9E968C] mb-4">{book.author}</p>
             {book.description && (
-              <p className="text-[#8B7D6B] text-sm leading-relaxed mb-4 max-w-2xl">{book.description}</p>
+              <p className="text-[#9E968C] text-sm leading-relaxed mb-4 max-w-2xl">{book.description}</p>
             )}
             <div className="flex flex-wrap gap-2">
-              <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
+              <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
                 {book.totalEpisodes} episodes
               </span>
               {!isPro && (
-                <span className="bg-[#C9A84C]/10 text-[#C9A84C] text-xs px-3 py-1 rounded-full">
+                <span className="bg-[#D4933A]/10 text-[#D4933A] text-xs px-3 py-1 rounded-full">
                   {freeEpisodeLimit} free episodes
                 </span>
               )}
               {isPro && (
-                <span className="bg-[#C9A84C]/10 text-[#C9A84C] text-xs px-3 py-1 rounded-full">
+                <span className="bg-[#D4933A]/10 text-[#D4933A] text-xs px-3 py-1 rounded-full">
                   Pro — full access
                 </span>
               )}
@@ -135,7 +135,7 @@ export default function BookPage() {
 
       {/* Episode list */}
       <main className="max-w-4xl mx-auto px-6 py-8">
-        <h2 className="text-xs font-medium uppercase tracking-widest text-[#8B7D6B] mb-6">
+        <h2 className="text-xs font-medium uppercase tracking-widest text-[#9E968C] mb-6">
           Episodes — {episodes.filter(e => e.status === "ready").length} ready
         </h2>
 
@@ -158,16 +158,16 @@ export default function BookPage() {
         </div>
 
         {!isPro && episodes.length > freeEpisodeLimit && (
-          <div className="mt-8 bg-[#1A1410] border border-[#C9A84C]/20 rounded-lg p-6 text-center">
-            <p className="text-[#F5F0E8] font-semibold mb-2">
+          <div className="mt-8 bg-[#1C1917] border border-[#D4933A]/20 rounded-lg p-6 text-center">
+            <p className="text-[#EDE8E0] font-semibold mb-2">
               Unlock all {episodes.length} episodes
             </p>
-            <p className="text-[#8B7D6B] text-sm mb-4">
+            <p className="text-[#9E968C] text-sm mb-4">
               Upgrade to Pro for full library access, dual-track atmospheres, AI Chat, and more.
             </p>
             <Link
               href="/app/account"
-              className="inline-block bg-[#C9A84C] text-[#0F0B08] font-semibold px-6 py-3 rounded hover:bg-[#A88B3A] transition-colors text-sm"
+              className="inline-block bg-[#D4933A] text-[#111010] font-semibold px-6 py-3 rounded hover:bg-[#F0B86A] transition-colors text-sm"
             >
               Upgrade to Pro
             </Link>
@@ -195,33 +195,33 @@ function EpisodeRow({
     <div
       className={`flex items-center gap-4 p-4 rounded-lg border transition-colors ${
         isLocked
-          ? "border-[#2C1810] bg-[#1A1410] opacity-60 cursor-not-allowed"
+          ? "border-[#2F2B27] bg-[#1C1917] opacity-60 cursor-not-allowed"
           : isReady
-          ? "border-[#2C1810] bg-[#1A1410] hover:border-[#C9A84C]/40 cursor-pointer"
-          : "border-[#2C1810] bg-[#1A1410] opacity-40 cursor-default"
+          ? "border-[#2F2B27] bg-[#1C1917] hover:border-[#D4933A]/40 cursor-pointer"
+          : "border-[#2F2B27] bg-[#1C1917] opacity-40 cursor-default"
       }`}
     >
-      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#2C1810] flex items-center justify-center text-xs font-medium text-[#8B7D6B]">
+      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#2F2B27] flex items-center justify-center text-xs font-medium text-[#9E968C]">
         {isLocked ? "🔒" : index + 1}
       </div>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-0.5">
-          <span className="text-[#F5F0E8] font-medium text-sm truncate">
+          <span className="text-[#EDE8E0] font-medium text-sm truncate">
             {episode.title}
           </span>
           {episode.mustRead && (
-            <span className="flex-shrink-0 bg-[#C9A84C]/20 text-[#C9A84C] text-xs px-2 py-0.5 rounded-full font-medium">
+            <span className="flex-shrink-0 bg-[#D4933A]/20 text-[#D4933A] text-xs px-2 py-0.5 rounded-full font-medium">
               Must Read
             </span>
           )}
           {!isReady && !isLocked && (
-            <span className="flex-shrink-0 text-xs text-[#8B7D6B]">
+            <span className="flex-shrink-0 text-xs text-[#9E968C]">
               ({episode.status})
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
+        <div className="flex items-center gap-3 text-xs text-[#9E968C]">
           {episode.chapterRef && <span>{episode.chapterRef}</span>}
           {episode.sceneMood && (
             <span>{MOOD_EMOJI[episode.sceneMood] || ""} {episode.sceneMood}</span>
@@ -231,12 +231,12 @@ function EpisodeRow({
 
       <div className="flex-shrink-0 flex items-center gap-3">
         {episode.durationSeconds && (
-          <span className="text-xs text-[#8B7D6B]">
+          <span className="text-xs text-[#9E968C]">
             {formatDuration(episode.durationSeconds)}
           </span>
         )}
         {isReady && !isLocked && (
-          <span className="text-xs text-[#C9A84C]">▶ Play</span>
+          <span className="text-xs text-[#D4933A]">▶ Play</span>
         )}
       </div>
     </div>

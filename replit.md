@@ -101,11 +101,15 @@ npm run db:studio  # Open Drizzle Studio
 7. Notes & highlights synced to audio positions
 8. Subscription tiers: Free / Pro ($9/mo) / Annual ($79/yr)
 
-## Design Language
+## Design Language — "Direction B: Stratum"
 
-- Dark, rich aesthetic: near-black background (`#0F0B08`), parchment text (`#F5F0E8`), gold accents (`#C9A84C`)
-- Serif typography (Georgia) for headings and brand
-- Warm browns and muted golds for UI depth
+- **Backgrounds**: obsidian `#111010` (base), surface `#1C1917`, elevated `#252220`, border `#2F2B27`
+- **Accent**: amber `#D4933A` (primary), `#F0B86A` (hover/light), `#B87A2A` (dim)
+- **Text**: stone `#EDE8E0` (primary), `#9E968C` (muted)
+- **Status / progress**: sage `#7A9E8A` — non-amber hue chosen for colorblind accessibility
+- **Typography**: DM Serif Display (headings + brand), DM Sans (body), loaded via Google Fonts `@import` in `globals.css`
+- **Base font size**: 18px root for readability (ADHD / dyslexic-friendly), amber focus rings + range sliders
+- Legacy color aliases retained in `tailwind.config.ts` to avoid breakage
 
 ## Task Status
 

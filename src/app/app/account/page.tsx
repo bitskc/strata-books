@@ -188,8 +188,8 @@ export default function AccountPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-[#111010] flex items-center justify-center">
+        <div className="text-[#9E968C] text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -203,10 +203,10 @@ export default function AccountPage() {
     summary?.profile.preferredVoice ?? user.preferredVoice ?? DEFAULT_PREFERRED_VOICE;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-[#111010] text-[#EDE8E0]">
       <AppNav active="account" />
       <main className="max-w-2xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-serif font-bold text-[#F5F0E8] mb-8">
+        <h1 className="text-3xl font-serif font-bold text-[#EDE8E0] mb-8">
           Your Account
         </h1>
 
@@ -217,24 +217,24 @@ export default function AccountPage() {
         )}
 
         <div className="space-y-4">
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Profile
             </h2>
             <div className="space-y-3">
               {summary?.profile.name && (
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-[#8B7D6B]">Name</span>
-                  <span className="text-sm text-[#F5F0E8]">{summary.profile.name}</span>
+                  <span className="text-sm text-[#9E968C]">Name</span>
+                  <span className="text-sm text-[#EDE8E0]">{summary.profile.name}</span>
                 </div>
               )}
               <div className="flex justify-between items-center">
-                <span className="text-sm text-[#8B7D6B]">Email</span>
-                <span className="text-sm text-[#F5F0E8]">{email}</span>
+                <span className="text-sm text-[#9E968C]">Email</span>
+                <span className="text-sm text-[#EDE8E0]">{email}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-sm text-[#8B7D6B]">Member since</span>
-                <span className="text-sm text-[#F5F0E8]">
+                <span className="text-sm text-[#9E968C]">Member since</span>
+                <span className="text-sm text-[#EDE8E0]">
                   {summary?.profile.createdAt
                     ? new Date(summary.profile.createdAt).toLocaleDateString()
                     : summaryLoading
@@ -245,8 +245,8 @@ export default function AccountPage() {
             </div>
           </div>
 
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Subscription
             </h2>
             <div className="flex items-center justify-between">
@@ -255,19 +255,19 @@ export default function AccountPage() {
                   <span
                     className={`text-sm font-semibold ${
                       tier === "pro"
-                        ? "text-[#C9A84C]"
-                        : "text-[#F5F0E8]"
+                        ? "text-[#D4933A]"
+                        : "text-[#EDE8E0]"
                     }`}
                   >
                     {tier === "pro" ? "Pro" : "Free"}
                   </span>
                   {tier === "pro" && (
-                    <span className="bg-[#C9A84C]/20 text-[#C9A84C] text-xs px-2 py-0.5 rounded-full">
+                    <span className="bg-[#D4933A]/20 text-[#D4933A] text-xs px-2 py-0.5 rounded-full">
                       Active
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#8B7D6B] mt-1">
+                <p className="text-xs text-[#9E968C] mt-1">
                   {tier === "pro"
                     ? "Full library, all features, no limits."
                     : "Access to free episodes. Upgrade for the full experience."}
@@ -280,22 +280,22 @@ export default function AccountPage() {
                     void startCheckout();
                   }}
                   disabled={checkoutLoading}
-                  className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {checkoutLoading ? "Opening checkout..." : "Upgrade to Pro"}
                 </button>
               )}
             </div>
             {tier === "free" && checkoutMessage && (
-              <p className="text-xs text-[#8B7D6B] mt-3">{checkoutMessage}</p>
+              <p className="text-xs text-[#9E968C] mt-3">{checkoutMessage}</p>
             )}
           </div>
 
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Voice
             </h2>
-            <p className="text-xs text-[#8B7D6B] mb-4">
+            <p className="text-xs text-[#9E968C] mb-4">
               Choose your preferred narration voice for upcoming personalized audio features.
             </p>
             <div className="space-y-2">
@@ -311,24 +311,24 @@ export default function AccountPage() {
                     }}
                     className={`w-full text-left rounded-md border px-4 py-3 transition-colors disabled:opacity-60 ${
                       active
-                        ? "border-[#C9A84C] bg-[#C9A84C]/10"
-                        : "border-[#2C1810] hover:border-[#8B7D6B]"
+                        ? "border-[#D4933A] bg-[#D4933A]/10"
+                        : "border-[#2F2B27] hover:border-[#9E968C]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-4">
-                      <span className="text-sm text-[#F5F0E8] font-medium">{voice.label}</span>
+                      <span className="text-sm text-[#EDE8E0] font-medium">{voice.label}</span>
                       {active && (
-                        <span className="text-[10px] uppercase tracking-widest text-[#C9A84C]">
+                        <span className="text-[10px] uppercase tracking-widest text-[#D4933A]">
                           Selected
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-[#8B7D6B] mt-1">{voice.subtitle}</p>
+                    <p className="text-xs text-[#9E968C] mt-1">{voice.subtitle}</p>
                   </button>
                 );
               })}
             </div>
-            {voiceMessage && <p className="text-xs text-[#8B7D6B] mt-3">{voiceMessage}</p>}
+            {voiceMessage && <p className="text-xs text-[#9E968C] mt-3">{voiceMessage}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -338,46 +338,46 @@ export default function AccountPage() {
             <StatCard label="Notes saved" value={summaryLoading ? "…" : String(summary?.stats.notesCount ?? 0)} />
           </div>
 
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Listening now
             </h2>
             {summary?.listeningNow ? (
               <div className="space-y-2">
-                <p className="text-sm text-[#F5F0E8]">{summary.listeningNow.bookTitle}</p>
-                <p className="text-sm text-[#8B7D6B]">
+                <p className="text-sm text-[#EDE8E0]">{summary.listeningNow.bookTitle}</p>
+                <p className="text-sm text-[#9E968C]">
                   Episode {summary.listeningNow.episodeNumber}: {summary.listeningNow.episodeTitle}
                 </p>
-                <p className="text-xs text-[#8B7D6B]">
+                <p className="text-xs text-[#9E968C]">
                   Last position: {formatTime(summary.listeningNow.positionSeconds)}
                 </p>
               </div>
             ) : (
-              <p className="text-sm text-[#8B7D6B]">
+              <p className="text-sm text-[#9E968C]">
                 You haven&apos;t started listening yet.
               </p>
             )}
           </div>
 
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Activity
             </h2>
             <div className="flex items-center gap-4 mb-5">
-              <div className="flex items-center justify-center w-14 h-14 rounded-full bg-[#C9A84C]/10 border border-[#C9A84C]/20">
+              <div className="flex items-center justify-center w-14 h-14 rounded-full bg-[#D4933A]/10 border border-[#D4933A]/20">
                 <span className="text-2xl">🔥</span>
               </div>
               <div>
-                <p className="text-2xl font-serif font-semibold text-[#F5F0E8]">
+                <p className="text-2xl font-serif font-semibold text-[#EDE8E0]">
                   {summary?.stats.streakDays ?? 0}
                 </p>
-                <p className="text-xs text-[#8B7D6B]">day listening streak</p>
+                <p className="text-xs text-[#9E968C]">day listening streak</p>
               </div>
             </div>
 
             {summary?.badges && summary.badges.some((b) => b.earned) && (
               <div>
-                <p className="text-xs text-[#8B7D6B] uppercase tracking-widest mb-3">
+                <p className="text-xs text-[#9E968C] uppercase tracking-widest mb-3">
                   Badges earned
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -387,7 +387,7 @@ export default function AccountPage() {
                       <span
                         key={badge.id}
                         title={badge.description}
-                        className="inline-flex items-center gap-1.5 bg-[#C9A84C]/10 border border-[#C9A84C]/20 text-[#C9A84C] text-xs px-3 py-1.5 rounded-full"
+                        className="inline-flex items-center gap-1.5 bg-[#D4933A]/10 border border-[#D4933A]/20 text-[#D4933A] text-xs px-3 py-1.5 rounded-full"
                       >
                         <span>{badge.icon}</span>
                         <span>{badge.label}</span>
@@ -398,14 +398,14 @@ export default function AccountPage() {
             )}
 
             {summary?.badges && !summary.badges.some((b) => b.earned) && (
-              <p className="text-xs text-[#8B7D6B]">
+              <p className="text-xs text-[#9E968C]">
                 Start listening to earn your first badge.
               </p>
             )}
 
             {summary?.badges && summary.badges.some((b) => !b.earned) && (
               <div className="mt-4">
-                <p className="text-xs text-[#8B7D6B] uppercase tracking-widest mb-3">
+                <p className="text-xs text-[#9E968C] uppercase tracking-widest mb-3">
                   Up next
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -416,7 +416,7 @@ export default function AccountPage() {
                       <span
                         key={badge.id}
                         title={badge.description}
-                        className="inline-flex items-center gap-1.5 border border-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1.5 rounded-full opacity-50"
+                        className="inline-flex items-center gap-1.5 border border-[#2F2B27] text-[#9E968C] text-xs px-3 py-1.5 rounded-full opacity-50"
                       >
                         <span>{badge.icon}</span>
                         <span>{badge.label}</span>
@@ -428,11 +428,11 @@ export default function AccountPage() {
           </div>
 
           {isDevEnv && (
-            <div className="bg-[#1A1410] border border-[#7AA37A]/30 rounded-lg p-6">
-              <h2 className="text-xs font-medium text-[#7AA37A] uppercase tracking-widest mb-4">
+            <div className="bg-[#1C1917] border border-[#7A9E8A]/30 rounded-lg p-6">
+              <h2 className="text-xs font-medium text-[#7A9E8A] uppercase tracking-widest mb-4">
                 Developer Controls
               </h2>
-              <p className="text-xs text-[#8B7D6B] mb-4">
+              <p className="text-xs text-[#9E968C] mb-4">
                 Local-only role toggles for testing entitlement and admin routes.
               </p>
 
@@ -443,7 +443,7 @@ export default function AccountPage() {
                   onClick={() => {
                     void updateDevRole("free", false);
                   }}
-                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#8B7D6B] border border-transparent transition-colors disabled:opacity-50"
+                  className="text-xs bg-[#2F2B27] text-[#EDE8E0] px-3 py-2 rounded hover:border-[#9E968C] border border-transparent transition-colors disabled:opacity-50"
                 >
                   Set Free User
                 </button>
@@ -453,7 +453,7 @@ export default function AccountPage() {
                   onClick={() => {
                     void updateDevRole("pro", false);
                   }}
-                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#C9A84C] border border-transparent transition-colors disabled:opacity-50"
+                  className="text-xs bg-[#2F2B27] text-[#EDE8E0] px-3 py-2 rounded hover:border-[#D4933A] border border-transparent transition-colors disabled:opacity-50"
                 >
                   Set Pro User
                 </button>
@@ -463,34 +463,34 @@ export default function AccountPage() {
                   onClick={() => {
                     void updateDevRole("pro", true);
                   }}
-                  className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-2 rounded hover:border-[#C9A84C] border border-transparent transition-colors disabled:opacity-50"
+                  className="text-xs bg-[#2F2B27] text-[#EDE8E0] px-3 py-2 rounded hover:border-[#D4933A] border border-transparent transition-colors disabled:opacity-50"
                 >
                   Set Pro Admin
                 </button>
               </div>
 
               {roleUpdateMessage && (
-                <p className="text-xs text-[#8B7D6B] mt-3">{roleUpdateMessage}</p>
+                <p className="text-xs text-[#9E968C] mt-3">{roleUpdateMessage}</p>
               )}
             </div>
           )}
 
           {isAdmin && (
-            <div className="bg-[#1A1410] border border-[#C9A84C]/30 rounded-lg p-6">
-              <h2 className="text-xs font-medium text-[#C9A84C] uppercase tracking-widest mb-4">
+            <div className="bg-[#1C1917] border border-[#D4933A]/30 rounded-lg p-6">
+              <h2 className="text-xs font-medium text-[#D4933A] uppercase tracking-widest mb-4">
                 Admin
               </h2>
               <Link
                 href="/admin"
-                className="inline-flex items-center gap-2 text-sm text-[#C9A84C] hover:underline"
+                className="inline-flex items-center gap-2 text-sm text-[#D4933A] hover:underline"
               >
                 Go to Admin Portal →
               </Link>
             </div>
           )}
 
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
-            <h2 className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-4">
+          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
+            <h2 className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-4">
               Session
             </h2>
             <button
@@ -508,11 +508,11 @@ export default function AccountPage() {
 
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5">
-      <p className="text-xs font-medium text-[#8B7D6B] uppercase tracking-widest mb-2">
+    <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-5">
+      <p className="text-xs font-medium text-[#9E968C] uppercase tracking-widest mb-2">
         {label}
       </p>
-      <p className="text-2xl font-serif font-semibold text-[#F5F0E8]">{value}</p>
+      <p className="text-2xl font-serif font-semibold text-[#EDE8E0]">{value}</p>
     </div>
   );
 }
