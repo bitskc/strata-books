@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requirePro } from "@/lib/api-auth";
 import { books, episodes, highlights, users } from "../../../../shared/schema";
@@ -28,13 +28,18 @@ export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   const episodeId = url.searchParams.get("episodeId");
+  const bookId = url.searchParams.get("bookId");
   const limit = Math.min(MAX_LIMIT, Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT));
   const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
 
   const filters = [eq(highlights.userId, profileId)];
   if (episodeId && !Number.isNaN(Number(episodeId))) {
     filters.push(eq(highlights.episodeId, Number(episodeId)));
+  } else if (bookId && !Number.isNaN(Number(bookId))) {
+    filters.push(eq(highlights.bookId, Number(bookId)));
   }
+
+  const isBookQuery = bookId && !Number.isNaN(Number(bookId));
 
   const rows = await db
     .select({
@@ -54,7 +59,14 @@ export async function GET(req: NextRequest) {
     .innerJoin(books, eq(highlights.bookId, books.id))
     .innerJoin(episodes, eq(highlights.episodeId, episodes.id))
     .where(filters.length > 1 ? and(...filters) : filters[0])
-    .orderBy(desc(highlights.updatedAt))
+    .orderBy(
+      isBookQuery
+        ? asc(episodes.episodeNumber)
+        : desc(highlights.updatedAt),
+      isBookQuery
+        ? asc(highlights.positionSeconds)
+        : desc(highlights.updatedAt)
+    )
     .limit(limit)
     .offset(offset);
 

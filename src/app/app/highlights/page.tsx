@@ -27,6 +27,7 @@ export default function HighlightsPage() {
   const [items, setItems] = useState<HighlightRow[]>([]);
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -77,6 +78,22 @@ export default function HighlightsPage() {
       cancelled = true;
     };
   }, [user]);
+
+  async function deleteHighlight(id: number) {
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/highlights/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to delete");
+      }
+      setItems((prev) => prev.filter((h) => h.id !== id));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to delete highlight");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   if (loading) {
     return (
@@ -158,12 +175,23 @@ export default function HighlightsPage() {
                       Episode {highlight.episodeNumber}: {highlight.episodeTitle}
                     </p>
                   </div>
-                  <Link
-                    href={`/app/library/${highlight.bookId}/episodes/${highlight.episodeId}`}
-                    className="text-sm text-[#C9A84C] hover:underline"
-                  >
-                    Open episode
-                  </Link>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Link
+                      href={`/app/library/${highlight.bookId}/episodes/${highlight.episodeId}`}
+                      className="text-sm text-[#C9A84C] hover:underline"
+                    >
+                      Jump to moment
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => { void deleteHighlight(highlight.id); }}
+                      disabled={deletingId === highlight.id}
+                      aria-label="Delete highlight"
+                      className="text-xs text-[#8B7D6B] hover:text-red-400 transition-colors disabled:opacity-40"
+                    >
+                      {deletingId === highlight.id ? "…" : "Delete"}
+                    </button>
+                  </div>
                 </div>
 
                 <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mb-2">

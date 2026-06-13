@@ -114,6 +114,8 @@ export default function EpisodePlayerPage() {
   const [highlightAnnotation, setHighlightAnnotation] = useState("");
   const [highlightMessage, setHighlightMessage] = useState("");
   const [savingHighlight, setSavingHighlight] = useState(false);
+  const [quickHighlightMessage, setQuickHighlightMessage] = useState("");
+  const [savingQuickHighlight, setSavingQuickHighlight] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -654,6 +656,43 @@ export default function EpisodePlayerPage() {
     }
   }
 
+  async function saveQuickHighlight() {
+    const audio = audioRef.current;
+    if (!audio || !data) return;
+
+    setSavingQuickHighlight(true);
+    setQuickHighlightMessage("");
+
+    try {
+      const pos = Math.round(audio.currentTime);
+      const res = await fetch("/api/highlights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId: data.episode.bookId,
+          episodeId: data.episode.id,
+          positionSeconds: pos,
+          textSnippet: `Quick highlight at ${formatTimeClock(pos)}`,
+          annotation: null,
+        }),
+      });
+
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to save highlight");
+      }
+
+      setQuickHighlightMessage("Highlighted!");
+      setTimeout(() => setQuickHighlightMessage(""), 2500);
+    } catch (error) {
+      setQuickHighlightMessage(
+        error instanceof Error ? error.message : "Failed to highlight"
+      );
+    } finally {
+      setSavingQuickHighlight(false);
+    }
+  }
+
   async function saveHighlight() {
     const audio = audioRef.current;
     if (!audio || !data || !highlightText.trim()) return;
@@ -869,22 +908,42 @@ export default function EpisodePlayerPage() {
 
                   {/* Custom player shell */}
                   <div className="space-y-4">
+                    {/* Must Read episode indicator */}
+                    {data.episode.mustRead && (
+                      <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#C9A84C]/10 border border-[#C9A84C]/20">
+                        <span className="h-2 w-2 rounded-full bg-[#C9A84C] animate-pulse shrink-0" />
+                        <span className="text-xs text-[#C9A84C] uppercase tracking-widest">
+                          Must Read episode — landmark scene
+                        </span>
+                      </div>
+                    )}
+
                     {/* Progress bar — larger touch target on mobile */}
                     <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
                       <span className="tabular-nums w-10 text-right">{formatTimeClock(currentTime)}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={audioDuration || 1}
-                        step={1}
-                        value={currentTime}
-                        onChange={(e) => {
-                          const audio = audioRef.current;
-                          if (audio) audio.currentTime = Number(e.target.value);
-                        }}
-                        aria-label="Seek"
-                        className="flex-1 h-2 cursor-pointer accent-[#C9A84C]"
-                      />
+                      <div className="relative flex-1">
+                        <input
+                          type="range"
+                          min={0}
+                          max={audioDuration || 1}
+                          step={1}
+                          value={currentTime}
+                          onChange={(e) => {
+                            const audio = audioRef.current;
+                            if (audio) audio.currentTime = Number(e.target.value);
+                          }}
+                          aria-label="Seek"
+                          className="w-full h-2 cursor-pointer accent-[#C9A84C]"
+                        />
+                        {/* Must Read marker — pulsing amber dot at the start of the track */}
+                        {data.episode.mustRead && (
+                          <span
+                            aria-hidden
+                            title="Must Read episode"
+                            className="absolute top-1/2 left-0 -translate-y-1/2 h-3 w-3 rounded-full bg-[#C9A84C] animate-pulse ring-2 ring-[#C9A84C]/30 pointer-events-none z-10"
+                          />
+                        )}
+                      </div>
                       <span className="tabular-nums w-12 text-right">
                         −{formatTimeClock(Math.max(0, Math.floor(audioDuration - currentTime)))}
                       </span>
@@ -1036,6 +1095,26 @@ export default function EpisodePlayerPage() {
                           ☽ Sleep
                         </button>
                       </div>
+
+                      {/* Quick highlight — Pro only */}
+                      {user.tier === "pro" && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => { void saveQuickHighlight(); }}
+                            disabled={savingQuickHighlight}
+                            aria-label="Highlight current position"
+                            className="min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors disabled:opacity-40"
+                          >
+                            {savingQuickHighlight ? "…" : "★ Highlight"}
+                          </button>
+                          {quickHighlightMessage && (
+                            <span className="text-[10px] text-[#C9A84C] uppercase tracking-widest">
+                              {quickHighlightMessage}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
