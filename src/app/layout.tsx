@@ -6,7 +6,7 @@ import { RegisterSW } from "@/lib/register-sw";
 export const metadata: Metadata = {
   title: "Strata — Guided Audiobook Experiences",
   description:
-    "Turn the world's greatest public domain books into guided, immersive audio experiences with AI-powered commentary, ambient atmospheres, and interactive Q&A.",
+    "The classics were written for everyone. Now they listen that way. AI-guided narration, ambient atmospheres, and commentary that makes great books finally accessible.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0F0B08",
+  themeColor: "#111010",
   viewportFit: "cover",
   width: "device-width",
   initialScale: 1,
@@ -32,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="bg-[#0F0B08] text-[#F5F0E8] antialiased">
+      <body className="bg-[#111010] text-[#EDE8E0] antialiased">
         <SessionProvider>{children}</SessionProvider>
         <RegisterSW />
       </body>

@@ -9,16 +9,44 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        parchment: "#F5F0E8",
-        ink: "#1A1410",
-        gold: "#C9A84C",
-        "deep-brown": "#2C1810",
-        "warm-gray": "#8B7D6B",
-        "muted-gold": "#A88B3A",
+        obsidian: {
+          DEFAULT: "#111010",
+          surface: "#1C1917",
+          raised: "#252220",
+          high: "#302C29",
+        },
+        amber: {
+          DEFAULT: "#D4933A",
+          light: "#F0B86A",
+          dim: "#B87A2A",
+          subtle: "#D4933A1A",
+        },
+        stone: {
+          DEFAULT: "#EDE8E0",
+          mid: "#9E968C",
+          deep: "#5A534C",
+        },
+        sage: {
+          DEFAULT: "#7A9E8A",
+          light: "#A8C9B8",
+        },
+        graphite: "#2F2B27",
+        // Legacy aliases so any missed hardcoded refs still resolve
+        parchment: "#EDE8E0",
+        ink: "#1C1917",
+        gold: "#D4933A",
+        "deep-brown": "#2F2B27",
+        "warm-gray": "#9E968C",
+        "muted-gold": "#B87A2A",
       },
       fontFamily: {
-        serif: ["Georgia", "Cambria", "Times New Roman", "serif"],
-        sans: ["system-ui", "sans-serif"],
+        serif: ['"DM Serif Display"', "Georgia", "serif"],
+        sans: ['"DM Sans"', "system-ui", "sans-serif"],
+        display: ['"DM Serif Display"', "Georgia", "serif"],
+      },
+      borderRadius: {
+        xl: "0.75rem",
+        "2xl": "1rem",
       },
     },
   },

@@ -1,30 +1,48 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300;1,9..40,400&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --background: #111827;
-  --foreground: #F3F4F6;
-  --muted: #9CA3AF;
+  --background: #111010;
+  --surface: #1C1917;
+  --surface-raised: #252220;
+  --foreground: #EDE8E0;
+  --muted: #9E968C;
+  --border: #2F2B27;
+  --amber: #D4933A;
+  --amber-light: #F0B86A;
+  --sage: #7A9E8A;
   --sab: env(safe-area-inset-bottom, 0px);
+}
+
+html {
+  font-size: 18px;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: Georgia, Cambria, "Times New Roman", serif;
+  font-family: 'DM Sans', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* Prevent pull-to-refresh in PWA mode */
   overscroll-behavior-y: contain;
+  line-height: 1.65;
 }
 
-/* Safe-area bottom padding for PWA on notched iPhones */
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'DM Serif Display', Georgia, serif;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* Safe-area bottom padding for PWA */
 .pb-safe {
   padding-bottom: var(--sab);
 }
 
-/* Better range input styling for touch */
+/* Range input styling */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
@@ -32,39 +50,52 @@ input[type="range"] {
   cursor: pointer;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: #2C1810;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
 }
 input[type="range"]::-moz-range-track {
-  height: 6px;
-  border-radius: 3px;
-  background: #2C1810;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   height: 20px;
   width: 20px;
   border-radius: 50%;
-  background: #C9A84C;
-  margin-top: -7px;
+  background: var(--amber);
+  margin-top: -8px;
   border: none;
+  box-shadow: 0 0 0 3px rgba(212,147,58,0.15);
+  transition: box-shadow 0.15s ease;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 0 5px rgba(212,147,58,0.2);
 }
 input[type="range"]::-moz-range-thumb {
   height: 20px;
   width: 20px;
   border-radius: 50%;
-  background: #C9A84C;
+  background: var(--amber);
   border: none;
 }
+
 @media (min-width: 768px) {
   input[type="range"]::-webkit-slider-thumb {
     height: 14px;
     width: 14px;
-    margin-top: -4px;
+    margin-top: -5px;
   }
   input[type="range"]::-moz-range-thumb {
     height: 14px;
     width: 14px;
   }
+}
+
+/* Focus ring */
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
