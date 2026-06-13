@@ -19,3 +19,4 @@ Note: `npm ls protobufjs` shows empty because it is not materialized in `node_mo
 - To add a package that is **already present in `node_modules`** (e.g. `jose`, `bcryptjs`), edit `package.json` manifest by hand at the installed version instead of running the installer.
 - Supabase still needs its env vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, service role key); Supabase SQL under `supabase/migrations/` is applied Supabase-side, not via Drizzle on Replit Postgres.
 - Real fix for installability would be removing/replacing whatever pulls protobufjs (inngest) or getting the CVE block lifted — out of scope for routine work.
+- Post-merge setup (`scripts/post-merge.sh`, configured in `.replit [postMerge]`) tolerates ONLY this specific block: it greps the npm log for `package-firewall.replit.local` + `protobufjs` and continues; any other npm failure stays fatal. So merges no longer fail on this unavoidable 403.
