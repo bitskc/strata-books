@@ -125,7 +125,7 @@ export default function Home() {
             )}
           </div>
           <p className="mt-5 text-sm text-stone-deep">
-            Join 2,000+ readers rediscovering the great books.
+            Be among the first to rediscover the great books.
           </p>
         </div>
       </section>

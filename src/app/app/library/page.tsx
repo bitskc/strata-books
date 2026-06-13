@@ -161,8 +161,9 @@ function LibraryContent() {
               No books yet
             </h2>
             <p className="text-[#9E968C] text-sm max-w-md mx-auto">
-              Books will appear here once they&apos;ve been processed through the
-              pipeline. Use the admin pipeline to ingest your first title.
+              {user.isAdmin
+                ? "No titles have been processed yet. Use the admin pipeline to ingest your first book."
+                : "We\u2019re producing the first titles now. Check back soon \u2014 they\u2019ll appear here."}
             </p>
           </div>
         ) : (
