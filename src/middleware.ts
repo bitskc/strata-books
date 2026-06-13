@@ -1,23 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken } from "@/lib/auth";
+import { jwtVerify } from "jose";
 
 const PUBLIC_APP_PATHS = ["/signin", "/signup"];
-
-// Routes that require a pro subscription
 const PRO_ONLY_APP_PATHS = ["/chat", "/notes", "/highlights"];
+const SESSION_COOKIE = "strata_session";
 
-// Routes that require admin
-const ADMIN_PATHS = ["/admin"];
+interface SessionPayload {
+  userId: string;
+  email: string;
+  tier: "free" | "pro";
+  isAdmin: boolean;
+}
+
+function getSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET ?? "dev-fallback-secret";
+  return new TextEncoder().encode(secret);
+}
+
+async function getSessionFromRequest(req: NextRequest): Promise<SessionPayload | null> {
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, getSecret());
+    return payload as unknown as SessionPayload;
+  } catch {
+    return null;
+  }
+}
 
 function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
-  const isDevHost =
-    hostname === "localhost" ||
-    hostname.includes(".replit.dev") ||
-    hostname.includes(".repl.co");
 
-  if (isDevHost) return "dev";
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname.startsWith("100.") ||
+    hostname.endsWith(".ts.net") ||
+    hostname.endsWith(".replit.dev") ||
+    hostname.endsWith(".repl.co")
+  ) return "dev";
   if (hostname.startsWith("app.")) return "app-subdomain";
   return "www";
 }
@@ -31,7 +53,6 @@ function isProOnly(appPath: string): boolean {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Always skip Next.js internals and API routes
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
@@ -40,15 +61,16 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const env = getEnvironment(req);
-  const token = req.cookies.get("strata_session")?.value;
-  const session = token ? await verifyToken(token) : null;
+  const session = await getSessionFromRequest(req);
+  const user = session ? { id: session.userId } : null;
+  const tier = session?.tier ?? "free";
+  const isAdmin = session?.isAdmin ?? false;
 
-  // --- Development: path-based routing (/app/*) ---
+  const env = getEnvironment(req);
+
   if (env === "dev") {
-    // Admin routes: require admin
     if (pathname.startsWith("/admin")) {
-      if (!session?.isAdmin) {
+      if (!isAdmin) {
         return NextResponse.redirect(new URL("/app/signin", req.url));
       }
       return NextResponse.next();
@@ -60,41 +82,35 @@ export async function middleware(req: NextRequest) {
         (p) => appPath === p || appPath.startsWith(p + "/")
       );
 
-      // Redirect unauthenticated users to sign in
-      if (!session && !isPublic) {
+      if (!user && !isPublic) {
         return NextResponse.redirect(new URL("/app/signin", req.url));
       }
 
-      // Redirect free users away from pro-only routes
-      if (session && session.tier !== "pro" && isProOnly(appPath)) {
+      if (user && tier !== "pro" && isProOnly(appPath)) {
         return NextResponse.redirect(new URL("/app/library?upgrade=1", req.url));
       }
     }
     return NextResponse.next();
   }
 
-  // --- Production: app. subdomain ---
   if (env === "app-subdomain") {
     const isPublic = PUBLIC_APP_PATHS.some(
       (p) => pathname === p || pathname.startsWith(p + "/")
     );
 
-    if (!session && !isPublic) {
+    if (!user && !isPublic) {
       const signInUrl = new URL(req.url);
       signInUrl.pathname = "/signin";
       return NextResponse.redirect(signInUrl);
     }
 
-    // Redirect free users away from pro-only routes
-    if (session && session.tier !== "pro" && isProOnly(pathname)) {
+    if (user && tier !== "pro" && isProOnly(pathname)) {
       const upgradeUrl = new URL(req.url);
       upgradeUrl.pathname = "/library";
       upgradeUrl.searchParams.set("upgrade", "1");
       return NextResponse.redirect(upgradeUrl);
     }
 
-    // Rewrite app. subdomain paths to /app/* internally
-    // e.g. app.strata.com/library → served by /app/library page
     if (!pathname.startsWith("/app")) {
       const rewriteUrl = req.nextUrl.clone();
       rewriteUrl.pathname = `/app${pathname === "/" ? "/library" : pathname}`;
@@ -104,9 +120,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // --- Production: www. subdomain (marketing site) ---
-  // Redirect signed-in users from www root to the app
-  if (env === "www" && pathname === "/" && session) {
+  if (env === "www" && pathname === "/" && user) {
     const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
     if (rootDomain) {
       return NextResponse.redirect(`https://app.${rootDomain}/library`);

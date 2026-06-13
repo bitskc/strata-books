@@ -1,14 +1,19 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs, episodes } from "../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
+import { requireAdmin } from "@/lib/api-auth";
 import { eq, desc } from "drizzle-orm";
 
-export async function GET() {
-  const session = await getSession();
-  if (!session?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+const MAX_LIMIT = 200;
+const DEFAULT_LIMIT = 50;
+
+export async function GET(req: NextRequest) {
+  const { session, response } = await requireAdmin();
+  if (response) return response;
+
+  const url = new URL(req.url);
+  const limit = Math.min(MAX_LIMIT, Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
 
   const jobs = await db
     .select({
@@ -24,13 +29,20 @@ export async function GET() {
       totalEpisodes: pipelineJobs.totalEpisodes,
       episodesDone: pipelineJobs.episodesDone,
       errorMessage: pipelineJobs.errorMessage,
+      llmProvider: pipelineJobs.llmProvider,
+      llmModel: pipelineJobs.llmModel,
+      customInstructions: pipelineJobs.customInstructions,
+      commentaryPrompt: pipelineJobs.commentaryPrompt,
       startedAt: pipelineJobs.startedAt,
       completedAt: pipelineJobs.completedAt,
+      updatedAt: pipelineJobs.updatedAt,
       createdAt: pipelineJobs.createdAt,
     })
     .from(pipelineJobs)
     .innerJoin(books, eq(pipelineJobs.bookId, books.id))
-    .orderBy(desc(pipelineJobs.createdAt));
+    .orderBy(desc(pipelineJobs.createdAt))
+    .limit(limit)
+    .offset(offset);
 
-  return NextResponse.json({ jobs });
+  return NextResponse.json({ jobs, limit, offset });
 }

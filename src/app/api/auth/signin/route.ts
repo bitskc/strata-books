@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users } from "../../../../../shared/schema";
-import {
-  verifyPassword,
-  createToken,
-  getSessionCookieOptions,
-} from "@/lib/auth";
 import { eq } from "drizzle-orm";
+import { verifyPassword, createToken, getSessionCookieOptions } from "@/lib/auth";
+import { DEFAULT_PREFERRED_VOICE, type PreferredVoice } from "@/lib/voice-options";
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,7 +22,7 @@ export async function POST(req: NextRequest) {
       .where(eq(users.email, email.toLowerCase()))
       .limit(1);
 
-    if (!user) {
+    if (!user || !user.passwordHash) {
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
@@ -41,18 +38,15 @@ export async function POST(req: NextRequest) {
     }
 
     const token = await createToken({
-      userId: user.id,
+      userId: String(user.id),
       email: user.email,
       tier: user.tier,
       isAdmin: user.isAdmin,
+      preferredVoice: (user.preferredVoice as PreferredVoice) ?? DEFAULT_PREFERRED_VOICE,
     });
 
-    const { name: cookieName, domain, ...cookieOpts } = getSessionCookieOptions();
     const response = NextResponse.json({ success: true });
-    response.cookies.set(cookieName, token, {
-      ...cookieOpts,
-      ...(domain ? { domain } : {}),
-    });
+    response.cookies.set("strata_session", token, getSessionCookieOptions());
     return response;
   } catch (err) {
     console.error("Signin error:", err);

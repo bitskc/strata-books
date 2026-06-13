@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
-import { AppNav } from "@/app/app/library/page";
+import { AppNav } from "@/components/app/app-nav";
 
 interface Episode {
   id: number;
@@ -91,7 +91,7 @@ export default function BookPage() {
 
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
-      <AppNav />
+      <AppNav active="library" />
 
       {/* Book header */}
       <div className="bg-[#1A1410] border-b border-[#2C1810]">

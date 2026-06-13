@@ -2,20 +2,23 @@
  * ElevenLabs integration for TTS narration and ambient sound effects generation.
  */
 
-import fs from "fs";
-import path from "path";
+import { uploadAudioBuffer } from "@/lib/storage";
+import { getSetting } from "@/lib/settings";
+import { generateSilenceMp3 } from "@/lib/pipeline/audio";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
-function getApiKey(): string {
-  const key = process.env.ELEVENLABS_API_KEY;
+async function getApiKey(): Promise<string> {
+  const key = await getSetting("ELEVENLABS_API_KEY");
   if (!key) throw new Error("ELEVENLABS_API_KEY is not set");
   return key;
 }
 
-// Default voice IDs — these can be configured via env
-const NARRATOR_VOICE_ID =
-  process.env.ELEVENLABS_NARRATOR_VOICE_ID || "pNInz6obpgDQGcFmaJgB"; // Adam
+const DEFAULT_VOICE_ID = "pNInz6obpgDQGcFmaJgB"; // Adam
+
+async function getNarratorVoiceId(): Promise<string> {
+  return (await getSetting("ELEVENLABS_NARRATOR_VOICE_ID")) || DEFAULT_VOICE_ID;
+}
 
 // ElevenLabs hard limit is 10,000 chars per request
 const ELEVENLABS_MAX_CHARS = 9500;
@@ -51,14 +54,18 @@ function splitTextForTTS(text: string): string[] {
  */
 export async function generateSpeech(
   text: string,
-  voiceId: string = NARRATOR_VOICE_ID,
+  voiceId?: string,
   modelId: string = "eleven_multilingual_v2"
 ): Promise<Buffer> {
-  const apiKey = getApiKey();
+  const apiKey = await getApiKey();
+  if (!voiceId) voiceId = await getNarratorVoiceId();
   const chunks = splitTextForTTS(text);
 
   const buffers: Buffer[] = [];
-  for (const chunk of chunks) {
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const chunk = chunks[ci];
+    console.log(`[ElevenLabs] TTS chunk ${ci + 1}/${chunks.length} — ${chunk.length} chars, voice=${voiceId}`);
+    const t0 = Date.now();
     const res = await fetch(`${BASE_URL}/text-to-speech/${voiceId}`, {
       method: "POST",
       headers: {
@@ -76,6 +83,7 @@ export async function generateSpeech(
           use_speaker_boost: true,
         },
       }),
+      signal: AbortSignal.timeout(120_000), // 2-min hard timeout
     });
 
     if (!res.ok) {
@@ -85,6 +93,7 @@ export async function generateSpeech(
 
     const arrayBuffer = await res.arrayBuffer();
     buffers.push(Buffer.from(arrayBuffer));
+    console.log(`[ElevenLabs] TTS chunk ${ci + 1}/${chunks.length} done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   }
 
   return Buffer.concat(buffers);
@@ -98,8 +107,10 @@ export async function generateSoundEffect(
   prompt: string,
   durationSeconds: number = 30
 ): Promise<Buffer> {
-  const apiKey = getApiKey();
+  const apiKey = await getApiKey();
 
+  console.log(`[ElevenLabs] SFX request — prompt: "${prompt.slice(0, 80)}…", duration=${Math.min(durationSeconds, 22)}s`);
+  const t0 = Date.now();
   const res = await fetch(`${BASE_URL}/sound-generation`, {
     method: "POST",
     headers: {
@@ -112,6 +123,7 @@ export async function generateSoundEffect(
       duration_seconds: Math.min(durationSeconds, 22), // API max is 22s
       prompt_influence: 0.3,
     }),
+    signal: AbortSignal.timeout(60_000), // 1-min hard timeout
   });
 
   if (!res.ok) {
@@ -120,55 +132,67 @@ export async function generateSoundEffect(
   }
 
   const arrayBuffer = await res.arrayBuffer();
+  console.log(`[ElevenLabs] SFX done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${arrayBuffer.byteLength} bytes`);
   return Buffer.from(arrayBuffer);
 }
 
 /**
- * Save an audio buffer to the public directory and return the public URL path.
+ * Save an audio buffer to Supabase Storage and return the public URL.
  */
-export function saveAudioFile(
+export async function saveAudioFile(
   buffer: Buffer,
   bookId: number,
   episodeId: number,
   filename: string
-): string {
-  const dir = path.join(
-    process.cwd(),
-    "public",
-    "audio",
-    `book-${bookId}`,
-    `episode-${episodeId}`
-  );
-  fs.mkdirSync(dir, { recursive: true });
+): Promise<string> {
+  return uploadAudioBuffer(buffer, bookId, episodeId, filename);
+}
 
-  const filePath = path.join(dir, filename);
-  fs.writeFileSync(filePath, buffer);
-
-  return `/audio/book-${bookId}/episode-${episodeId}/${filename}`;
+/**
+ * Approximate MP3 duration in seconds from raw buffer size at 128 kbps.
+ * ElevenLabs outputs 128 kbps MP3 → 16 000 bytes per second.
+ */
+function estimateMp3DurationSecs(buffer: Buffer): number {
+  return Math.round(buffer.length / 16000);
 }
 
 /**
  * Generate narration + commentary audio for an episode.
- * Combines the transcript text and commentary into a single narration file.
+ * Each segment is generated separately so we can record individual durations
+ * needed for Podcast 2.0 chapter markers and YouTube chapter descriptions.
+ * The two buffers are concatenated into a single narration.mp3 file.
  */
 export async function generateEpisodeNarration(
   transcript: string,
   commentary: string,
   bookId: number,
-  episodeId: number
-): Promise<{ narrationUrl: string }> {
-  // Combine transcript + pause + commentary
-  const fullText = `${transcript}\n\n[pause]\n\n${commentary}`;
+  episodeId: number,
+  voiceId?: string
+): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number }> {
+  console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
+  // Generate sequentially to stay within ElevenLabs rate limits
+  const t0 = Date.now();
+  const transcriptBuffer = await generateSpeech(transcript, voiceId);
+  console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
 
-  const buffer = await generateSpeech(fullText);
-  const narrationUrl = saveAudioFile(
-    buffer,
-    bookId,
-    episodeId,
-    "narration.mp3"
-  );
+  const t1 = Date.now();
+  const commentaryBuffer = await generateSpeech(commentary, voiceId);
+  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
 
-  return { narrationUrl };
+  // Insert 1.5 seconds of silence between narration and commentary
+  const silenceBuffer = await generateSilenceMp3(1.5);
+
+  const fullBuffer = Buffer.concat([transcriptBuffer, silenceBuffer, commentaryBuffer]);
+  console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
+  const t2 = Date.now();
+  const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
+  console.log(`[ElevenLabs] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
+
+  return {
+    narrationUrl,
+    durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
+    durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
+  };
 }
 
 /**
@@ -179,13 +203,17 @@ export async function generateEpisodeAtmosphere(
   bookId: number,
   episodeId: number
 ): Promise<{ atmosphereUrl: string }> {
+  console.log(`[ElevenLabs] generateEpisodeAtmosphere — book=${bookId} ep=${episodeId}`);
+  const t0 = Date.now();
   const buffer = await generateSoundEffect(atmospherePrompt, 22);
-  const atmosphereUrl = saveAudioFile(
+  console.log(`[ElevenLabs] atmosphere SFX done in ${((Date.now() - t0) / 1000).toFixed(1)}s, uploading…`);
+  const t1 = Date.now();
+  const atmosphereUrl = await saveAudioFile(
     buffer,
     bookId,
     episodeId,
     "atmosphere.mp3"
   );
-
+  console.log(`[ElevenLabs] atmosphere uploaded in ${((Date.now() - t1) / 1000).toFixed(1)}s → ${atmosphereUrl}`);
   return { atmosphereUrl };
 }

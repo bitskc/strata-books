@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs, episodes } from "../../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
-import { eq, asc } from "drizzle-orm";
+import { requireAdmin } from "@/lib/api-auth";
+import { eq, desc, asc, sql } from "drizzle-orm";
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: { bookId: string } }
 ) {
-  const session = await getSession();
-  if (!session?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAdmin();
+  if (response) return response;
 
   const bookId = parseInt(params.bookId, 10);
   if (isNaN(bookId)) {
@@ -19,7 +17,23 @@ export async function GET(
   }
 
   const [book] = await db
-    .select()
+    .select({
+      id: books.id,
+      slug: books.slug,
+      title: books.title,
+      author: books.author,
+      gutenbergUrl: books.gutenbergUrl,
+      gutenbergId: books.gutenbergId,
+      description: books.description,
+      coverImageUrl: books.coverImageUrl,
+      processingStage: books.processingStage,
+      status: books.status,
+      totalEpisodes: books.totalEpisodes,
+      isSleepRated: books.isSleepRated,
+      createdAt: books.createdAt,
+      updatedAt: books.updatedAt,
+      rawTextLength: sql<number | null>`length(${books.rawText})`,
+    })
     .from(books)
     .where(eq(books.id, bookId))
     .limit(1);
@@ -32,7 +46,7 @@ export async function GET(
     .select()
     .from(pipelineJobs)
     .where(eq(pipelineJobs.bookId, bookId))
-    .orderBy(asc(pipelineJobs.createdAt))
+    .orderBy(desc(pipelineJobs.createdAt))
     .limit(1);
 
   const epList = await db
@@ -45,10 +59,19 @@ export async function GET(
       mustRead: episodes.mustRead,
       sceneMood: episodes.sceneMood,
       hasAudio: episodes.audioUrlFull,
+      updatedAt: episodes.updatedAt,
+      errorMessage: episodes.errorMessage,
+      commentary: episodes.commentary,
+      transcript: episodes.transcript,
     })
     .from(episodes)
     .where(eq(episodes.bookId, bookId))
     .orderBy(asc(episodes.episodeNumber));
 
-  return NextResponse.json({ book, job, episodes: epList });
+  // Count episodes in a failed or incomplete audio state for the job-level badge
+  const failedAudioCount = epList.filter(
+    (ep) => ep.status === "audio_error" || ep.status === "commentary_done" || ep.status === "text_ready"
+  ).length;
+
+  return NextResponse.json({ book, job, episodes: epList, failedAudioCount });
 }

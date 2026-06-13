@@ -1,0 +1,1 @@
+- [Supabase packages blocked on Replit](supabase-replit-blocker.md) — @supabase/ssr and @supabase/supabase-js cannot be installed (protobufjs blocked by Replit firewall); use custom JWT auth instead.

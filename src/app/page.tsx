@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useSession } from "@/lib/session-context";
 
 export default function Home() {
   const { user, loading } = useSession();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <main className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
       {/* Navigation */}
-      <nav className="flex items-center justify-between px-8 py-6 border-b border-[#2C1810]">
+      <nav className="flex items-center justify-between px-6 md:px-8 py-6 border-b border-[#2C1810]">
         <div className="flex items-center gap-2">
           <span className="text-2xl font-serif font-bold text-[#C9A84C]">Strata</span>
         </div>
@@ -30,7 +32,7 @@ export default function Home() {
             <>
               <Link
                 href="/app/signin"
-                className="text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="hidden sm:inline text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
               >
                 Sign In
               </Link>
@@ -42,8 +44,33 @@ export default function Home() {
               </Link>
             </>
           )}
+          {/* Mobile hamburger */}
+          <button
+            type="button"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="md:hidden flex flex-col gap-1.5 w-8 h-8 items-center justify-center text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+          >
+            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "rotate-45 translate-y-2" : ""}`} />
+            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "opacity-0" : ""}`} />
+            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "-rotate-45 -translate-y-2" : ""}`} />
+          </button>
         </div>
       </nav>
+      {/* Mobile menu */}
+      {menuOpen && (
+        <div className="md:hidden border-b border-[#2C1810] px-6 py-4 flex flex-col gap-4 text-sm text-[#8B7D6B]">
+          <a href="#features" onClick={() => setMenuOpen(false)} className="hover:text-[#C9A84C] transition-colors">Features</a>
+          <a href="#books" onClick={() => setMenuOpen(false)} className="hover:text-[#C9A84C] transition-colors">Library</a>
+          <a href="#pricing" onClick={() => setMenuOpen(false)} className="hover:text-[#C9A84C] transition-colors">Pricing</a>
+          {!loading && !user && (
+            <Link href="/app/signin" onClick={() => setMenuOpen(false)} className="hover:text-[#F5F0E8] transition-colors">
+              Sign In
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Hero */}
       <section className="flex flex-col items-center text-center px-6 pt-24 pb-20">
@@ -77,9 +104,12 @@ export default function Home() {
               >
                 Listen Free — No Credit Card
               </Link>
-              <button className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors">
+              <a
+                href="#features"
+                className="border border-[#2C1810] text-[#F5F0E8] font-medium px-8 py-4 rounded text-base hover:border-[#C9A84C] transition-colors"
+              >
                 See How It Works
-              </button>
+              </a>
             </>
           )}
         </div>

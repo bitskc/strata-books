@@ -8,7 +8,7 @@ const nextConfig = {
     return config;
   },
   experimental: {
-    serverComponentsExternalPackages: ["pg", "bcryptjs"],
+    serverComponentsExternalPackages: ["pg"],
   },
 };
 

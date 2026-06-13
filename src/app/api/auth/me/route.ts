@@ -12,6 +12,7 @@ export async function GET() {
       email: session.email,
       tier: session.tier,
       isAdmin: session.isAdmin,
+      preferredVoice: session.preferredVoice,
     },
   });
 }

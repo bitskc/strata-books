@@ -1,40 +1,30 @@
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
+import { DEFAULT_PREFERRED_VOICE, type PreferredVoice } from "@/lib/voice-options";
 
-if (!process.env.JWT_SECRET) {
-  throw new Error("JWT_SECRET environment variable is required");
-}
-
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
-const COOKIE_NAME = "strata_session";
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+const SESSION_COOKIE = "strata_session";
+const SALT_ROUNDS = 12;
 
 export interface SessionPayload {
-  userId: number;
+  userId: string;
   email: string;
   tier: "free" | "pro";
   isAdmin: boolean;
+  preferredVoice: PreferredVoice;
 }
 
-export interface CookieOptions {
-  name: string;
-  maxAge: number;
-  httpOnly: boolean;
-  secure: boolean;
-  sameSite: "lax" | "strict" | "none";
-  path: string;
-  domain?: string;
+function getSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is not set");
+  return new TextEncoder().encode(secret);
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
+  return bcrypt.hash(password, SALT_ROUNDS);
 }
 
-export async function verifyPassword(
-  password: string,
-  hash: string
-): Promise<boolean> {
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
   return bcrypt.compare(password, hash);
 }
 
@@ -43,14 +33,12 @@ export async function createToken(payload: SessionPayload): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("30d")
-    .sign(JWT_SECRET);
+    .sign(getSecret());
 }
 
-export async function verifyToken(
-  token: string
-): Promise<SessionPayload | null> {
+export async function verifyToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getSecret());
     return payload as unknown as SessionPayload;
   } catch {
     return null;
@@ -59,39 +47,29 @@ export async function verifyToken(
 
 export async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   return verifyToken(token);
 }
 
-function getCookieDomain(): string | undefined {
-  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
-  if (process.env.NODE_ENV === "production" && rootDomain) {
-    return `.${rootDomain}`;
-  }
-  return undefined;
-}
-
-export function getSessionCookieOptions(): CookieOptions {
+export function getSessionCookieOptions() {
+  const isProd = !!process.env.NEXT_PUBLIC_ROOT_DOMAIN;
   return {
-    name: COOKIE_NAME,
-    maxAge: COOKIE_MAX_AGE,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProd,
+    sameSite: "lax" as const,
+    maxAge: 30 * 24 * 60 * 60,
     path: "/",
-    domain: getCookieDomain(),
+    ...(isProd && { domain: `.${process.env.NEXT_PUBLIC_ROOT_DOMAIN}` }),
   };
 }
 
-export function getClearCookieOptions(): CookieOptions {
+export function getClearCookieOptions() {
   return {
-    name: COOKIE_NAME,
-    maxAge: 0,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: !!process.env.NEXT_PUBLIC_ROOT_DOMAIN,
+    sameSite: "lax" as const,
+    maxAge: 0,
     path: "/",
-    domain: getCookieDomain(),
   };
 }

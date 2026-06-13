@@ -1,27 +1,44 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
+import { formatTime } from "@/lib/format";
+import { AppNav } from "@/components/app/app-nav";
 
-interface BookSummary {
+interface LibraryBook {
   id: number;
   slug: string;
   title: string;
   author: string;
   description: string | null;
   coverImageUrl: string | null;
-  totalEpisodes: number;
-  isSleepRated: boolean;
   status: string;
+  processingStage: string | null;
+  isSleepRated: boolean;
+  totalEpisodes: number;
+  readyEpisodes: number;
+  freePreviewEpisodes: number;
+  firstEpisodeTitle: string | null;
+  newestEpisodeTitle: string | null;
+  estimatedHours: number;
+  totalDurationSeconds: number;
+  progress: {
+    episodeId: number;
+    positionSeconds: number;
+    completed: boolean;
+    updatedAt: string;
+  } | null;
 }
 
-export default function LibraryPage() {
+function LibraryContent() {
   const { user, loading } = useSession();
   const router = useRouter();
-  const [books, setBooks] = useState<BookSummary[]>([]);
-  const [booksLoading, setBooksLoading] = useState(true);
+  const searchParams = useSearchParams();
+  const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
 
   useEffect(() => {
     if (!loading && !user) {
@@ -29,21 +46,45 @@ export default function LibraryPage() {
     }
   }, [user, loading, router]);
 
-  const fetchBooks = useCallback(async () => {
-    try {
-      const res = await fetch("/api/books");
-      if (res.ok) {
-        const data = await res.json();
-        setBooks(data.books || []);
-      }
-    } finally {
-      setBooksLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    if (user) fetchBooks();
-  }, [user, fetchBooks]);
+    if (!user) return;
+
+    let cancelled = false;
+
+    async function fetchLibrary() {
+      setCatalogLoading(true);
+      setCatalogError("");
+
+      try {
+        const res = await fetch("/api/library");
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load library");
+        }
+
+        if (!cancelled) {
+          setBooks(data.library || []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setCatalogError(
+            error instanceof Error ? error.message : "Failed to load library"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setCatalogLoading(false);
+        }
+      }
+    }
+
+    fetchLibrary();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   if (loading) {
     return (
@@ -54,6 +95,8 @@ export default function LibraryPage() {
   }
 
   if (!user) return null;
+
+  const showUpgradeBanner = searchParams.get("upgrade") === "1";
 
   return (
     <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
@@ -70,15 +113,46 @@ export default function LibraryPage() {
           </p>
         </div>
 
-        {booksLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 animate-pulse">
-                <div className="w-full h-40 bg-[#2C1810] rounded mb-4" />
-                <div className="h-4 bg-[#2C1810] rounded w-3/4 mb-2" />
-                <div className="h-3 bg-[#2C1810] rounded w-1/2" />
+        {showUpgradeBanner && user.tier !== "pro" && (
+          <div className="mb-8 bg-[#C9A84C]/10 border border-[#C9A84C]/30 rounded-lg px-5 py-4 flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[#C9A84C]">
+                Pro unlocks chat, notes, and highlights.
+              </p>
+              <p className="text-sm text-[#8B7D6B] mt-1">
+                You were redirected from a pro-only area. Upgrade from your
+                account page to unlock this section.
+              </p>
+            </div>
+            <Link
+              href="/app/account"
+              className="shrink-0 bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors"
+            >
+              View account
+            </Link>
+          </div>
+        )}
+
+        {catalogLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div
+                key={index}
+                className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 animate-pulse"
+              >
+                <div className="h-6 w-2/3 bg-[#2C1810] rounded mb-4" />
+                <div className="h-4 w-1/3 bg-[#2C1810] rounded mb-6" />
+                <div className="h-20 bg-[#15100C] rounded mb-4" />
+                <div className="h-4 w-1/2 bg-[#2C1810] rounded" />
               </div>
             ))}
+          </div>
+        ) : catalogError ? (
+          <div className="bg-[#1A1410] border border-red-400/20 rounded-lg p-8 text-center">
+            <h2 className="text-xl font-serif font-semibold text-[#F5F0E8] mb-2">
+              Couldn&apos;t load your library
+            </h2>
+            <p className="text-red-300 text-sm max-w-md mx-auto">{catalogError}</p>
           </div>
         ) : books.length === 0 ? (
           <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-8 text-center">
@@ -88,14 +162,117 @@ export default function LibraryPage() {
             </h2>
             <p className="text-[#8B7D6B] text-sm max-w-md mx-auto">
               Books will appear here once they&apos;ve been processed through the
-              pipeline. The first one — The Brothers Karamazov — is coming soon.
+              pipeline. Use the admin pipeline to ingest your first title.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {books.map((book) => (
-              <BookCard key={book.id} book={book} isPro={user.tier === "pro"} />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {books.map((book) => {
+              const statusTone =
+                book.status === "ready"
+                  ? "text-green-400 bg-green-400/10 border-green-400/20"
+                  : book.status === "processing"
+                  ? "text-blue-400 bg-blue-400/10 border-blue-400/20"
+                  : "text-[#8B7D6B] bg-[#2C1810]/40 border-[#2C1810]";
+
+              return (
+                <article
+                  key={book.id}
+                  className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6"
+                >
+                  <div className="flex items-start justify-between gap-4 mb-5">
+                    <div>
+                      <h2 className="text-2xl font-serif font-semibold text-[#F5F0E8]">
+                        {book.title}
+                      </h2>
+                      <p className="text-[#8B7D6B] mt-1">{book.author}</p>
+                    </div>
+                    <span
+                      className={`shrink-0 text-xs border px-2.5 py-1 rounded-full ${statusTone}`}
+                    >
+                      {book.status === "ready"
+                        ? "Ready"
+                        : book.processingStage || book.status}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-[#8B7D6B] leading-relaxed min-h-[4.5rem]">
+                    {book.description ||
+                      "This title is in your catalog and will show richer metadata once processing is complete."}
+                  </p>
+
+                  <div className="flex flex-wrap gap-2 mt-5 mb-6">
+                    <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
+                      {book.totalEpisodes} episodes
+                    </span>
+                    <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
+                      {book.readyEpisodes} ready
+                    </span>
+                    {book.estimatedHours > 0 && (
+                      <span className="bg-[#2C1810] text-[#8B7D6B] text-xs px-3 py-1 rounded-full">
+                        ~{book.estimatedHours} hr
+                      </span>
+                    )}
+                    {book.isSleepRated && (
+                      <span className="bg-[#C9A84C]/10 text-[#C9A84C] text-xs px-3 py-1 rounded-full border border-[#C9A84C]/20">
+                        Sleep-rated
+                      </span>
+                    )}
+                  </div>
+
+                  {book.progress && book.totalDurationSeconds > 0 && (
+                    <div className="mt-4 mb-2">
+                      <div className="h-1 bg-[#2C1810] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#C9A84C] rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, (book.progress.positionSeconds / book.totalDurationSeconds) * 100).toFixed(1)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 text-sm mb-6">
+                    {book.progress ? (
+                      <p className="text-[#F5F0E8]">
+                        {book.progress.completed
+                          ? "Completed"
+                          : `Resume at ${formatTime(book.progress.positionSeconds)}`}
+                      </p>
+                    ) : book.firstEpisodeTitle ? (
+                      <p className="text-[#F5F0E8]">
+                        Start with: {book.firstEpisodeTitle}
+                      </p>
+                    ) : (
+                      <p className="text-[#8B7D6B]">
+                        Episodes will appear here after processing.
+                      </p>
+                    )}
+
+                    {book.newestEpisodeTitle && (
+                      <p className="text-[#8B7D6B]">
+                        Latest ready: {book.newestEpisodeTitle}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-[#8B7D6B]">
+                      {user.tier === "pro"
+                        ? "All ready episodes included"
+                        : `${book.freePreviewEpisodes} free preview episodes`}
+                    </span>
+                    <Link
+                      href={`/app/library/${book.id}`}
+                      className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors"
+                    >
+                      Open book
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </main>
@@ -103,77 +280,10 @@ export default function LibraryPage() {
   );
 }
 
-function BookCard({ book, isPro }: { book: BookSummary; isPro: boolean }) {
+export default function LibraryPage() {
   return (
-    <Link
-      href={`/app/books/${book.slug}`}
-      className="bg-[#1A1410] border border-[#2C1810] rounded-lg overflow-hidden hover:border-[#C9A84C]/40 transition-colors group"
-    >
-      <div className="w-full h-44 bg-[#2C1810] flex items-center justify-center relative">
-        {book.coverImageUrl ? (
-          <img
-            src={book.coverImageUrl}
-            alt={book.title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="text-center p-6">
-            <p className="text-[#C9A84C] font-serif text-sm font-bold leading-tight">
-              {book.title}
-            </p>
-            <p className="text-[#8B7D6B] text-xs mt-2">{book.author}</p>
-          </div>
-        )}
-        {book.isSleepRated && (
-          <span className="absolute top-2 right-2 bg-[#0F0B08]/80 text-xs text-[#C9A84C] px-2 py-1 rounded">
-            Sleep Mode
-          </span>
-        )}
-      </div>
-      <div className="p-4">
-        <h3 className="font-serif font-semibold text-[#F5F0E8] group-hover:text-[#C9A84C] transition-colors line-clamp-2 mb-1">
-          {book.title}
-        </h3>
-        <p className="text-[#8B7D6B] text-sm mb-3">{book.author}</p>
-        <div className="flex items-center justify-between text-xs text-[#8B7D6B]">
-          <span>{book.totalEpisodes} episodes</span>
-          {!isPro && (
-            <span className="text-[#C9A84C]">3 free episodes</span>
-          )}
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-export function AppNav({ active }: { active?: string }) {
-  const { signOut } = useSession();
-
-  return (
-    <nav className="border-b border-[#2C1810] px-6 py-4 flex items-center justify-between">
-      <a href="/" className="text-xl font-serif font-bold text-[#C9A84C]">
-        Strata
-      </a>
-      <div className="flex items-center gap-6 text-sm">
-        <Link
-          href="/app/library"
-          className={`transition-colors ${active === "library" ? "text-[#F5F0E8]" : "text-[#8B7D6B] hover:text-[#F5F0E8]"}`}
-        >
-          Library
-        </Link>
-        <Link
-          href="/app/account"
-          className={`transition-colors ${active === "account" ? "text-[#F5F0E8]" : "text-[#8B7D6B] hover:text-[#F5F0E8]"}`}
-        >
-          Account
-        </Link>
-        <button
-          onClick={signOut}
-          className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
-        >
-          Sign out
-        </button>
-      </div>
-    </nav>
+    <Suspense>
+      <LibraryContent />
+    </Suspense>
   );
 }

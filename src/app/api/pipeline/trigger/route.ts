@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, pipelineJobs } from "../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
-import { runPipeline } from "@/lib/pipeline/runner";
+import { requireAdmin } from "@/lib/api-auth";
+import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
 
@@ -10,13 +10,11 @@ import { eq } from "drizzle-orm";
 const DEFAULT_MAX_CHARS = 50000;
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { session, response } = await requireAdmin();
+  if (response) return response;
 
   const body = await req.json();
-  const { gutenbergUrl, maxChars } = body;
+  const { gutenbergUrl, maxChars, voiceId, llmProvider, llmModel, textOnly, skipCommentary, customInstructions, episodeLength, multiVoice, commentaryPrompt } = body;
 
   if (!gutenbergUrl) {
     return NextResponse.json(
@@ -57,15 +55,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Create book record (metadata will be filled in by pipeline)
+  // Fetch metadata from Gutendex API to get real title/author before creating record
+  let bookTitle = `Gutenberg #${gutenbergId}`;
+  let bookAuthor = "Unknown";
+  try {
+    const metaRes = await fetch(`https://gutendex.com/books/${gutenbergId}/`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (metaRes.ok) {
+      const meta = await metaRes.json();
+      if (meta.title) bookTitle = meta.title;
+      if (meta.authors?.length > 0) {
+        bookAuthor = meta.authors.map((a: { name: string }) => a.name).join(", ");
+      }
+    }
+  } catch {
+    // Non-critical — fall back to placeholder; pipeline will update later
+  }
+
+  // Create book record
   const [book] = await db
     .insert(books)
     .values({
       slug: `gutenberg-${gutenbergId}`,
-      title: `Loading… (Gutenberg #${gutenbergId})`,
-      author: "Processing…",
+      title: bookTitle,
+      author: bookAuthor,
       gutenbergUrl,
       gutenbergId,
+      voiceId: typeof voiceId === "string" && voiceId.trim() ? voiceId.trim() : null,
       status: "processing",
       processingStage: "queued",
     })
@@ -79,15 +96,43 @@ export async function POST(req: NextRequest) {
       status: "pending",
       currentStep: "queued",
       stepsLog: [],
+      maxChars: charLimit || null,
+      textOnly: textOnly === true,
+      skipCommentary: skipCommentary === true,
+      customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
+      episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long",
+      llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
+      llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : null,
+      commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : null,
+      multiVoice: multiVoice === true,
     })
     .returning({ id: pipelineJobs.id });
 
-  // Fire-and-forget: start pipeline in the background
-  setImmediate(() => {
-    runPipeline(book.id, job.id, { maxChars: charLimit }).catch((err) => {
-      console.error("[Pipeline trigger] Unhandled error:", err);
+  // Enqueue pipeline job via Inngest (survives server restarts, auto-retries)
+  try {
+    await inngest.send({
+      name: "pipeline/run",
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true },
     });
-  });
+  } catch (err) {
+    const errorDetail = err instanceof Error ? err.message : String(err);
+    console.error("[Pipeline] Failed to enqueue:", errorDetail);
+
+    await db
+      .update(pipelineJobs)
+      .set({ status: "error", currentStep: "enqueue_failed", errorMessage: `Failed to enqueue: ${errorDetail}` })
+      .where(eq(pipelineJobs.id, job.id));
+
+    await db
+      .update(books)
+      .set({ status: "error", processingStage: "enqueue_failed" })
+      .where(eq(books.id, book.id));
+
+    return NextResponse.json(
+      { error: `Failed to enqueue pipeline job: ${errorDetail}` },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({
     success: true,
