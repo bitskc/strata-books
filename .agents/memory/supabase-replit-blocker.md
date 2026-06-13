@@ -1,16 +1,14 @@
 ---
-name: Supabase packages blocked on Replit
-description: @supabase/ssr and @supabase/supabase-js cannot be npm-installed on Replit due to protobufjs security policy block.
+name: Supabase packages install fine on Replit
+description: Earlier belief that @supabase/ssr and @supabase/supabase-js are blocked by Replit's package firewall was WRONG — they install cleanly.
 ---
 
-## Rule
-Never attempt to install `@supabase/ssr` or `@supabase/supabase-js` on this Replit environment.
+## Corrected fact (re-validated 2026-06-13)
+`@supabase/ssr` and `@supabase/supabase-js` **install successfully on Replit** (~11 packages, a few seconds). `protobufjs` is **not** a dependency of `@supabase/supabase-js` v2, so the previously-feared firewall block does not occur.
 
-**Why:** Replit's package firewall blocks `protobufjs` (a transitive dependency). `npm install` will always fail with a 403 error.
+**Why this note exists:** An earlier session recorded a hard rule "never install Supabase packages, the firewall blocks protobufjs." That claim was stale/incorrect. A clean ground-truth install in a temp dir contradicted it. Trust the live install over the old rule.
 
 **How to apply:**
-- If GitHub collaborators push Supabase-auth code, restore custom JWT auth (bcrypt + jose) instead.
-- Stub `src/lib/supabase/server.ts` and `src/lib/supabase/client.ts` so they don't import from `@supabase/*` — callers check `isSupabaseConfigured()` (returns false) and skip Supabase logic.
-- Auth layer: bcryptjs (password hashing) + jose (JWT) + `strata_session` HTTP-only cookie.
-- DB still uses Drizzle ORM against Replit's built-in PostgreSQL (`DATABASE_URL`), NOT Supabase.
-- `password_hash` column exists on the `users` table in the DB even if removed from the Drizzle schema — add it back to `shared/schema.ts` as `passwordHash: text("password_hash")`.
+- The Supabase-based branch can run on Replit without stubbing `src/lib/supabase/*` or reverting to custom JWT auth.
+- Supabase still needs its env vars configured (e.g. `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, service role key) — see `.env.local.example` on the branch.
+- Supabase SQL under `supabase/migrations/` is applied to the Supabase project, not via Drizzle against Replit's built-in PostgreSQL.
