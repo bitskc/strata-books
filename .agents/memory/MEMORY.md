@@ -1,2 +1,2 @@
-- [Supabase packages install fine on Replit](supabase-replit-blocker.md) — earlier "protobufjs firewall blocks @supabase/*" belief was WRONG; they install cleanly, no stubbing/custom-JWT workaround needed.
+- [protobufjs firewall block breaks full npm installs](supabase-replit-blocker.md) — firewall 403s protobufjs (transitive via inngest) so any full `npm install` fails; Supabase pkgs themselves are fine. Hand-edit package.json for already-installed deps.
 - [Live DB drifts behind shared/schema.ts](db-schema-drift.md) — runtime "column does not exist" 500s (signin/signup) mean the live Postgres lags the Drizzle schema; sync via db:push or surgical ALTER.

@@ -1,14 +1,21 @@
 ---
-name: Supabase packages install fine on Replit
-description: Earlier belief that @supabase/ssr and @supabase/supabase-js are blocked by Replit's package firewall was WRONG — they install cleanly.
+name: protobufjs firewall block breaks full npm installs (mis-blamed on Supabase)
+description: Replit's package firewall 403-blocks protobufjs (Critical CVE), a transitive dep, so any full `npm install` on this project fails — but Supabase packages themselves are fine.
 ---
 
-## Corrected fact (re-validated 2026-06-13)
-`@supabase/ssr` and `@supabase/supabase-js` **install successfully on Replit** (~11 packages, a few seconds). `protobufjs` is **not** a dependency of `@supabase/supabase-js` v2, so the previously-feared firewall block does not occur.
+## The real constraint (re-validated 2026-06-13)
+Replit's package firewall **blocks `protobufjs@7.5.4`** with HTTP 403 ("Blocked by Security Policy / Critical CVE", host `package-firewall.replit.local`). `protobufjs` is a **transitive** dependency in this project's lockfile (pulled via `inngest`/grpc-style deps, not by Supabase). Therefore **any full `npm install` that re-resolves the whole tree fails**, even when installing something unrelated like `jose`/`bcryptjs`.
 
-**Why this note exists:** An earlier session recorded a hard rule "never install Supabase packages, the firewall blocks protobufjs." That claim was stale/incorrect. A clean ground-truth install in a temp dir contradicted it. Trust the live install over the old rule.
+Note: `npm ls protobufjs` shows empty because it is not materialized in `node_modules` — the running app never imports it, so dev works fine despite the broken install path.
 
-**How to apply:**
-- The Supabase-based branch can run on Replit without stubbing `src/lib/supabase/*` or reverting to custom JWT auth.
-- Supabase still needs its env vars configured (e.g. `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, service role key) — see `.env.local.example` on the branch.
-- Supabase SQL under `supabase/migrations/` is applied to the Supabase project, not via Drizzle against Replit's built-in PostgreSQL.
+## What was WRONG before (two stale extremes)
+1. Old: "never install Supabase packages, the firewall blocks protobufjs." → wrong attribution: Supabase is not the cause.
+2. Over-correction: "protobufjs is not a dependency, installs are clean." → also wrong: it IS a transitive dep and full installs DO 403.
+
+**Truth:** `@supabase/ssr` + `@supabase/supabase-js` install fine *in isolation* (no protobufjs of their own). The block is a project-wide transitive-dep problem.
+
+## How to apply
+- **Do not run a full `npm install` / `installLanguagePackages` here expecting success** — it 403s on protobufjs. The skill rule applies: a 403 from `package-firewall.replit.local` is a security block; do not retry it.
+- To add a package that is **already present in `node_modules`** (e.g. `jose`, `bcryptjs`), edit `package.json` manifest by hand at the installed version instead of running the installer.
+- Supabase still needs its env vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, service role key); Supabase SQL under `supabase/migrations/` is applied Supabase-side, not via Drizzle on Replit Postgres.
+- Real fix for installability would be removing/replacing whatever pulls protobufjs (inngest) or getting the CVE block lifted — out of scope for routine work.
