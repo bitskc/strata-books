@@ -3,171 +3,234 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useSession } from "@/lib/session-context";
+import WaitlistForm from "@/components/ui/waitlist-form";
 
 export default function Home() {
   const { user, loading } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <main className="min-h-screen bg-[#111010] text-[#EDE8E0]">
+    <main className="min-h-screen bg-obsidian text-stone">
       {/* Navigation */}
-      <nav className="flex items-center justify-between px-6 md:px-8 py-6 border-b border-[#2F2B27]">
-        <div className="flex items-center gap-2">
-          <span className="text-2xl font-serif font-bold text-[#D4933A]">Strata</span>
-        </div>
-        <div className="hidden md:flex items-center gap-8 text-sm text-[#9E968C]">
-          <a href="#features" className="hover:text-[#D4933A] transition-colors">Features</a>
-          <a href="#books" className="hover:text-[#D4933A] transition-colors">Library</a>
-          <a href="#pricing" className="hover:text-[#D4933A] transition-colors">Pricing</a>
-        </div>
-        <div className="flex items-center gap-4">
-          {!loading && user ? (
-            <Link
-              href="/app/library"
-              className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors"
-            >
-              Go to App
-            </Link>
-          ) : (
-            <>
+      <nav className="sticky top-0 z-50 border-b border-graphite/80 bg-obsidian/80 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 md:px-8">
+          <div className="flex items-center gap-2">
+            <span className="font-serif text-2xl font-bold text-amber">Strata</span>
+          </div>
+          <div className="hidden items-center gap-8 text-sm text-stone-mid md:flex">
+            <a href="#layers" className="transition-colors hover:text-amber">How it works</a>
+            <a href="#features" className="transition-colors hover:text-amber">Features</a>
+            <a href="#books" className="transition-colors hover:text-amber">Library</a>
+            <a href="#pricing" className="transition-colors hover:text-amber">Pricing</a>
+          </div>
+          <div className="flex items-center gap-4">
+            {!loading && user ? (
               <Link
-                href="/app/signin"
-                className="hidden sm:inline text-sm text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+                href="/app/library"
+                className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-obsidian transition-colors hover:bg-amber-light"
               >
+                Go to App
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href="/app/signin"
+                  className="hidden text-sm text-stone-mid transition-colors hover:text-stone sm:inline"
+                >
+                  Sign In
+                </Link>
+                <a
+                  href="#waitlist"
+                  className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-obsidian transition-colors hover:bg-amber-light"
+                >
+                  Join Waitlist
+                </a>
+              </>
+            )}
+            {/* Mobile hamburger */}
+            <button
+              type="button"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="flex h-11 w-11 flex-col items-center justify-center gap-1.5 text-stone-mid transition-colors hover:text-stone md:hidden"
+            >
+              <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "translate-y-2 rotate-45" : ""}`} />
+              <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "opacity-0" : ""}`} />
+              <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "-translate-y-2 -rotate-45" : ""}`} />
+            </button>
+          </div>
+        </div>
+        {/* Mobile menu */}
+        {menuOpen && (
+          <div className="flex flex-col gap-4 border-t border-graphite px-6 py-4 text-sm text-stone-mid md:hidden">
+            <a href="#layers" onClick={() => setMenuOpen(false)} className="transition-colors hover:text-amber">How it works</a>
+            <a href="#features" onClick={() => setMenuOpen(false)} className="transition-colors hover:text-amber">Features</a>
+            <a href="#books" onClick={() => setMenuOpen(false)} className="transition-colors hover:text-amber">Library</a>
+            <a href="#pricing" onClick={() => setMenuOpen(false)} className="transition-colors hover:text-amber">Pricing</a>
+            {!loading && !user && (
+              <Link href="/app/signin" onClick={() => setMenuOpen(false)} className="transition-colors hover:text-stone">
                 Sign In
               </Link>
-              <Link
-                href="/app/signup"
-                className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors"
-              >
-                Start Free
-              </Link>
-            </>
-          )}
-          {/* Mobile hamburger */}
-          <button
-            type="button"
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((v) => !v)}
-            className="md:hidden flex flex-col gap-1.5 w-11 h-11 items-center justify-center text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
-          >
-            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "rotate-45 translate-y-2" : ""}`} />
-            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "opacity-0" : ""}`} />
-            <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "-rotate-45 -translate-y-2" : ""}`} />
-          </button>
-        </div>
+            )}
+          </div>
+        )}
       </nav>
-      {/* Mobile menu */}
-      {menuOpen && (
-        <div className="md:hidden border-b border-[#2F2B27] px-6 py-4 flex flex-col gap-4 text-sm text-[#9E968C]">
-          <a href="#features" onClick={() => setMenuOpen(false)} className="hover:text-[#D4933A] transition-colors">Features</a>
-          <a href="#books" onClick={() => setMenuOpen(false)} className="hover:text-[#D4933A] transition-colors">Library</a>
-          <a href="#pricing" onClick={() => setMenuOpen(false)} className="hover:text-[#D4933A] transition-colors">Pricing</a>
-          {!loading && !user && (
-            <Link href="/app/signin" onClick={() => setMenuOpen(false)} className="hover:text-[#EDE8E0] transition-colors">
-              Sign In
-            </Link>
-          )}
-        </div>
-      )}
 
       {/* Hero */}
-      <section className="flex flex-col items-center text-center px-6 pt-24 pb-20">
-        <div className="inline-flex items-center gap-2 bg-[#2F2B27] text-[#D4933A] text-xs font-medium px-4 py-2 rounded-full mb-8">
-          <span className="w-2 h-2 bg-[#D4933A] rounded-full animate-pulse"></span>
-          Now featuring The Brothers Karamazov
+      <section className="relative overflow-hidden px-6 pb-24 pt-24">
+        {/* Layered ambient glow */}
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          <div className="absolute left-1/2 top-0 h-72 w-[42rem] -translate-x-1/2 rounded-full bg-amber/10 blur-[120px]" />
+          <div className="absolute left-1/2 top-40 h-72 w-[36rem] -translate-x-1/2 rounded-full bg-sage/10 blur-[120px]" />
         </div>
-        <h1 className="text-4xl md:text-6xl font-serif leading-[1.1] max-w-4xl mb-6">
-          The classics were written for everyone.{" "}
-          <span className="text-[#D4933A]">Now they listen that way.</span>
-        </h1>
-        <p className="text-lg md:text-xl text-[#9E968C] max-w-2xl mb-10 leading-relaxed">
-          Strata turns the world&apos;s greatest books into guided, immersive
-          audio — with expert commentary, ambient atmospheres, and a Q&A that
-          actually knows the book. Built for every kind of reader.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-4">
-          {!loading && user ? (
-            <Link
-              href="/app/library"
-              className="bg-[#D4933A] text-[#111010] font-semibold px-8 py-4 rounded text-base hover:bg-[#F0B86A] transition-colors"
-            >
-              Continue Listening →
-            </Link>
-          ) : (
-            <>
+
+        <div className="relative mx-auto flex max-w-4xl flex-col items-center text-center">
+          <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-graphite bg-obsidian-surface px-4 py-2 text-xs font-medium text-amber">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-amber" />
+            Now featuring The Brothers Karamazov
+          </div>
+          <h1 className="mb-6 max-w-4xl text-4xl leading-[1.1] md:text-6xl">
+            The classics were written for everyone.{" "}
+            <span className="text-amber">Now they listen that way.</span>
+          </h1>
+          <p className="mb-10 max-w-2xl text-lg leading-relaxed text-stone-mid md:text-xl">
+            Strata turns the world&apos;s greatest books into guided, immersive
+            audio — layering expert commentary, ambient atmospheres, and a Q&amp;A
+            that actually knows the book. Built for every kind of reader.
+          </p>
+          <div className="flex flex-col gap-4 sm:flex-row">
+            {!loading && user ? (
               <Link
-                href="/app/signup"
-                className="bg-[#D4933A] text-[#111010] font-semibold px-8 py-4 rounded text-base hover:bg-[#F0B86A] transition-colors"
+                href="/app/library"
+                className="rounded-xl bg-amber px-8 py-4 text-base font-semibold text-obsidian transition-colors hover:bg-amber-light"
               >
-                Listen Free — No Credit Card
+                Continue Listening →
               </Link>
-              <a
-                href="#features"
-                className="border border-[#2F2B27] text-[#EDE8E0] font-medium px-8 py-4 rounded text-base hover:border-[#D4933A] transition-colors"
+            ) : (
+              <>
+                <Link
+                  href="/app/signup"
+                  className="rounded-xl bg-amber px-8 py-4 text-base font-semibold text-obsidian transition-colors hover:bg-amber-light"
+                >
+                  Listen Free — No Credit Card
+                </Link>
+                <a
+                  href="#waitlist"
+                  className="rounded-xl border border-graphite px-8 py-4 text-base font-medium text-stone transition-colors hover:border-amber"
+                >
+                  Get Early Access
+                </a>
+              </>
+            )}
+          </div>
+          <p className="mt-5 text-sm text-stone-deep">
+            Join 2,000+ readers rediscovering the great books.
+          </p>
+        </div>
+      </section>
+
+      {/* The Layers — concept-driven section */}
+      <section id="layers" className="border-y border-graphite bg-obsidian-surface px-6 py-24">
+        <div className="mx-auto max-w-5xl">
+          <div className="mx-auto mb-16 max-w-2xl text-center">
+            <div className="mb-3 text-xs font-medium uppercase tracking-widest text-sage">
+              How it works
+            </div>
+            <h2 className="mb-4 text-3xl font-bold md:text-4xl">One story, in layers</h2>
+            <p className="text-stone-mid">
+              A great book isn&apos;t just words on a page. Strata rebuilds it in
+              strata — each layer adding depth you can hear.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            {layers.map((layer, i) => (
+              <div
+                key={layer.title}
+                className="group flex items-start gap-5 rounded-xl border border-graphite bg-obsidian p-6 transition-all hover:border-amber/40"
+                style={{ marginLeft: `${i * 1.5}rem` }}
               >
-                See How It Works
-              </a>
-            </>
-          )}
+                <div
+                  className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl text-2xl"
+                  style={{ backgroundColor: layer.tint }}
+                >
+                  {layer.icon}
+                </div>
+                <div className="min-w-0">
+                  <div className="mb-1 flex items-center gap-3">
+                    <span className="font-serif text-sm text-stone-deep">
+                      0{i + 1}
+                    </span>
+                    <h3 className="text-lg font-semibold text-stone">{layer.title}</h3>
+                  </div>
+                  <p className="text-sm leading-relaxed text-stone-mid">
+                    {layer.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Feature Cards */}
-      <section id="features" className="px-6 py-20 max-w-6xl mx-auto">
-        <h2 className="text-3xl md:text-4xl font-serif font-bold text-center mb-4">
-          More than an audiobook
-        </h2>
-        <p className="text-center text-[#9E968C] mb-16 max-w-xl mx-auto">
-          Every feature is designed to help you actually finish — and understand — the great books.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <section id="features" className="mx-auto max-w-6xl px-6 py-24">
+        <div className="mx-auto mb-16 max-w-xl text-center">
+          <h2 className="mb-4 text-3xl font-bold md:text-4xl">More than an audiobook</h2>
+          <p className="text-stone-mid">
+            Every feature is designed to help you actually finish — and understand
+            — the great books.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {features.map((feature) => (
             <div
               key={feature.title}
-              className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6 hover:border-[#D4933A]/40 transition-colors"
+              className="rounded-xl border border-graphite bg-obsidian-surface p-6 transition-colors hover:border-amber/40"
             >
-              <div className="text-3xl mb-4">{feature.icon}</div>
-              <h3 className="text-lg font-semibold mb-2">{feature.title}</h3>
-              <p className="text-[#9E968C] text-sm leading-relaxed">{feature.description}</p>
+              <div className="mb-4 text-3xl">{feature.icon}</div>
+              <h3 className="mb-2 text-lg font-semibold">{feature.title}</h3>
+              <p className="text-sm leading-relaxed text-stone-mid">
+                {feature.description}
+              </p>
             </div>
           ))}
         </div>
       </section>
 
       {/* MVP Book Spotlight */}
-      <section id="books" className="bg-[#1C1917] py-20 px-6">
-        <div className="max-w-4xl mx-auto flex flex-col md:flex-row gap-12 items-center">
+      <section id="books" className="border-y border-graphite bg-obsidian-surface px-6 py-24">
+        <div className="mx-auto flex max-w-4xl flex-col items-center gap-12 md:flex-row">
           <div className="flex-shrink-0">
-            <div className="w-48 h-64 bg-[#2F2B27] border-2 border-[#D4933A]/40 rounded flex items-center justify-center">
-              <div className="text-center p-4">
-                <p className="text-[#D4933A] font-serif text-sm font-bold leading-tight">
+            <div className="flex h-64 w-48 items-center justify-center rounded-xl border-2 border-amber/40 bg-obsidian-raised">
+              <div className="p-4 text-center">
+                <p className="font-serif text-sm font-bold leading-tight text-amber">
                   The Brothers Karamazov
                 </p>
-                <p className="text-[#9E968C] text-xs mt-2">Fyodor Dostoevsky</p>
+                <p className="mt-2 text-xs text-stone-mid">Fyodor Dostoevsky</p>
               </div>
             </div>
           </div>
           <div>
-            <div className="text-[#D4933A] text-xs font-medium uppercase tracking-widest mb-3">
+            <div className="mb-3 text-xs font-medium uppercase tracking-widest text-amber">
               Featured Book
             </div>
-            <h2 className="text-3xl md:text-4xl font-serif font-bold mb-4">
+            <h2 className="mb-4 text-3xl font-bold md:text-4xl">
               The Brothers Karamazov
             </h2>
-            <p className="text-[#9E968C] leading-relaxed mb-6">
+            <p className="mb-6 leading-relaxed text-stone-mid">
               Dostoevsky&apos;s towering masterpiece on faith, doubt, and the human
-              soul — now guided chapter by chapter with expert commentary,
-              character voice casting, and contextual atmospheres that put you
-              inside 19th-century Russia.
+              soul — now guided chapter by chapter with expert commentary, character
+              voice casting, and contextual atmospheres that put you inside
+              19th-century Russia.
             </p>
-            <div className="flex flex-wrap gap-2 mb-8">
+            <div className="mb-8 flex flex-wrap gap-2">
               {["960+ pages", "Multi-voice narration", "AI Commentary", "Sleep Mode", "Free preview"].map(
                 (tag) => (
                   <span
                     key={tag}
-                    className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full"
+                    className="rounded-full bg-obsidian-raised px-3 py-1 text-xs text-stone-mid"
                   >
                     {tag}
                   </span>
@@ -176,7 +239,7 @@ export default function Home() {
             </div>
             <Link
               href="/app/signup"
-              className="bg-[#D4933A] text-[#111010] font-semibold px-6 py-3 rounded hover:bg-[#F0B86A] transition-colors inline-block"
+              className="inline-block rounded-xl bg-amber px-6 py-3 font-semibold text-obsidian transition-colors hover:bg-amber-light"
             >
               Start Listening Free
             </Link>
@@ -185,42 +248,40 @@ export default function Home() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="py-20 px-6 max-w-5xl mx-auto">
-        <h2 className="text-3xl md:text-4xl font-serif font-bold text-center mb-4">
-          Simple pricing
-        </h2>
-        <p className="text-center text-[#9E968C] mb-16">
-          Start free. Upgrade when you&apos;re hooked.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <section id="pricing" className="mx-auto max-w-5xl px-6 py-24">
+        <div className="mb-16 text-center">
+          <h2 className="mb-4 text-3xl font-bold md:text-4xl">Simple pricing</h2>
+          <p className="text-stone-mid">Start free. Upgrade when you&apos;re hooked.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {plans.map((plan) => (
             <div
               key={plan.name}
-              className={`rounded-lg p-8 ${
+              className={`rounded-xl p-8 ${
                 plan.featured
-                  ? "bg-[#D4933A] text-[#111010]"
-                  : "bg-[#1C1917] border border-[#2F2B27] text-[#EDE8E0]"
+                  ? "bg-amber text-obsidian"
+                  : "border border-graphite bg-obsidian-surface text-stone"
               }`}
             >
-              <div className="text-sm font-medium mb-2 opacity-70">{plan.name}</div>
-              <div className="text-4xl font-bold mb-1">{plan.price}</div>
-              <div className={`text-sm mb-6 ${plan.featured ? "text-[#2F2B27]" : "text-[#9E968C]"}`}>
+              <div className="mb-2 text-sm font-medium opacity-70">{plan.name}</div>
+              <div className="mb-1 text-4xl font-bold">{plan.price}</div>
+              <div className={`mb-6 text-sm ${plan.featured ? "text-obsidian/70" : "text-stone-mid"}`}>
                 {plan.period}
               </div>
-              <ul className="space-y-3 mb-8">
+              <ul className="mb-8 space-y-3">
                 {plan.features.map((f) => (
-                  <li key={f} className="text-sm flex items-start gap-2">
-                    <span className={plan.featured ? "text-[#2F2B27]" : "text-[#D4933A]"}>✓</span>
+                  <li key={f} className="flex items-start gap-2 text-sm">
+                    <span className={plan.featured ? "text-obsidian" : "text-amber"}>✓</span>
                     {f}
                   </li>
                 ))}
               </ul>
               <Link
                 href="/app/signup"
-                className={`w-full py-3 rounded font-semibold text-sm transition-colors block text-center ${
+                className={`block w-full rounded-xl py-3 text-center text-sm font-semibold transition-colors ${
                   plan.featured
-                    ? "bg-[#111010] text-[#D4933A] hover:bg-[#1C1917]"
-                    : "border border-[#2F2B27] text-[#EDE8E0] hover:border-[#D4933A]"
+                    ? "bg-obsidian text-amber hover:bg-obsidian-surface"
+                    : "border border-graphite text-stone hover:border-amber"
                 }`}
               >
                 {plan.cta}
@@ -230,14 +291,70 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Waitlist */}
+      <section id="waitlist" className="px-6 py-24">
+        <div className="relative mx-auto max-w-3xl overflow-hidden rounded-2xl border border-graphite bg-obsidian-surface p-8 text-center md:p-12">
+          <div aria-hidden className="pointer-events-none absolute inset-0">
+            <div className="absolute left-1/2 top-0 h-40 w-96 -translate-x-1/2 rounded-full bg-amber/10 blur-[100px]" />
+          </div>
+          <div className="relative">
+            <div className="mb-3 text-xs font-medium uppercase tracking-widest text-sage">
+              Early access
+            </div>
+            <h2 className="mb-4 text-3xl font-bold md:text-4xl">
+              Be first to the next great book
+            </h2>
+            <p className="mx-auto mb-8 max-w-xl text-stone-mid">
+              We&apos;re adding new guided classics every month. Join the waitlist
+              to get early access to new titles, voices, and features before anyone
+              else.
+            </p>
+            <WaitlistForm className="mx-auto max-w-md" />
+            <p className="mt-4 text-xs text-stone-deep">
+              No spam. Unsubscribe anytime.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Footer */}
-      <footer className="border-t border-[#2F2B27] py-10 px-6 text-center text-[#9E968C] text-sm">
-        <p className="font-serif text-[#D4933A] text-lg font-bold mb-4">Strata</p>
-        <p>© 2026 Strata. Bringing the classics to life.</p>
+      <footer className="border-t border-graphite px-6 py-10 text-center text-sm text-stone-mid">
+        <p className="mb-4 font-serif text-lg font-bold text-amber">Strata</p>
+        <div className="mb-4 flex flex-wrap items-center justify-center gap-6 text-stone-mid">
+          <a href="#layers" className="transition-colors hover:text-amber">How it works</a>
+          <a href="#features" className="transition-colors hover:text-amber">Features</a>
+          <a href="#pricing" className="transition-colors hover:text-amber">Pricing</a>
+          <a href="#waitlist" className="transition-colors hover:text-amber">Waitlist</a>
+        </div>
+        <p className="text-stone-deep">© 2026 Strata. Bringing the classics to life.</p>
       </footer>
     </main>
   );
 }
+
+const layers = [
+  {
+    icon: "🎙️",
+    tint: "#D4933A1A",
+    title: "Narration",
+    description:
+      "A clear, expressive read with distinct AI voices cast for each character — so dialogue is vivid and easy to follow.",
+  },
+  {
+    icon: "💡",
+    tint: "#B87A2A1A",
+    title: "Commentary",
+    description:
+      "Expert insight woven in every few minutes — context, themes, and history — so you always know what's happening and why it matters.",
+  },
+  {
+    icon: "🌫️",
+    tint: "#7A9E8A1A",
+    title: "Atmosphere",
+    description:
+      "Contextual soundscapes generated per scene. Hear the monastery bells, feel the tension fill the courtroom.",
+  },
+];
 
 const features = [
   {
