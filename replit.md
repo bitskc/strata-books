@@ -35,17 +35,18 @@ src/
       signup/page.tsx       - Sign up page (/app/signup)
       library/page.tsx      - Library (authenticated, /app/library) — shows all ready books
       account/page.tsx      - Account settings (/app/account)
-      books/[slug]/page.tsx - Book detail with episode list, Must Read badges, paywall
-      listen/[bookSlug]/[episodeSlug]/page.tsx - Episode player (full feature set)
+      library/[bookId]/page.tsx - Book detail (Episodes / Most Quoted / Notes & Highlights tabs, paywall)
+      library/[bookId]/episodes/[episodeId]/page.tsx - Episode player (canonical, full feature set)
     api/
       auth/
         signup/route.ts     - POST /api/auth/signup
         signin/route.ts     - POST /api/auth/signin
         signout/route.ts    - POST /api/auth/signout
         me/route.ts         - GET /api/auth/me
-      books/
-        route.ts            - GET /api/books (all ready books)
-        [slug]/route.ts     - GET /api/books/[slug] (book + episodes)
+      library/
+        [bookId]/route.ts   - GET /api/library/[bookId] (book + episodes, canonical)
+      account/
+        voice/route.ts      - GET/POST /api/account/voice (narration voice preference)
       progress/
         [episodeId]/route.ts - GET/POST /api/progress/[episodeId] (playback position)
       pipeline/
@@ -130,22 +131,26 @@ npm run db:studio  # Open Drizzle Studio
 
 See `docs/tasks/README.md` for full task index and build order.
 
-## Episode Player Features (Task #3)
+## Episode Player Features
 
-- `GET /api/books` — lists all ready books
-- `GET /api/books/[slug]` — book detail with episode list
-- `GET/POST /api/progress/[episodeId]` — saves/restores playback position
+There is a single canonical book + player flow under `/app/library/[bookId]`. (The earlier
+duplicate `/app/books/[slug]` + `/app/listen/...` tree and its `/api/books` route have been
+removed.)
+
+- `GET /api/library/[bookId]` — book detail with episode list
+- `GET/POST /api/progress` — saves/restores playback position (and sleep bookmark)
+- `GET/POST /api/account/voice` — narration voice preference (adam / rachel / bella)
 - `/app/library` — book grid with cover images, Must Read badges
-- `/app/books/[slug]` — episode list with mood icons, Must Read badges, free-tier paywall
-- `/app/listen/[bookSlug]/[episodeSlug]` — full episode player:
-  - Play/pause, skip ±10s, scrubable progress bar
-  - Speed control (0.65x – 2x; Focus Mode restricts to 1.25x/1.5x/1.75x)
+- `/app/library/[bookId]` — book detail: Episodes, Most Quoted, and Notes & Highlights tabs, free-tier paywall
+- `/app/library/[bookId]/episodes/[episodeId]` — canonical episode player:
+  - Play/pause, skip ±10/±30s, scrubable progress bar, keyboard shortcuts, media-session lock-screen controls
+  - Speed stepper (0.5x – 3x in 0.1x steps)
   - Abridgment selector (Full / Standard / Essentials / Highlights)
-  - Commentary toggle (shows AI commentary text panel)
-  - Voice picker (3 presets, saved to localStorage per book)
+  - Commentary panel (AI commentary text)
+  - Voice picker (adam / rachel / bella) — remembered per book in localStorage and saved to the account default via `/api/account/voice`
   - Focus Mode — minimal UI, auto-advances to next episode on completion
-  - Sleep Mode — configurable timer (15/30/45/60 min), black-screen overlay after 5s, saves sleep position, resume prompt on next visit
-  - Pro: dual-track atmosphere control (independent narration/atmosphere sliders, 8 atmosphere presets)
+  - Sleep Mode — configurable timer (15/30/45m + end-of-episode) with live countdown, black-screen overlay after 5s, saves sleep bookmark, resume prompt on next visit
+  - Pro: dual-track atmosphere control (independent narration/atmosphere sliders, Web Audio sync)
   - Free: single pre-mixed track
-  - Progress auto-saved to DB every 5s while playing, immediately on pause
-  - Episode navigation (prev/next), Up Next card
+  - Progress auto-saved to DB while playing and on pause
+  - Episode navigation (prev/next)

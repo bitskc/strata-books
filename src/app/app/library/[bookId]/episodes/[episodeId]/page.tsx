@@ -6,6 +6,12 @@ import { useParams, useRouter } from "next/navigation";
 import { formatTime, formatTimeClock } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
+import {
+  VOICE_OPTIONS,
+  getVoiceByKey,
+  DEFAULT_PREFERRED_VOICE,
+  type PreferredVoice,
+} from "@/lib/voice-options";
 
 interface EpisodeResponse {
   episode: {
@@ -78,7 +84,7 @@ const PLAYBACK_MODES: Array<{
 export default function EpisodePlayerPage() {
   const params = useParams<{ bookId: string; episodeId: string }>();
   const router = useRouter();
-  const { user, loading } = useSession();
+  const { user, loading, refresh } = useSession();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const atmosphereRef = useRef<HTMLAudioElement | null>(null);
   const lastSyncedPositionRef = useRef(0);
@@ -116,6 +122,12 @@ export default function EpisodePlayerPage() {
   const [savingHighlight, setSavingHighlight] = useState(false);
   const [quickHighlightMessage, setQuickHighlightMessage] = useState("");
   const [savingQuickHighlight, setSavingQuickHighlight] = useState(false);
+  const [selectedVoice, setSelectedVoice] = useState<PreferredVoice>(DEFAULT_PREFERRED_VOICE);
+  const [showVoicePicker, setShowVoicePicker] = useState(false);
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState("");
+  const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
+  const [sleepRemainingMs, setSleepRemainingMs] = useState<number | null>(null);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -383,6 +395,32 @@ export default function EpisodePlayerPage() {
     };
   }, []);
 
+  // Initialize the narration voice — per-book localStorage first, then account default
+  useEffect(() => {
+    if (!user || !params?.bookId) return;
+    const stored =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(`strata_voice_${params.bookId}`)
+        : null;
+    if (stored && VOICE_OPTIONS.some((v) => v.key === stored)) {
+      setSelectedVoice(stored as PreferredVoice);
+    } else {
+      setSelectedVoice(user.preferredVoice ?? DEFAULT_PREFERRED_VOICE);
+    }
+  }, [user, params?.bookId]);
+
+  // Live sleep-timer countdown — ticks while a timed sleep timer is armed
+  useEffect(() => {
+    if (sleepDeadline === null) {
+      setSleepRemainingMs(null);
+      return;
+    }
+    const tick = () => setSleepRemainingMs(Math.max(0, sleepDeadline - Date.now()));
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [sleepDeadline]);
+
   // Keyboard shortcuts — uses refs to avoid stale closures
   useEffect(() => {
     const INTERACTIVE = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"]);
@@ -510,12 +548,14 @@ export default function EpisodePlayerPage() {
 
     if (minutes === null) {
       setSleepTimerLabel(null);
+      setSleepDeadline(null);
       return;
     }
 
     if (minutes === 0) {
       // "End of episode" — pause when audio ends (already handled by onEnded)
       setSleepTimerLabel("End of episode");
+      setSleepDeadline(null);
       return;
     }
 
@@ -539,13 +579,46 @@ export default function EpisodePlayerPage() {
         });
       }
       setSleepTimerLabel(null);
+      setSleepDeadline(null);
     }, ms);
+    setSleepDeadline(Date.now() + ms);
     setSleepTimerLabel(`${minutes}m`);
   }
 
   // Keep a ref so timer callbacks can read latest data without stale closure
   const dataRef = useRef<EpisodeResponse | null>(null);
   useEffect(() => { dataRef.current = data; }, [data]);
+
+  async function handleVoiceSelect(voice: PreferredVoice) {
+    setSelectedVoice(voice);
+    setVoiceMessage("");
+    if (typeof window !== "undefined" && params?.bookId) {
+      window.localStorage.setItem(`strata_voice_${params.bookId}`, voice);
+    }
+    setVoiceSaving(true);
+    try {
+      const res = await fetch("/api/account/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferredVoice: voice }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || "Couldn't save your account default");
+      }
+      await refresh();
+      setVoiceMessage("Saved as your default.");
+    } catch (error) {
+      // Keep the local selection even if the account save fails, but say so
+      setVoiceMessage(
+        error instanceof Error
+          ? `Saved for this book. ${error.message}.`
+          : "Saved for this book; account default not updated."
+      );
+    } finally {
+      setVoiceSaving(false);
+    }
+  }
 
   function toggleFocusMode() {
     const entering = !isFocusMode;
@@ -732,8 +805,8 @@ export default function EpisodePlayerPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-[#111010] flex items-center justify-center">
+        <div className="text-[#9E968C] text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -741,37 +814,37 @@ export default function EpisodePlayerPage() {
   if (!user) return null;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-[#111010] text-[#EDE8E0]">
       <AppNav active="library" />
       <main className="max-w-5xl mx-auto px-4 py-6 md:px-6 md:py-12 pb-safe">
         <Link
           href={`/app/library/${params.bookId}`}
-          className="text-sm text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+          className="text-sm text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
         >
           ← Back to book
         </Link>
 
         {pageLoading ? (
           <div className="mt-8 space-y-4 animate-pulse">
-            <div className="h-10 w-2/3 bg-[#2C1810] rounded" />
-            <div className="h-6 w-1/3 bg-[#2C1810] rounded" />
-            <div className="h-32 bg-[#15100C] rounded" />
+            <div className="h-10 w-2/3 bg-[#2F2B27] rounded" />
+            <div className="h-6 w-1/3 bg-[#2F2B27] rounded" />
+            <div className="h-32 bg-[#111010] rounded" />
           </div>
         ) : pageError || !data ? (
-          <div className="mt-8 bg-[#1A1410] border border-red-400/20 rounded-lg p-8 text-center">
+          <div className="mt-8 bg-[#1C1917] border border-red-400/20 rounded-lg p-8 text-center">
             <h1 className="text-2xl font-serif font-semibold mb-3">Couldn&apos;t load this episode</h1>
             <p className="text-red-300 text-sm">{pageError || "Unknown error"}</p>
           </div>
         ) : (
           <>
             <header className="mt-8 mb-8">
-              <p className="text-sm text-[#C9A84C] font-medium uppercase tracking-widest">
+              <p className="text-sm text-[#D4933A] font-medium uppercase tracking-widest">
                 {data.episode.bookTitle}
               </p>
               <h1 className="text-2xl md:text-4xl font-serif font-bold mt-3">
                 Episode {data.episode.episodeNumber}: {data.episode.title}
               </h1>
-              <p className="text-[#8B7D6B] mt-3">
+              <p className="text-[#9E968C] mt-3">
                 {data.episode.chapterRef || data.episode.bookAuthor}
                 {data.episode.sceneMood ? ` • ${data.episode.sceneMood}` : ""}
                 {data.episode.durationSeconds
@@ -780,7 +853,7 @@ export default function EpisodePlayerPage() {
               </p>
               {data.episode.mustRead && (
                 <div className="mt-4">
-                  <span className="inline-flex items-center rounded-full border border-[#C9A84C]/20 bg-[#C9A84C]/10 px-3 py-1 text-xs uppercase tracking-widest text-[#C9A84C]">
+                  <span className="inline-flex items-center rounded-full border border-[#D4933A]/20 bg-[#D4933A]/10 px-3 py-1 text-xs uppercase tracking-widest text-[#D4933A]">
                     Must Read scene
                   </span>
                 </div>
@@ -789,8 +862,8 @@ export default function EpisodePlayerPage() {
 
             {/* Sleep position banner */}
             {showSleepPrompt && data.progress?.sleepPosition ? (
-              <div className="mb-6 bg-[#1A1410] border border-[#C9A84C]/30 rounded-lg px-5 py-4 flex flex-wrap items-center gap-4">
-                <p className="flex-1 text-sm text-[#F5F0E8] min-w-0">
+              <div className="mb-6 bg-[#1C1917] border border-[#D4933A]/30 rounded-lg px-5 py-4 flex flex-wrap items-center gap-4">
+                <p className="flex-1 text-sm text-[#EDE8E0] min-w-0">
                   ☽ You fell asleep at{" "}
                   <strong>{formatTime(data.progress.sleepPosition)}</strong> — want to back up a few minutes?
                 </p>
@@ -798,14 +871,14 @@ export default function EpisodePlayerPage() {
                   <button
                     type="button"
                     onClick={() => { void handleSleepPrompt("backup"); }}
-                    className="text-xs bg-[#C9A84C] text-[#0F0B08] font-semibold px-3 py-1.5 rounded hover:bg-[#A88B3A] transition-colors"
+                    className="text-xs bg-[#D4933A] text-[#111010] font-semibold px-3 py-1.5 rounded hover:bg-[#F0B86A] transition-colors"
                   >
                     Back up 5 min
                   </button>
                   <button
                     type="button"
                     onClick={() => { void handleSleepPrompt("here"); }}
-                    className="text-xs bg-[#2C1810] text-[#F5F0E8] px-3 py-1.5 rounded hover:bg-[#3C2820] transition-colors"
+                    className="text-xs bg-[#2F2B27] text-[#EDE8E0] px-3 py-1.5 rounded hover:bg-[#302C29] transition-colors"
                   >
                     Resume from here
                   </button>
@@ -813,7 +886,7 @@ export default function EpisodePlayerPage() {
                     type="button"
                     onClick={() => setShowSleepPrompt(false)}
                     aria-label="Dismiss sleep prompt"
-                    className="text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors leading-none"
+                    className="text-[#9E968C] hover:text-[#EDE8E0] transition-colors leading-none"
                   >
                     ✕
                   </button>
@@ -821,7 +894,7 @@ export default function EpisodePlayerPage() {
               </div>
             ) : null}
 
-            <section className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6 mb-8">
+            <section className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6 mb-8">
               {activeAudioUrl ? (
                 <>
                   {!isFocusMode && !isSleepMode && (
@@ -837,21 +910,21 @@ export default function EpisodePlayerPage() {
                           onClick={() => handlePlaybackModeChange(mode.key)}
                           className={`rounded-lg border px-4 py-3 text-left transition-colors ${
                             active
-                              ? "border-[#C9A84C] bg-[#C9A84C]/10"
-                              : "border-[#2C1810] bg-[#15100C] hover:border-[#8B7D6B]"
+                              ? "border-[#D4933A] bg-[#D4933A]/10"
+                              : "border-[#2F2B27] bg-[#111010] hover:border-[#9E968C]"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-[#F5F0E8]">{mode.label}</span>
+                            <span className="text-sm font-medium text-[#EDE8E0]">{mode.label}</span>
                             <span
                               className={`text-[10px] uppercase tracking-widest ${
-                                dedicatedAudioReady ? "text-[#7AA37A]" : "text-[#8B7D6B]"
+                                dedicatedAudioReady ? "text-[#7A9E8A]" : "text-[#9E968C]"
                               }`}
                             >
                               {dedicatedAudioReady ? "Audio" : "Text only"}
                             </span>
                           </div>
-                          <p className="mt-2 text-xs leading-5 text-[#8B7D6B]">
+                          <p className="mt-2 text-xs leading-5 text-[#9E968C]">
                             {mode.description}
                           </p>
                         </button>
@@ -910,16 +983,16 @@ export default function EpisodePlayerPage() {
                   <div className="space-y-4">
                     {/* Must Read episode indicator */}
                     {data.episode.mustRead && (
-                      <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#C9A84C]/10 border border-[#C9A84C]/20">
-                        <span className="h-2 w-2 rounded-full bg-[#C9A84C] animate-pulse shrink-0" />
-                        <span className="text-xs text-[#C9A84C] uppercase tracking-widest">
+                      <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#D4933A]/10 border border-[#D4933A]/20">
+                        <span className="h-2 w-2 rounded-full bg-[#D4933A] animate-pulse shrink-0" />
+                        <span className="text-xs text-[#D4933A] uppercase tracking-widest">
                           Must Read episode — landmark scene
                         </span>
                       </div>
                     )}
 
                     {/* Progress bar — larger touch target on mobile */}
-                    <div className="flex items-center gap-3 text-xs text-[#8B7D6B]">
+                    <div className="flex items-center gap-3 text-xs text-[#9E968C]">
                       <span className="tabular-nums w-10 text-right">{formatTimeClock(currentTime)}</span>
                       <div className="relative flex-1">
                         <input
@@ -933,14 +1006,14 @@ export default function EpisodePlayerPage() {
                             if (audio) audio.currentTime = Number(e.target.value);
                           }}
                           aria-label="Seek"
-                          className="w-full h-2 cursor-pointer accent-[#C9A84C]"
+                          className="w-full h-2 cursor-pointer accent-[#D4933A]"
                         />
                         {/* Must Read marker — pulsing amber dot at the start of the track */}
                         {data.episode.mustRead && (
                           <span
                             aria-hidden
                             title="Must Read episode"
-                            className="absolute top-1/2 left-0 -translate-y-1/2 h-3 w-3 rounded-full bg-[#C9A84C] animate-pulse ring-2 ring-[#C9A84C]/30 pointer-events-none z-10"
+                            className="absolute top-1/2 left-0 -translate-y-1/2 h-3 w-3 rounded-full bg-[#D4933A] animate-pulse ring-2 ring-[#D4933A]/30 pointer-events-none z-10"
                           />
                         )}
                       </div>
@@ -956,7 +1029,7 @@ export default function EpisodePlayerPage() {
                         type="button"
                         onClick={() => skip(-30)}
                         aria-label="Skip back 30 seconds"
-                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0] hover:border-[#9E968C] transition-colors text-xs font-mono"
                       >
                         −30
                       </button>
@@ -966,7 +1039,7 @@ export default function EpisodePlayerPage() {
                         type="button"
                         onClick={() => skip(-10)}
                         aria-label="Skip back 10 seconds"
-                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
+                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0] hover:border-[#9E968C] transition-colors text-sm md:text-xs font-mono"
                       >
                         −10
                       </button>
@@ -976,7 +1049,7 @@ export default function EpisodePlayerPage() {
                         type="button"
                         onClick={togglePlay}
                         aria-label={isBuffering ? "Buffering…" : isPlaying ? "Pause" : "Play"}
-                        className="flex items-center justify-center w-16 h-16 md:w-11 md:h-11 rounded-full bg-[#C9A84C] text-[#0F0B08] hover:bg-[#A88B3A] transition-colors font-bold text-2xl md:text-lg"
+                        className="flex items-center justify-center w-16 h-16 md:w-11 md:h-11 rounded-full bg-[#D4933A] text-[#111010] hover:bg-[#F0B86A] transition-colors font-bold text-2xl md:text-lg"
                       >
                         {isBuffering ? "⏳" : isPlaying ? "⏸" : "▶"}
                       </button>
@@ -986,7 +1059,7 @@ export default function EpisodePlayerPage() {
                         type="button"
                         onClick={() => skip(10)}
                         aria-label="Skip forward 10 seconds"
-                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-sm md:text-xs font-mono"
+                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0] hover:border-[#9E968C] transition-colors text-sm md:text-xs font-mono"
                       >
                         +10
                       </button>
@@ -996,7 +1069,7 @@ export default function EpisodePlayerPage() {
                         type="button"
                         onClick={() => skip(30)}
                         aria-label="Skip forward 30 seconds"
-                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors text-xs font-mono"
+                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0] hover:border-[#9E968C] transition-colors text-xs font-mono"
                       >
                         +30
                       </button>
@@ -1006,13 +1079,13 @@ export default function EpisodePlayerPage() {
                     <div className="flex flex-wrap items-center justify-center md:justify-between gap-x-4 gap-y-3">
                       {/* Speed stepper — 0.1× increments */}
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-[#8B7D6B]">Speed</span>
+                        <span className="text-xs text-[#9E968C]">Speed</span>
                         <button
                           type="button"
                           onClick={() => changePlaybackRate(playbackRate - 0.1)}
                           disabled={playbackRate <= 0.5}
                           aria-label="Decrease speed"
-                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#8B7D6B] hover:text-[#F5F0E8] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#9E968C] hover:text-[#EDE8E0] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           −
                         </button>
@@ -1021,7 +1094,7 @@ export default function EpisodePlayerPage() {
                           onClick={() => changePlaybackRate(1)}
                           title="Reset to 1×"
                           aria-label={`Current speed: ${playbackRate.toFixed(1)}×. Click to reset to 1×`}
-                          className="min-w-[52px] min-h-[36px] md:min-h-0 text-xs px-2 py-1 rounded font-semibold text-[#C9A84C] hover:text-[#F5F0E8] transition-colors tabular-nums"
+                          className="min-w-[52px] min-h-[36px] md:min-h-0 text-xs px-2 py-1 rounded font-semibold text-[#D4933A] hover:text-[#EDE8E0] transition-colors tabular-nums"
                         >
                           {playbackRate.toFixed(1)}×
                         </button>
@@ -1030,7 +1103,7 @@ export default function EpisodePlayerPage() {
                           onClick={() => changePlaybackRate(playbackRate + 0.1)}
                           disabled={playbackRate >= 3.0}
                           aria-label="Increase speed"
-                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#8B7D6B] hover:text-[#F5F0E8] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-[#9E968C] hover:text-[#EDE8E0] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           +
                         </button>
@@ -1038,7 +1111,7 @@ export default function EpisodePlayerPage() {
 
                       {/* Sleep timer */}
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-[#8B7D6B]">Sleep</span>
+                        <span className="text-xs text-[#9E968C]">Sleep</span>
                         {([15, 30, 45, 0] as const).map((min) => {
                           const label = min === 0 ? "End" : `${min}m`;
                           const active = sleepTimerLabel === (min === 0 ? "End of episode" : `${min}m`);
@@ -1051,19 +1124,23 @@ export default function EpisodePlayerPage() {
                               aria-pressed={active}
                               className={`min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 text-xs px-2 py-1.5 md:py-1 rounded transition-colors ${
                                 active
-                                  ? "bg-[#C9A84C]/20 text-[#C9A84C] border border-[#C9A84C]/40"
-                                  : "text-[#8B7D6B] hover:text-[#F5F0E8]"
+                                  ? "bg-[#D4933A]/20 text-[#D4933A] border border-[#D4933A]/40"
+                                  : "text-[#9E968C] hover:text-[#EDE8E0]"
                               }`}
                             >
                               {label}
                             </button>
                           );
                         })}
-                        {sleepTimerLabel && (
-                          <span className="text-[10px] text-[#C9A84C] uppercase tracking-widest">
-                            {sleepTimerLabel} set
+                        {sleepRemainingMs !== null ? (
+                          <span className="text-[10px] text-[#D4933A] uppercase tracking-widest tabular-nums">
+                            {formatTimeClock(Math.ceil(sleepRemainingMs / 1000))} left
                           </span>
-                        )}
+                        ) : sleepTimerLabel === "End of episode" ? (
+                          <span className="text-[10px] text-[#D4933A] uppercase tracking-widest">
+                            Ends with episode
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Focus / Sleep mode toggles */}
@@ -1075,8 +1152,8 @@ export default function EpisodePlayerPage() {
                           aria-label="Toggle Focus mode"
                           className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
                             isFocusMode
-                              ? "bg-[#C9A84C]/20 text-[#C9A84C] border-[#C9A84C]/40"
-                              : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
+                              ? "bg-[#D4933A]/20 text-[#D4933A] border-[#D4933A]/40"
+                              : "text-[#9E968C] border-[#2F2B27] hover:text-[#EDE8E0]"
                           }`}
                         >
                           ◎ Focus
@@ -1088,11 +1165,28 @@ export default function EpisodePlayerPage() {
                           aria-label="Toggle Sleep mode"
                           className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
                             isSleepMode
-                              ? "bg-[#8B7D6B]/20 text-[#8B7D6B] border-[#8B7D6B]/40"
-                              : "text-[#8B7D6B] border-[#2C1810] hover:text-[#F5F0E8]"
+                              ? "bg-[#9E968C]/20 text-[#9E968C] border-[#9E968C]/40"
+                              : "text-[#9E968C] border-[#2F2B27] hover:text-[#EDE8E0]"
                           }`}
                         >
                           ☽ Sleep
+                        </button>
+                      </div>
+
+                      {/* Voice picker toggle */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowVoicePicker((v) => !v)}
+                          aria-pressed={showVoicePicker}
+                          aria-label="Choose narration voice"
+                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
+                            showVoicePicker
+                              ? "bg-[#D4933A]/20 text-[#D4933A] border-[#D4933A]/40"
+                              : "text-[#9E968C] border-[#2F2B27] hover:text-[#EDE8E0]"
+                          }`}
+                        >
+                          🎙 {getVoiceByKey(selectedVoice).label}
                         </button>
                       </div>
 
@@ -1104,26 +1198,62 @@ export default function EpisodePlayerPage() {
                             onClick={() => { void saveQuickHighlight(); }}
                             disabled={savingQuickHighlight}
                             aria-label="Highlight current position"
-                            className="min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border border-[#2C1810] text-[#8B7D6B] hover:text-[#F5F0E8] hover:border-[#8B7D6B] transition-colors disabled:opacity-40"
+                            className="min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0] hover:border-[#9E968C] transition-colors disabled:opacity-40"
                           >
                             {savingQuickHighlight ? "…" : "★ Highlight"}
                           </button>
                           {quickHighlightMessage && (
-                            <span className="text-[10px] text-[#C9A84C] uppercase tracking-widest">
+                            <span className="text-[10px] text-[#D4933A] uppercase tracking-widest">
                               {quickHighlightMessage}
                             </span>
                           )}
                         </div>
                       )}
                     </div>
+
+                    {/* Voice picker panel */}
+                    {showVoicePicker && (
+                      <div className="rounded-lg border border-[#2F2B27] bg-[#111010] p-4">
+                        <p className="text-xs text-[#9E968C] uppercase tracking-widest mb-3 font-medium">
+                          Narration voice
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {VOICE_OPTIONS.map((voice) => {
+                            const active = selectedVoice === voice.key;
+                            return (
+                              <button
+                                key={voice.key}
+                                type="button"
+                                onClick={() => { void handleVoiceSelect(voice.key); }}
+                                disabled={voiceSaving}
+                                aria-pressed={active}
+                                className={`rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-60 ${
+                                  active
+                                    ? "border-[#D4933A] bg-[#D4933A]/10"
+                                    : "border-[#2F2B27] bg-[#1C1917] hover:border-[#9E968C]"
+                                }`}
+                              >
+                                <span className={`block text-sm font-medium ${active ? "text-[#D4933A]" : "text-[#EDE8E0]"}`}>
+                                  {voice.label}{active ? " ✓" : ""}
+                                </span>
+                                <span className="block text-xs text-[#9E968C] mt-0.5">{voice.subtitle}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] text-[#9E968C] mt-3">
+                          {voiceMessage || "Saved for this book and as your default. Applies to newly generated narration."}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Mode active banner */}
                   {(isFocusMode || isSleepMode) && (
                     <div className={`mt-3 px-4 py-2 rounded text-xs flex items-center justify-between gap-3 ${
                       isFocusMode
-                        ? "bg-[#C9A84C]/10 text-[#C9A84C] border border-[#C9A84C]/20"
-                        : "bg-[#8B7D6B]/10 text-[#8B7D6B] border border-[#8B7D6B]/20"
+                        ? "bg-[#D4933A]/10 text-[#D4933A] border border-[#D4933A]/20"
+                        : "bg-[#9E968C]/10 text-[#9E968C] border border-[#9E968C]/20"
                     }`}>
                       <span>
                         {isFocusMode
@@ -1141,23 +1271,23 @@ export default function EpisodePlayerPage() {
                   )}
 
                   <div className="flex items-center justify-between gap-3 mt-4 text-sm">
-                    <span className="text-[#8B7D6B]">
+                    <span className="text-[#9E968C]">
                       {data.progress?.completed
                         ? "Completed"
                         : data.progress?.positionSeconds
                         ? `Resume point: ${formatTime(data.progress.positionSeconds)}`
                         : "Fresh start"}
                     </span>
-                    <span className="text-[#8B7D6B]">
+                    <span className="text-[#9E968C]">
                       {syncing ? "Saving progress…" : "Progress sync ready"}
                     </span>
                   </div>
 
                   {/* Dual-track volume sliders (Pro) */}
                   {isDualTrack && (
-                    <div className="mt-4 pt-4 border-t border-[#2C1810] grid grid-cols-2 gap-4">
+                    <div className="mt-4 pt-4 border-t border-[#2F2B27] grid grid-cols-2 gap-4">
                       <div className="flex flex-col gap-1.5">
-                        <label htmlFor="narration-vol" className="text-xs text-[#8B7D6B]">
+                        <label htmlFor="narration-vol" className="text-xs text-[#9E968C]">
                           Narration
                         </label>
                         <input
@@ -1169,14 +1299,14 @@ export default function EpisodePlayerPage() {
                           value={narrationVolume}
                           onChange={(e) => setNarrationVolume(Number(e.target.value))}
                           aria-label="Narration volume"
-                          className="w-full h-1.5 accent-[#C9A84C] cursor-pointer"
+                          className="w-full h-1.5 accent-[#D4933A] cursor-pointer"
                         />
-                        <span className="text-[10px] text-[#8B7D6B] tabular-nums">
+                        <span className="text-[10px] text-[#9E968C] tabular-nums">
                           {Math.round(narrationVolume * 100)}%
                         </span>
                       </div>
                       <div className="flex flex-col gap-1.5">
-                        <label htmlFor="atmosphere-vol" className="text-xs text-[#8B7D6B]">
+                        <label htmlFor="atmosphere-vol" className="text-xs text-[#9E968C]">
                           Atmosphere
                         </label>
                         <input
@@ -1188,9 +1318,9 @@ export default function EpisodePlayerPage() {
                           value={atmosphereVolume}
                           onChange={(e) => setAtmosphereVolume(Number(e.target.value))}
                           aria-label="Atmosphere volume"
-                          className="w-full h-1.5 accent-[#C9A84C] cursor-pointer"
+                          className="w-full h-1.5 accent-[#D4933A] cursor-pointer"
                         />
-                        <span className="text-[10px] text-[#8B7D6B] tabular-nums">
+                        <span className="text-[10px] text-[#9E968C] tabular-nums">
                           {Math.round(atmosphereVolume * 100)}%
                         </span>
                       </div>
@@ -1198,52 +1328,52 @@ export default function EpisodePlayerPage() {
                   )}
 
                   {playbackMessage && (
-                    <p className="mt-3 text-xs text-[#8B7D6B]">{playbackMessage}</p>
+                    <p className="mt-3 text-xs text-[#9E968C]">{playbackMessage}</p>
                   )}
                 </>
               ) : (
-                <p className="text-sm text-[#8B7D6B]">
+                <p className="text-sm text-[#9E968C]">
                   Audio is not ready for this episode yet.
                 </p>
               )}
             </section>
 
             <section className="grid grid-cols-1 lg:grid-cols-[2fr,1fr] gap-8">
-              <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+              <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                 <div className="flex items-center justify-between gap-4 mb-5">
                   <div>
                     <h2 className="text-xl font-serif font-semibold">Transcript</h2>
-                    <p className="mt-1 text-xs uppercase tracking-widest text-[#8B7D6B]">
+                    <p className="mt-1 text-xs uppercase tracking-widest text-[#9E968C]">
                       {isFocusMode ? "Focus" : isSleepMode ? "Sleep" : PLAYBACK_MODES.find((mode) => mode.key === playbackMode)?.label} mode
                     </p>
                   </div>
                 </div>
 
-                <div className="text-sm leading-7 text-[#D7CCBF] whitespace-pre-wrap">
+                <div className="text-sm leading-7 text-[#EDE8E0] whitespace-pre-wrap">
                   {transcript || "Transcript not available yet."}
                 </div>
               </div>
 
               {!isFocusMode && !isSleepMode && (
               <aside className="space-y-6">
-                <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                   <h2 className="text-xl font-serif font-semibold mb-4">Commentary</h2>
-                  <p className="text-sm leading-7 text-[#8B7D6B] whitespace-pre-wrap">
+                  <p className="text-sm leading-7 text-[#9E968C] whitespace-pre-wrap">
                     {data.episode.commentary || "Commentary is still being generated for this episode."}
                   </p>
                 </div>
 
                 {data.episode.mostQuotedPassages.length > 0 && (
-                  <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                     <h2 className="text-xl font-serif font-semibold mb-4">Most quoted</h2>
                     <div className="space-y-4">
                       {data.episode.mostQuotedPassages.map((passage) => (
                         <blockquote
                           key={passage}
-                          className="border-l-2 border-[#C9A84C]/40 pl-4"
+                          className="border-l-2 border-[#D4933A]/40 pl-4"
                         >
-                          <p className="text-sm leading-7 text-[#D7CCBF]">&ldquo;{passage}&rdquo;</p>
-                          <footer className="mt-2 text-[11px] uppercase tracking-widest text-[#8B7D6B]">
+                          <p className="text-sm leading-7 text-[#EDE8E0]">&ldquo;{passage}&rdquo;</p>
+                          <footer className="mt-2 text-[11px] uppercase tracking-widest text-[#9E968C]">
                             {data.episode.bookAuthor} • Episode {data.episode.episodeNumber}
                           </footer>
                         </blockquote>
@@ -1252,18 +1382,18 @@ export default function EpisodePlayerPage() {
                   </div>
                 )}
 
-                <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                   <h2 className="text-xl font-serif font-semibold mb-4">Navigation</h2>
                   <div className="grid grid-cols-2 gap-3">
                     {data.navigation.previousEpisodeId ? (
                       <Link
                         href={`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`}
-                        className="text-center bg-[#2C1810] text-[#F5F0E8] text-sm font-medium px-4 py-3 rounded hover:border-[#C9A84C] transition-colors"
+                        className="text-center bg-[#2F2B27] text-[#EDE8E0] text-sm font-medium px-4 py-3 rounded hover:border-[#D4933A] transition-colors"
                       >
                         Previous
                       </Link>
                     ) : (
-                      <span className="text-center bg-[#15100C] text-[#6F665D] text-sm font-medium px-4 py-3 rounded">
+                      <span className="text-center bg-[#111010] text-[#5A534C] text-sm font-medium px-4 py-3 rounded">
                         Previous
                       </span>
                     )}
@@ -1271,12 +1401,12 @@ export default function EpisodePlayerPage() {
                     {data.navigation.nextEpisodeId ? (
                       <Link
                         href={`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`}
-                        className="text-center bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-3 rounded hover:bg-[#A88B3A] transition-colors"
+                        className="text-center bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-3 rounded hover:bg-[#F0B86A] transition-colors"
                       >
                         Next
                       </Link>
                     ) : (
-                      <span className="text-center bg-[#15100C] text-[#6F665D] text-sm font-medium px-4 py-3 rounded">
+                      <span className="text-center bg-[#111010] text-[#5A534C] text-sm font-medium px-4 py-3 rounded">
                         Next
                       </span>
                     )}
@@ -1284,10 +1414,10 @@ export default function EpisodePlayerPage() {
                 </div>
 
                 {user.tier === "pro" && (
-                  <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                     <div className="flex items-center justify-between gap-3 mb-4">
                       <h2 className="text-xl font-serif font-semibold">Quick note</h2>
-                      <Link href="/app/notes" className="text-sm text-[#C9A84C] hover:underline">
+                      <Link href="/app/notes" className="text-sm text-[#D4933A] hover:underline">
                         View all
                       </Link>
                     </div>
@@ -1296,11 +1426,11 @@ export default function EpisodePlayerPage() {
                       value={noteText}
                       onChange={(event) => setNoteText(event.target.value)}
                       placeholder="Capture the idea, quote, or question worth revisiting..."
-                      className="w-full min-h-28 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+                      className="w-full min-h-28 bg-[#111010] border border-[#2F2B27] rounded px-4 py-3 text-sm text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A]"
                     />
 
                     <div className="flex items-center justify-between gap-3 mt-4">
-                      <span className="text-xs text-[#8B7D6B]">
+                      <span className="text-xs text-[#9E968C]">
                         Saves at the current playback position.
                       </span>
                       <button
@@ -1309,25 +1439,25 @@ export default function EpisodePlayerPage() {
                           void saveNote();
                         }}
                         disabled={savingNote || !noteText.trim()}
-                        className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {savingNote ? "Saving…" : "Save note"}
                       </button>
                     </div>
 
                     {notesMessage && (
-                      <p className="text-sm text-[#8B7D6B] mt-3">{notesMessage}</p>
+                      <p className="text-sm text-[#9E968C] mt-3">{notesMessage}</p>
                     )}
                   </div>
                 )}
 
                 {user.tier === "pro" && (
-                  <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-6">
+                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6">
                     <div className="flex items-center justify-between gap-3 mb-4">
                       <h2 className="text-xl font-serif font-semibold">Quick highlight</h2>
                       <Link
                         href="/app/highlights"
-                        className="text-sm text-[#C9A84C] hover:underline"
+                        className="text-sm text-[#D4933A] hover:underline"
                       >
                         View all
                       </Link>
@@ -1337,18 +1467,18 @@ export default function EpisodePlayerPage() {
                       value={highlightText}
                       onChange={(event) => setHighlightText(event.target.value)}
                       placeholder="Paste the exact line or passage you want to keep..."
-                      className="w-full min-h-24 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+                      className="w-full min-h-24 bg-[#111010] border border-[#2F2B27] rounded px-4 py-3 text-sm text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A]"
                     />
 
                     <textarea
                       value={highlightAnnotation}
                       onChange={(event) => setHighlightAnnotation(event.target.value)}
                       placeholder="Optional note: why this matters to you"
-                      className="mt-3 w-full min-h-20 bg-[#15100C] border border-[#2C1810] rounded px-4 py-3 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+                      className="mt-3 w-full min-h-20 bg-[#111010] border border-[#2F2B27] rounded px-4 py-3 text-sm text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A]"
                     />
 
                     <div className="flex items-center justify-between gap-3 mt-4">
-                      <span className="text-xs text-[#8B7D6B]">
+                      <span className="text-xs text-[#9E968C]">
                         Saved with current playback timestamp.
                       </span>
                       <button
@@ -1357,14 +1487,14 @@ export default function EpisodePlayerPage() {
                           void saveHighlight();
                         }}
                         disabled={savingHighlight || !highlightText.trim()}
-                        className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {savingHighlight ? "Saving..." : "Save highlight"}
                       </button>
                     </div>
 
                     {highlightMessage && (
-                      <p className="text-sm text-[#8B7D6B] mt-3">{highlightMessage}</p>
+                      <p className="text-sm text-[#9E968C] mt-3">{highlightMessage}</p>
                     )}
                   </div>
                 )}
