@@ -1,1 +1,2 @@
 - [Supabase packages blocked on Replit](supabase-replit-blocker.md) — @supabase/ssr and @supabase/supabase-js cannot be installed (protobufjs blocked by Replit firewall); use custom JWT auth instead.
+- [Live DB drifts behind shared/schema.ts](db-schema-drift.md) — runtime "column does not exist" 500s (signin/signup) mean the live Postgres lags the Drizzle schema; sync via db:push or surgical ALTER.
