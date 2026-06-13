@@ -29,6 +29,9 @@ fi
 rm -f "$install_log"
 
 echo "[post-merge] Pushing Drizzle schema to the database…"
-npm run db:push -- --force
+if ! npm run db:push -- --force; then
+  echo "[post-merge] ERROR: drizzle db:push failed." >&2
+  exit 1
+fi
 
 echo "[post-merge] Done."
