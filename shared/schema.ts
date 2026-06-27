@@ -56,6 +56,9 @@ export const books = pgTable("books", {
   gutenbergId: varchar("gutenberg_id", { length: 50 }),
   description: text("description"),
   coverImageUrl: text("cover_image_url"),
+  // Curated grouping for cross-app surfacing (e.g. "early-church" for the
+  // Haven integration). Null = ungrouped standalone book.
+  collection: varchar("collection", { length: 100 }),
   rawText: text("raw_text"),
   processingStage: varchar("processing_stage", { length: 100 }),
   status: varchar("status", { length: 50 }).notNull().default("processing"),
