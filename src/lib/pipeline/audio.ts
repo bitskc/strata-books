@@ -11,13 +11,15 @@ import path from "path";
 import fs from "fs";
 import os from "os";
 import { uploadAudioFile } from "@/lib/storage";
+import { materializeToTempFile } from "@/lib/storage/materialize";
 
 /**
  * Mix narration and atmosphere audio files into a pre-mixed full episode file.
  * The atmosphere is looped if shorter than the narration, at 15% volume.
  *
- * Accepts Supabase Storage public URLs or local absolute paths for inputs.
- * Returns the Supabase Storage public URL of the mixed file.
+ * Inputs are storage keys/paths (or external URLs); they are materialized to
+ * local temp files so FFmpeg can read them regardless of storage driver.
+ * Returns the storage object key of the mixed file.
  */
 export async function mixEpisodeAudio(
   narrationUrl: string,
@@ -29,11 +31,14 @@ export async function mixEpisodeAudio(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "strata-mix-"));
   const outputPath = path.join(tmpDir, "full.mp3");
 
+  const narration = await materializeToTempFile(narrationUrl);
+  const atmosphere = await materializeToTempFile(atmosphereUrl);
+
   try {
     await new Promise<void>((resolve, reject) => {
       ffmpeg()
-        .input(narrationUrl)
-        .input(atmosphereUrl)
+        .input(narration.path)
+        .input(atmosphere.path)
         .complexFilter([
           // Loop atmosphere to match narration length, then reduce volume
           `[1:a]aloop=loop=-1:size=2e+09[looped]`,
@@ -48,11 +53,14 @@ export async function mixEpisodeAudio(
         .run();
     });
 
-    // Upload to Supabase Storage (uploadAudioFile deletes the local file after upload)
-    const publicUrl = await uploadAudioFile(outputPath, bookId, episodeId, "full.mp3");
+    // Upload to storage (uploadAudioFile deletes the local file after upload)
+    // and return the durable object key.
+    const key = await uploadAudioFile(outputPath, bookId, episodeId, "full.mp3");
 
-    return publicUrl;
+    return key;
   } finally {
+    narration.cleanup();
+    atmosphere.cleanup();
     // Always clean up temp dir, even on ffmpeg or upload failure
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -64,15 +72,20 @@ export async function mixEpisodeAudio(
 
 /**
  * Get the duration of an audio file in seconds using ffprobe.
- * Accepts a URL (Supabase Storage) or local absolute path.
+ * Accepts a storage key/path or external URL; materializes as needed.
  */
 export async function getAudioDuration(audioSource: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(audioSource, (err, metadata) => {
-      if (err) return reject(err);
-      resolve(Math.round(metadata.format.duration || 0));
+  const materialized = await materializeToTempFile(audioSource);
+  try {
+    return await new Promise<number>((resolve, reject) => {
+      ffmpeg.ffprobe(materialized.path, (err, metadata) => {
+        if (err) return reject(err);
+        resolve(Math.round(metadata.format.duration || 0));
+      });
     });
-  });
+  } finally {
+    materialized.cleanup();
+  }
 }
 
 /**

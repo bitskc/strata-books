@@ -37,3 +37,6 @@ supabase/.temp/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local object storage (dev audio; durable storage uses Supabase/R2 in prod)
+.storage/

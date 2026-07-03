@@ -15,6 +15,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { uploadVideoBuffer } from "@/lib/storage";
+import { materializeToTempFile } from "@/lib/storage/materialize";
 
 export interface VideoShortInput {
   /** URL or local path to the background image (9:16 recommended) */
@@ -79,6 +80,8 @@ export async function generateVideoShort(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "strata-video-"));
   const outputPath = path.join(tmpDir, `short-ep${input.episodeNumber}.mp4`);
 
+  const audio = await materializeToTempFile(input.audioUrl);
+
   try {
     const wrappedQuote = wrapText(input.overlayText.slice(0, 200), 30);
     const escapedQuote = escapeDrawtext(wrappedQuote);
@@ -90,7 +93,7 @@ export async function generateVideoShort(
       ffmpeg()
         .input(input.backgroundImageUrl)
         .inputOptions(["-loop 1"])
-        .input(input.audioUrl)
+        .input(audio.path)
         .complexFilter([
           // Scale image to 1080x1920 (9:16), add slight Ken Burns zoom
           "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0005,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1500:s=1080x1920:fps=30[bg]",
@@ -130,6 +133,7 @@ export async function generateVideoShort(
 
     return videoUrl;
   } finally {
+    audio.cleanup();
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {

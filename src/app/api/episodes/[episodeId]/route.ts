@@ -4,7 +4,18 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { books, episodes, userProgress } from "../../../../../shared/schema";
 import { parseMostQuotedPassages } from "@/lib/quotes";
-import { getProfileIdFromSession } from "@/lib/user-profile";
+import { getProfileFromSession } from "@/lib/user-profile";
+import { canAccessEpisode } from "@/lib/episode-access";
+
+/** Build a tier-checked stream URL for a variant if the episode has that audio. */
+function audioStreamUrl(
+  episodeId: number,
+  stored: string | null,
+  variant: string
+): string | null {
+  if (!stored || stored.trim() === "") return null;
+  return `/api/episodes/${episodeId}/audio?variant=${variant}`;
+}
 
 export async function GET(
   _req: NextRequest,
@@ -20,10 +31,11 @@ export async function GET(
     return NextResponse.json({ error: "Invalid episodeId" }, { status: 400 });
   }
 
-  const profileId = await getProfileIdFromSession(session);
-  if (profileId === null) {
+  const profile = await getProfileFromSession(session);
+  if (!profile) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
+  const profileId = profile.id;
 
   const [episode] = await db
     .select({
@@ -73,9 +85,8 @@ export async function GET(
       { status: 404 }
     );
   }
-  const canAccess = session.tier === "pro" || episodeIndex < 3;
-
-  if (!canAccess) {
+  // Entitlement read from the DB tier, not the (30-day) JWT.
+  if (!canAccessEpisode(episodeIndex, profile.tier)) {
     return NextResponse.json(
       { error: "This episode requires Pro", requiresUpgrade: true },
       { status: 403 }
@@ -107,6 +118,14 @@ export async function GET(
   return NextResponse.json({
     episode: {
       ...episode,
+      // Serve audio only through the tier-checked stream endpoint — never the
+      // raw storage key/path.
+      audioUrlFull: audioStreamUrl(episodeId, episode.audioUrlFull, "full"),
+      audioUrlNarration: audioStreamUrl(episodeId, episode.audioUrlNarration, "narration"),
+      audioUrlAtmosphere: audioStreamUrl(episodeId, episode.audioUrlAtmosphere, "atmosphere"),
+      audioUrlStandard: audioStreamUrl(episodeId, episode.audioUrlStandard, "standard"),
+      audioUrlEssentials: audioStreamUrl(episodeId, episode.audioUrlEssentials, "essentials"),
+      audioUrlHighlights: audioStreamUrl(episodeId, episode.audioUrlHighlights, "highlights"),
       mostQuotedPassages: parseMostQuotedPassages(episode.mostQuotedPassages),
     },
     progress: progress ?? null,
@@ -114,6 +133,6 @@ export async function GET(
       previousEpisodeId: previousEpisode?.id ?? null,
       nextEpisodeId: nextEpisode?.id ?? null,
     },
-    tier: session.tier,
+    tier: profile.tier,
   });
 }

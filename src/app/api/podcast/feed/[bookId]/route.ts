@@ -15,8 +15,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { books, episodes } from "@shared/schema";
-import { eq, asc, inArray, and } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import { getSetting } from "@/lib/settings";
+import { FREE_PREVIEW_COUNT } from "@/lib/episode-access";
 
 // Escape XML special characters
 function xmlEscape(str: string): string {
@@ -60,12 +61,24 @@ export async function GET(
     return new NextResponse("Book not found", { status: 404 });
   }
 
-  // Only episodes that are ready to play (audio or text-ready) for this book
-  const bookEpisodes = await db
+  // The public RSS feed exposes ONLY the free-preview episodes (the first
+  // FREE_PREVIEW_COUNT of the book) that are ready and actually published.
+  // Pro episodes are never enumerated here — that was the paywall bypass.
+  const allEpisodes = await db
     .select()
     .from(episodes)
-    .where(and(eq(episodes.bookId, id), inArray(episodes.status, ["ready", "text_ready"])))
+    .where(eq(episodes.bookId, id))
     .orderBy(asc(episodes.episodeNumber));
+
+  const now = new Date();
+  const bookEpisodes = allEpisodes
+    .slice(0, FREE_PREVIEW_COUNT)
+    .filter(
+      (ep) =>
+        (ep.status === "ready" || ep.status === "text_ready") &&
+        ep.publishedAt != null &&
+        new Date(ep.publishedAt) <= now
+    );
 
   // Load podcast settings
   const [feedTitle, feedAuthor, baseUrl, lightningAddress, v4vName, v4vAddress] =
@@ -112,7 +125,12 @@ export async function GET(
 
   // ── Episode items ────────────────────────────────────────────────────────
   const items = bookEpisodes.map((ep) => {
-    const audioUrl = ep.audioUrlFull ?? ep.audioUrlNarration ?? "";
+    // Free-preview audio streams through the tier-checked endpoint (public for
+    // these episodes), so we never leak a raw storage path in the feed.
+    const audioVariant = ep.audioUrlFull ? "full" : ep.audioUrlNarration ? "narration" : null;
+    const audioUrl = audioVariant
+      ? `${base}/api/episodes/${ep.id}/audio?variant=${audioVariant}`
+      : "";
     const chaptersUrl = `${base}/api/podcast/chapters/${ep.id}`;
     const transcriptUrl = `${base}/api/podcast/transcript/${ep.id}`;
     const epPubDate = ep.publishedAt ? rfc2822(ep.publishedAt) : pubDate;

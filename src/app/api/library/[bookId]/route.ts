@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { books, episodes, userProgress } from "../../../../../shared/schema";
 import { parseMostQuotedPassages } from "@/lib/quotes";
-import { getProfileIdFromSession } from "@/lib/user-profile";
+import { getProfileFromSession } from "@/lib/user-profile";
+import { canAccessEpisode } from "@/lib/episode-access";
 
 export async function GET(
   _req: NextRequest,
@@ -20,10 +21,11 @@ export async function GET(
     return NextResponse.json({ error: "Invalid bookId" }, { status: 400 });
   }
 
-  const profileId = await getProfileIdFromSession(session);
-  if (profileId === null) {
+  const profile = await getProfileFromSession(session);
+  if (!profile) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
+  const profileId = profile.id;
 
   const [book] = await db
     .select({
@@ -78,10 +80,14 @@ export async function GET(
 
   const detail = episodeRows.map((episode, index) => ({
     ...episode,
+    // Presence-preserving stream URL — never the raw storage key.
+    audioUrlFull: episode.audioUrlFull
+      ? `/api/episodes/${episode.id}/audio?variant=full`
+      : null,
     mostQuotedPassages: parseMostQuotedPassages(episode.mostQuotedPassages),
     progress: progressByEpisode.get(episode.id) ?? null,
-    canAccess: session.tier === "pro" || index < 3,
+    canAccess: canAccessEpisode(index, profile.tier),
   }));
 
-  return NextResponse.json({ book, episodes: detail, tier: session.tier });
+  return NextResponse.json({ book, episodes: detail, tier: profile.tier });
 }
