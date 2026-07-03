@@ -8,6 +8,7 @@ import {
   isPreferredVoice,
   VOICE_OPTIONS,
 } from "@/lib/voice-options";
+import { getProfileFromSession, parseSessionUserId } from "@/lib/user-profile";
 
 export async function GET() {
   const session = await getSession();
@@ -15,11 +16,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [profile] = await db
-    .select({ preferredVoice: users.preferredVoice })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
+  const profile = await getProfileFromSession(session);
 
   return NextResponse.json({
     preferredVoice: profile?.preferredVoice ?? DEFAULT_PREFERRED_VOICE,
@@ -51,13 +48,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const profileId = parseSessionUserId(session.userId);
+  if (profileId === null) {
+    return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+  }
+
   const [updated] = await db
     .update(users)
     .set({
       preferredVoice: body.preferredVoice,
       updatedAt: new Date(),
     })
-    .where(eq(users.authId, session.userId))
+    .where(eq(users.id, profileId))
     .returning({ preferredVoice: users.preferredVoice });
 
   if (!updated) {

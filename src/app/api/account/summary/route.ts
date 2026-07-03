@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { books, episodes, notes, userProgress, users } from "../../../../../shared/schema";
+import { books, episodes, notes, userProgress } from "../../../../../shared/schema";
 import { DEFAULT_PREFERRED_VOICE } from "@/lib/voice-options";
 import { computeBadges } from "@/lib/streaks";
+import { getProfileFromSession } from "@/lib/user-profile";
 
 export async function GET() {
   const session = await getSession();
@@ -12,29 +13,22 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [profile] = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      preferredVoice: users.preferredVoice,
-      tier: users.tier,
-      isAdmin: users.isAdmin,
-      streakDays: users.streakDays,
-      lastActiveDate: users.lastActiveDate,
-      createdAt: users.createdAt,
-    })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
+  const profile = await getProfileFromSession(session);
   if (!profile) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
+  // Explicit whitelist — never serialize passwordHash / authId / stripe ids.
   const normalizedProfile = {
-    ...profile,
+    id: profile.id,
+    email: profile.email,
+    name: profile.name,
     preferredVoice: profile.preferredVoice ?? DEFAULT_PREFERRED_VOICE,
+    tier: profile.tier,
+    isAdmin: profile.isAdmin,
+    streakDays: profile.streakDays,
+    lastActiveDate: profile.lastActiveDate,
+    createdAt: profile.createdAt,
   };
 
   const progressRows = await db

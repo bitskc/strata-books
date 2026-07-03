@@ -2,19 +2,15 @@ import { NextResponse } from "next/server";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/api-auth";
-import { books, episodes, userProgress, users } from "../../../../shared/schema";
+import { books, episodes, userProgress } from "../../../../shared/schema";
+import { getProfileIdFromSession } from "@/lib/user-profile";
 
 export async function GET() {
   const { session, response } = await requireAuth();
   if (response) return response;
 
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
-  if (!profile) {
+  const profileId = await getProfileIdFromSession(session);
+  if (profileId === null) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
@@ -58,7 +54,7 @@ export async function GET() {
       updatedAt: userProgress.updatedAt,
     })
     .from(userProgress)
-    .where(eq(userProgress.userId, profile.id));
+    .where(eq(userProgress.userId, profileId));
 
   const progressByBook = new Map<number, typeof progressRows[number]>();
   for (const row of progressRows) {

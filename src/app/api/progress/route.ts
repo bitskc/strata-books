@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/api-auth";
 import { episodes, userProgress, users } from "../../../../shared/schema";
 import { calculateStreak } from "@/lib/streaks";
+import { getProfileIdFromSession } from "@/lib/user-profile";
 
 export async function POST(req: NextRequest) {
   const { session, response } = await requireAuth();
@@ -27,13 +28,8 @@ export async function POST(req: NextRequest) {
   const MAX_POSITION = 86400 * 7;
   const clampedPositionSeconds = Math.max(0, Math.min(positionSeconds, MAX_POSITION));
 
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
-  if (!profile) {
+  const profileId = await getProfileIdFromSession(session);
+  if (profileId === null) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
@@ -51,7 +47,7 @@ export async function POST(req: NextRequest) {
   await db
     .insert(userProgress)
     .values({
-      userId: profile.id,
+      userId: profileId,
       bookId,
       episodeId,
       positionSeconds: clampedPositionSeconds,
@@ -77,7 +73,7 @@ export async function POST(req: NextRequest) {
   const [currentUser] = await db
     .select({ streakDays: users.streakDays, lastActiveDate: users.lastActiveDate })
     .from(users)
-    .where(eq(users.id, profile.id))
+    .where(eq(users.id, profileId))
     .limit(1);
 
   const newStreak = calculateStreak(
@@ -89,7 +85,7 @@ export async function POST(req: NextRequest) {
   await db
     .update(users)
     .set({ streakDays: newStreak, lastActiveDate: now })
-    .where(eq(users.id, profile.id));
+    .where(eq(users.id, profileId));
 
   return NextResponse.json({ success: true });
 }

@@ -12,16 +12,22 @@ interface SessionPayload {
   isAdmin: boolean;
 }
 
-function getSecret(): Uint8Array {
-  const secret = process.env.JWT_SECRET ?? "dev-fallback-secret";
+function getSecret(): Uint8Array | null {
+  const secret = process.env.JWT_SECRET;
+  // Fail closed: with no configured secret we cannot trust any token, so
+  // treat every request as unauthenticated rather than validating against a
+  // hardcoded fallback that an attacker could forge tokens for.
+  if (!secret) return null;
   return new TextEncoder().encode(secret);
 }
 
 async function getSessionFromRequest(req: NextRequest): Promise<SessionPayload | null> {
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  const secret = getSecret();
+  if (!secret) return null;
   try {
-    const { payload } = await jwtVerify(token, getSecret());
+    const { payload } = await jwtVerify(token, secret);
     return payload as unknown as SessionPayload;
   } catch {
     return null;

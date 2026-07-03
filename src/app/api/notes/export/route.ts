@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requirePro } from "@/lib/api-auth";
-import { books, episodes, notes, users } from "../../../../../shared/schema";
+import { books, episodes, notes } from "../../../../../shared/schema";
 import { formatTimeClock } from "@/lib/format";
+import { getProfileIdFromSession } from "@/lib/user-profile";
 
 interface NoteRow {
   id: number;
@@ -151,13 +152,8 @@ export async function GET(req: NextRequest) {
   const { session, response } = await requirePro("Notes export requires Pro");
   if (response) return response;
 
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
-  if (!profile) {
+  const profileId = await getProfileIdFromSession(session);
+  if (profileId === null) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
@@ -173,7 +169,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid format. Use 'markdown' or 'pdf'" }, { status: 400 });
   }
 
-  const rows = await fetchNotes(profile.id, bookId);
+  const rows = await fetchNotes(profileId, bookId);
 
   if (format === "markdown") {
     const md = toMarkdown(rows);

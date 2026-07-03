@@ -2,26 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requirePro } from "@/lib/api-auth";
-import { books, episodes, notes, users } from "../../../../shared/schema";
+import { getProfileIdFromSession } from "@/lib/user-profile";
+import { books, episodes, notes } from "../../../../shared/schema";
 
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 50;
-
-async function getProfileId(authUserId: string): Promise<number | null> {
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, authUserId))
-    .limit(1);
-
-  return profile?.id ?? null;
-}
 
 export async function GET(req: NextRequest) {
   const { session, response } = await requirePro("Notes require Pro");
   if (response) return response;
 
-  const profileId = await getProfileId(session.userId);
+  const profileId = await getProfileIdFromSession(session);
   if (!profileId) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
@@ -77,7 +68,7 @@ export async function POST(req: NextRequest) {
   const { session, response } = await requirePro("Notes require Pro");
   if (response) return response;
 
-  const profileId = await getProfileId(session.userId);
+  const profileId = await getProfileIdFromSession(session);
   if (!profileId) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }

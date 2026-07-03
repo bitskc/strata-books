@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { books, episodes, userProgress, users } from "../../../../../shared/schema";
+import { books, episodes, userProgress } from "../../../../../shared/schema";
 import { parseMostQuotedPassages } from "@/lib/quotes";
+import { getProfileIdFromSession } from "@/lib/user-profile";
 
 export async function GET(
   _req: NextRequest,
@@ -19,13 +20,8 @@ export async function GET(
     return NextResponse.json({ error: "Invalid episodeId" }, { status: 400 });
   }
 
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
-  if (!profile) {
+  const profileId = await getProfileIdFromSession(session);
+  if (profileId === null) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
@@ -96,7 +92,7 @@ export async function GET(
     .from(userProgress)
     .where(
       and(
-        eq(userProgress.userId, profile.id),
+        eq(userProgress.userId, profileId),
         eq(userProgress.episodeId, episodeId)
       )
     )
