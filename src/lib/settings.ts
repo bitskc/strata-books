@@ -7,6 +7,7 @@
 
 import { appSettings } from "@shared/schema";
 import { eq } from "drizzle-orm";
+import { encryptSecret, decryptSecret } from "@/lib/crypto";
 
 /** Lazy-import db to avoid throwing at module load when DATABASE_URL isn't set (e.g. in tests) */
 async function getDb() {
@@ -14,8 +15,14 @@ async function getDb() {
   return db;
 }
 
+/** Keys whose DB value is a secret (API key etc.) and must be encrypted at rest. */
+function isSecretKey(key: string): boolean {
+  return SETTING_KEYS.some((s) => s.key === key && s.isSecret);
+}
+
 /**
  * Get a setting value.  DB value wins; falls back to process.env[key].
+ * Secret values are transparently decrypted.
  */
 export async function getSetting(key: string): Promise<string | undefined> {
   try {
@@ -25,7 +32,7 @@ export async function getSetting(key: string): Promise<string | undefined> {
       .from(appSettings)
       .where(eq(appSettings.key, key))
       .limit(1);
-    if (row.length > 0 && row[0].value) return row[0].value;
+    if (row.length > 0 && row[0].value) return decryptSecret(row[0].value);
   } catch {
     // Table may not exist yet during migrations — fall through
   }
@@ -33,16 +40,18 @@ export async function getSetting(key: string): Promise<string | undefined> {
 }
 
 /**
- * Set a setting value in the database (upsert).
+ * Set a setting value in the database (upsert). Secret values are encrypted
+ * at rest.
  */
 export async function setSetting(key: string, value: string): Promise<void> {
   const db = await getDb();
+  const stored = isSecretKey(key) ? encryptSecret(value) : value;
   await db
     .insert(appSettings)
-    .values({ key, value, updatedAt: new Date() })
+    .values({ key, value: stored, updatedAt: new Date() })
     .onConflictDoUpdate({
       target: appSettings.key,
-      set: { value, updatedAt: new Date() },
+      set: { value: stored, updatedAt: new Date() },
     });
 }
 
@@ -55,7 +64,8 @@ export async function deleteSetting(key: string): Promise<void> {
 }
 
 /**
- * Get all settings as a key→value map.
+ * Get all settings as a key→value map. Secret values are decrypted; callers
+ * that expose these (e.g. the admin API) are responsible for masking.
  */
 export async function getAllSettings(): Promise<Record<string, string>> {
   try {
@@ -63,7 +73,7 @@ export async function getAllSettings(): Promise<Record<string, string>> {
     const rows = await db.select().from(appSettings);
     const map: Record<string, string> = {};
     for (const row of rows) {
-      map[row.key] = row.value;
+      map[row.key] = isSecretKey(row.key) ? decryptSecret(row.value) : row.value;
     }
     return map;
   } catch {

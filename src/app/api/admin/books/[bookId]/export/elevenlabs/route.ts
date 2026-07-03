@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, characterVoices } from "@/../shared/schema";
 import { eq, asc } from "drizzle-orm";
 import { buildElevenLabsProjectJson } from "@/lib/pipeline/claude";
+import { requireAdmin } from "@/lib/api-auth";
 
 /**
  * GET /api/admin/books/[bookId]/export/elevenlabs
@@ -19,6 +20,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ bookId: string }> },
 ) {
+  const { response } = await requireAdmin();
+  if (response) return response;
+
   const { bookId: bookIdStr } = await params;
   const bookId = Number(bookIdStr);
   if (!bookId || isNaN(bookId)) {

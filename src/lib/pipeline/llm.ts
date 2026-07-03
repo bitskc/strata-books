@@ -41,6 +41,32 @@ export const LLM_PROVIDER_OPTIONS: Array<{
   { value: "openrouter", label: "OpenRouter", description: "Many free models — requires OPENROUTER_API_KEY" },
 ];
 
+/**
+ * Providers approved for flagship content generation (segmentation,
+ * commentary). Groq and OpenRouter default to free Llama models, whose quality
+ * is not acceptable for the product's differentiating commentary, so they are
+ * NOT approved by default. Override with PIPELINE_APPROVED_PROVIDERS
+ * (comma-separated), e.g. "anthropic,gemini,openrouter".
+ */
+export function getApprovedProviders(): LLMProvider[] {
+  const raw = process.env.PIPELINE_APPROVED_PROVIDERS;
+  if (raw && raw.trim()) {
+    const all: LLMProvider[] = ["anthropic", "gemini", "groq", "openrouter"];
+    const set = new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter((s): s is LLMProvider => (all as string[]).includes(s))
+    );
+    if (set.size > 0) return Array.from(set);
+  }
+  return ["anthropic", "gemini"];
+}
+
+export function isProviderApproved(provider: string): boolean {
+  return (getApprovedProviders() as string[]).includes(provider);
+}
+
 function getEnvKey(provider: LLMProvider): string {
   const keys: Record<LLMProvider, string> = {
     anthropic: "ANTHROPIC_API_KEY",
