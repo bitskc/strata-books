@@ -6,6 +6,7 @@ import { books, episodes, userProgress } from "../../../../../shared/schema";
 import { parseMostQuotedPassages } from "@/lib/quotes";
 import { getProfileFromSession } from "@/lib/user-profile";
 import { canAccessEpisode } from "@/lib/episode-access";
+import { shouldServeCommentary, COMMENTARY_DISCLAIMER } from "@/lib/commentary";
 
 /** Build a tier-checked stream URL for a variant if the episode has that audio. */
 function audioStreamUrl(
@@ -56,6 +57,7 @@ export async function GET(
       transcriptEssentials: episodes.transcriptEssentials,
       transcriptHighlights: episodes.transcriptHighlights,
       commentary: episodes.commentary,
+      commentaryStatus: episodes.commentaryStatus,
       status: episodes.status,
       sceneMood: episodes.sceneMood,
       mustRead: episodes.mustRead,
@@ -115,9 +117,17 @@ export async function GET(
       ? bookEpisodes[episodeIndex + 1]
       : null;
 
+  // Only surface human-approved commentary; everything else reads as none.
+  const commentaryApproved = shouldServeCommentary(
+    episode.commentaryStatus,
+    episode.commentary
+  );
+
   return NextResponse.json({
     episode: {
       ...episode,
+      commentary: commentaryApproved ? episode.commentary : null,
+      commentaryDisclaimer: commentaryApproved ? COMMENTARY_DISCLAIMER : null,
       // Serve audio only through the tier-checked stream endpoint — never the
       // raw storage key/path.
       audioUrlFull: audioStreamUrl(episodeId, episode.audioUrlFull, "full"),

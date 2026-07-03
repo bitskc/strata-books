@@ -12,6 +12,11 @@
  */
 
 import { llmComplete, type LLMConfig } from "./llm";
+import {
+  buildVerificationPrompt,
+  parseVerification,
+  type CommentaryVerification,
+} from "@/lib/commentary";
 
 export type { LLMConfig };
 
@@ -102,7 +107,17 @@ Write a 60–120 second spoken commentary (130–250 words) to insert after the 
 - Be conversational, engaging, and accessible to a general audience
 - End with a brief "what to watch for next" teaser
 
+CRITICAL — GROUNDING: Base every factual claim ONLY on the episode text provided above.
+Do not invent events, characters, quotes, or details that are not present in that text.
+Interpretation and analysis are welcome; fabricated plot facts are not. If you are unsure
+whether something happened in this episode, do not assert it.
+
 Write ONLY the commentary text. No labels, no markdown.`;
+
+// Cap the transcript we feed the model. Most 20–30 min episodes are well under
+// this; longer ones are truncated with an explicit note rather than silently
+// cut to the first few thousand chars (which produced ungrounded commentary).
+const COMMENTARY_TRANSCRIPT_CHAR_CAP = 48_000;
 
 const ABRIDGMENT_PROMPT = `Create abridged versions of a novel episode for listeners with different time constraints.
 
@@ -231,10 +246,49 @@ export async function generateCommentary(
 ): Promise<string> {
   const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
   const basePrompt = commentaryPrompt || COMMENTARY_PROMPT;
-  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${basePrompt}`;
+
+  // Feed the FULL episode text (capped), not the first 3,000 chars — commentary
+  // must be grounded in the whole episode, not just its opening.
+  const full = segment.transcript;
+  const truncated = full.length > COMMENTARY_TRANSCRIPT_CHAR_CAP;
+  const episodeText = truncated
+    ? full.slice(0, COMMENTARY_TRANSCRIPT_CHAR_CAP) +
+      "\n\n[Episode text truncated for length — base commentary only on the text shown.]"
+    : full;
+
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nFull episode text:\n${episodeText}${customBlock}\n\n${basePrompt}`;
 
   const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
   return raw.trim();
+}
+
+/**
+ * Automated grounding check: does the commentary reference only things present
+ * in the episode transcript? Returns a conservative not-grounded verdict on any
+ * failure so nothing hallucinated can auto-pass into the review queue as clean.
+ */
+export async function verifyCommentary(
+  commentary: string,
+  transcript: string,
+  llmConfig: LLMConfig = DEFAULT_CONFIG,
+): Promise<CommentaryVerification> {
+  const cappedTranscript =
+    transcript.length > COMMENTARY_TRANSCRIPT_CHAR_CAP
+      ? transcript.slice(0, COMMENTARY_TRANSCRIPT_CHAR_CAP)
+      : transcript;
+  const prompt = buildVerificationPrompt(commentary, cappedTranscript);
+  try {
+    const raw = await llmComplete(llmConfig, prompt, "fast", 512);
+    const verdict = parseVerification(raw);
+    return { ...verdict, model: llmConfig.model ?? llmConfig.provider };
+  } catch (err) {
+    return {
+      grounded: false,
+      issues: [`Verification failed: ${err instanceof Error ? err.message : String(err)}`],
+      confidence: 0,
+      model: llmConfig.model ?? llmConfig.provider,
+    };
+  }
 }
 
 /**

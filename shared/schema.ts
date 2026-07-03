@@ -94,6 +94,15 @@ export const episodes = pgTable("episodes", {
   transcriptEssentials: text("transcript_essentials"),
   transcriptHighlights: text("transcript_highlights"),
   commentary: text("commentary"),
+  // Commentary trust layer — commentary is only served to users once approved.
+  //   pending_review (default) | approved | rejected
+  commentaryStatus: varchar("commentary_status", { length: 20 })
+    .notNull()
+    .default("pending_review"),
+  // Automated grounding-check verdict:
+  //   { grounded: boolean, issues: string[], confidence: number, model, checkedAt }
+  commentaryVerification: jsonb("commentary_verification"),
+  commentaryReviewedAt: timestamp("commentary_reviewed_at"),
   // Tagging
   sceneMood: varchar("scene_mood", { length: 100 }),
   atmospherePrompt: text("atmosphere_prompt"),

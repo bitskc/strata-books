@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs, characterVoices } from "../../../shared/schema";
 import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, verifyCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import type { CommentaryVerification } from "@/lib/commentary";
 import {
   generateEpisodeNarration,
   generateEpisodeAtmosphere,
@@ -312,11 +313,18 @@ export const pipelineRun = inngest.createFunction(
         });
 
         let commentary = "";
+        let commentaryVerification: CommentaryVerification | null = null;
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
         if (!skipCommentary) {
           try {
             commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, effectiveCommentaryPrompt);
+            if (commentary) {
+              commentaryVerification = {
+                ...(await verifyCommentary(commentary, seg.transcript, llmConfig)),
+                checkedAt: new Date().toISOString(),
+              };
+            }
           } catch (err) {
             console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
           }
@@ -330,6 +338,9 @@ export const pipelineRun = inngest.createFunction(
 
         await db.update(episodes).set({
           commentary,
+          // Never auto-publish: commentary enters the human review queue.
+          commentaryStatus: "pending_review",
+          commentaryVerification,
           transcriptStandard: abridgments.standard,
           transcriptEssentials: abridgments.essentials,
           transcriptHighlights: abridgments.highlights,
@@ -823,7 +834,16 @@ export const episodeRegenerateCommentary = inngest.createFunction(
       }
     });
 
-    // 5. Generate abridgments
+    // 5. Verify commentary grounding
+    const commentaryVerification = await step.run("verify-commentary", async () => {
+      if (!commentary) return null;
+      return {
+        ...(await verifyCommentary(commentary, segment.transcript, llmConfig)),
+        checkedAt: new Date().toISOString(),
+      } as CommentaryVerification;
+    });
+
+    // 6. Generate abridgments
     const abridgments = await step.run("generate-abridgments", async () => {
       try {
         return await generateAbridgments(segment, llmConfig, jobConfig?.customInstructions ?? undefined);
@@ -833,7 +853,7 @@ export const episodeRegenerateCommentary = inngest.createFunction(
       }
     });
 
-    // 6. Persist results
+    // 7. Persist results
     await step.run("persist-results", async () => {
       // Advance status: pending → commentary_done, audio_error → commentary_done,
       // text_ready stays text_ready, ready stays ready (don't regress audio-done episodes)
@@ -844,6 +864,9 @@ export const episodeRegenerateCommentary = inngest.createFunction(
 
       await db.update(episodes).set({
         commentary,
+        // Regenerated commentary must be re-reviewed before it surfaces.
+        commentaryStatus: "pending_review",
+        commentaryVerification,
         transcriptStandard: abridgments.standard,
         transcriptEssentials: abridgments.essentials,
         transcriptHighlights: abridgments.highlights,
@@ -1000,6 +1023,7 @@ export const pipelineExtend = inngest.createFunction(
         await updateJob(jobId, { currentStep: `extend_commentary:${i + 1}/${newSegments.length}`, episodesDone: i });
 
         let commentary = "";
+        let commentaryVerification: CommentaryVerification | null = null;
         let abridgments = { standard: "", essentials: "", highlights: "" };
 
         try {
@@ -1011,6 +1035,12 @@ export const pipelineExtend = inngest.createFunction(
             jobRow?.customInstructions ?? undefined,
             jobRow?.commentaryPrompt ?? undefined,
           );
+          if (commentary) {
+            commentaryVerification = {
+              ...(await verifyCommentary(commentary, seg.transcript, llmConfig)),
+              checkedAt: new Date().toISOString(),
+            };
+          }
         } catch (err) {
           console.error(`[Extend] commentary:ep${i + 1} error:`, err);
         }
@@ -1023,6 +1053,8 @@ export const pipelineExtend = inngest.createFunction(
 
         await db.update(episodes).set({
           commentary,
+          commentaryStatus: "pending_review",
+          commentaryVerification,
           transcriptStandard: abridgments.standard,
           transcriptEssentials: abridgments.essentials,
           transcriptHighlights: abridgments.highlights,
