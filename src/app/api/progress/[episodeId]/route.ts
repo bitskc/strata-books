@@ -18,7 +18,7 @@ export async function GET(
     .from(userProgress)
     .where(
       and(
-        eq(userProgress.userId, session.userId),
+        eq(userProgress.userId, Number(session.userId)),
         eq(userProgress.episodeId, episodeId)
       )
     )
@@ -45,7 +45,7 @@ export async function POST(
     .from(userProgress)
     .where(
       and(
-        eq(userProgress.userId, session.userId),
+        eq(userProgress.userId, Number(session.userId)),
         eq(userProgress.episodeId, episodeId)
       )
     )
@@ -63,7 +63,7 @@ export async function POST(
       .where(eq(userProgress.id, existing[0].id));
   } else {
     await db.insert(userProgress).values({
-      userId: session.userId,
+      userId: Number(session.userId),
       bookId: bookId,
       episodeId: episodeId,
       positionSeconds: positionSeconds ?? 0,

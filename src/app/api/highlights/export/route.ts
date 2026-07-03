@@ -78,7 +78,6 @@ function toMarkdown(rows: HighlightRow[]): string {
 }
 
 function toPdf(rows: HighlightRow[]): Promise<Buffer> {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const PDFDocument = require("pdfkit") as typeof import("pdfkit");
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 60, size: "A4" });
