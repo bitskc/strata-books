@@ -43,8 +43,11 @@ function getEnvironment(req: NextRequest): "dev" | "app-subdomain" | "www" {
     hostname === "127.0.0.1" ||
     hostname.startsWith("100.") ||
     hostname.endsWith(".ts.net") ||
-    hostname.endsWith(".replit.dev") ||
-    hostname.endsWith(".repl.co")
+    // Preview / single-domain deploys (Vercel, Netlify, Cloudflare Pages) have
+    // no `app.` subdomain, so serve the full app directly like local dev.
+    hostname.endsWith(".vercel.app") ||
+    hostname.endsWith(".netlify.app") ||
+    hostname.endsWith(".pages.dev")
   ) return "dev";
   if (hostname.startsWith("app.")) return "app-subdomain";
   return "www";
