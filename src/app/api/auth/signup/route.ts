@@ -4,9 +4,22 @@ import { users } from "../../../../../shared/schema";
 import { eq } from "drizzle-orm";
 import { hashPassword, createToken, getSessionCookieOptions } from "@/lib/auth";
 import { DEFAULT_PREFERRED_VOICE, type PreferredVoice } from "@/lib/voice-options";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+// 5 sign-ups per IP per hour — throttles automated account creation.
+const SIGNUP_LIMIT = 5;
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(`signup:${getClientIp(req)}`, SIGNUP_LIMIT, SIGNUP_WINDOW_MS);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+      );
+    }
+
     const { email, password, name } = await req.json();
 
     if (!email || !password) {

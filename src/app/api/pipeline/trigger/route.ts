@@ -4,6 +4,7 @@ import { books, pipelineJobs } from "../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
+import { isProviderApproved, getApprovedProviders } from "@/lib/pipeline/llm";
 import { eq } from "drizzle-orm";
 
 // Default: process first ~50K chars ≈ 2–3 chapters, ~5–8 episodes
@@ -19,6 +20,19 @@ export async function POST(req: NextRequest) {
   if (!gutenbergUrl) {
     return NextResponse.json(
       { error: "gutenbergUrl is required" },
+      { status: 400 }
+    );
+  }
+
+  // Restrict flagship content generation to approved providers — don't let a
+  // free Llama model produce the differentiating commentary.
+  const requestedProvider =
+    typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic";
+  if (!isProviderApproved(requestedProvider)) {
+    return NextResponse.json(
+      {
+        error: `Provider "${requestedProvider}" is not approved for content generation. Approved: ${getApprovedProviders().join(", ")}.`,
+      },
       { status: 400 }
     );
   }
