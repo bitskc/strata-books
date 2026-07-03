@@ -3,8 +3,9 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getProfileIdFromSession } from "@/lib/user-profile";
 import { getSetting } from "@/lib/settings";
-import { books, chatMessages, chatThreads, episodes, users } from "../../../../../shared/schema";
+import { books, chatMessages, chatThreads, episodes } from "../../../../../shared/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const MAX_PROMPT_LENGTH = 5_000;
@@ -22,16 +23,6 @@ const MAX_BOOK_CONTEXT_CHARS = 80_000;
 // Per-episode caps
 const MAX_TRANSCRIPT_CHARS_PER_EPISODE = 3_000;
 const MAX_COMMENTARY_CHARS_PER_EPISODE = 1_000;
-
-async function getProfileId(authUserId: string): Promise<number | null> {
-  const [profile] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.authId, authUserId))
-    .limit(1);
-
-  return profile?.id ?? null;
-}
 
 function buildFallbackReply(userPrompt: string): string {
   return [
@@ -102,7 +93,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Chat requires Pro" }, { status: 403 });
   }
 
-  const profileId = await getProfileId(session.userId);
+  const profileId = await getProfileIdFromSession(session);
   if (!profileId) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
@@ -151,7 +142,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Chat requires Pro" }, { status: 403 });
   }
 
-  const profileId = await getProfileId(session.userId);
+  const profileId = await getProfileIdFromSession(session);
   if (!profileId) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }

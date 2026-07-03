@@ -8,6 +8,7 @@ import {
 import { createStripeClient } from "@/lib/billing/stripe";
 import { users } from "../../../../../shared/schema";
 import { eq } from "drizzle-orm";
+import { getProfileFromSession } from "@/lib/user-profile";
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -15,25 +16,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.tier === "pro") {
+  const profile = await getProfileFromSession(session);
+  if (!profile) {
+    return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+  }
+
+  // Read entitlement from the DB, not the (30-day) JWT, so upgrades take
+  // effect immediately.
+  if (profile.tier === "pro") {
     return NextResponse.json(
       { error: "You already have Pro access" },
       { status: 409 }
     );
-  }
-
-  const [profile] = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      stripeCustomerId: users.stripeCustomerId,
-    })
-    .from(users)
-    .where(eq(users.authId, session.userId))
-    .limit(1);
-
-  if (!profile) {
-    return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
 
   const stripeEnv = getBillingStripeEnv();
@@ -46,7 +40,6 @@ export async function POST(req: Request) {
       const customer = await stripe.customers.create({
         email: profile.email,
         metadata: {
-          authUserId: session.userId,
           appUserId: String(profile.id),
         },
       });
@@ -73,7 +66,6 @@ export async function POST(req: Request) {
         },
       ],
       metadata: {
-        authUserId: session.userId,
         appUserId: String(profile.id),
       },
     });
