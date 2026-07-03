@@ -103,36 +103,45 @@ Public domain literature contains some of the most transformative books ever wri
    - `must_read`: boolean
    - `most_quoted_passages`: array
    - `characters`: named characters in segment
-4. **Generate Commentary** — Claude writes 60–120 second commentary per segment
-5. **Abridgment Profiles** — Claude generates Full / Standard / Essentials / Highlights versions
+4. **Generate Commentary** — the LLM writes 60–120s commentary per segment from the **full** episode text, then an automated verification pass checks it references only what's in the transcript; it enters an admin review queue and is served to users only once approved (see §6.4a)
+5. **Abridgment Profiles** — the LLM generates Full / Standard / Essentials / Highlights versions
 6. **Narration Render** — ElevenLabs voices the narration and commentary
-7. **Multi-Voice** — ElevenLabs Studio assigns character voices for dialogue segments
-8. **Atmosphere Generation** — ElevenLabs Sound Effects API generates ambient clip per segment
-9. **Assembly** — pydub mixes narration + ambient audio into final episode
+7. **Multi-Voice** — character voices assigned for dialogue segments
+8. **Atmosphere Generation** — ElevenLabs Sound Effects API generates an ambient clip per segment
+9. **Assembly** — FFmpeg mixes narration + ambient audio into the final episode
    - Free tier: pre-mixed single file
    - Pro tier: two separate files (narration + atmosphere) for client-side mixing
-10. **Metadata** — Chapter markers, tags, timestamps, transcripts stored in Supabase
-11. **Distribution** — YouTube upload, podcast RSS feed, app streaming
+10. **Metadata & Storage** — chapter markers, tags, timestamps, transcripts stored in Postgres; audio written to the object-storage driver (durable, private)
+11. **Distribution** — YouTube upload, self-hosted podcast RSS (free episodes), in-app streaming, and the public catalog API for Haven
+
+Orchestration is **Inngest**, not n8n — each step above is a durable, retryable
+Inngest step with pause/resume/extend and onFailure cleanup.
 
 ---
 
 ## 5. Technical Architecture
 
+This reflects the **actual, implemented** stack (as of the July 2026 audit and
+the Tier 0 work that followed). Earlier drafts of this PRD described an n8n /
+pydub / Supabase-Auth design that was never built; that has been removed.
+
 | Layer | Stack |
 |---|---|
-| **Frontend** | Next.js, Tailwind CSS, Web Audio API |
-| **Backend** | Node.js / Supabase |
-| **Pipeline Automation** | n8n |
-| **Database** | Supabase (Postgres) |
-| **Storage** | Supabase Storage or DigitalOcean Spaces |
-| **AI — Segmentation & Commentary** | Claude API (Anthropic) |
-| **AI — Narration & Voices** | ElevenLabs API |
-| **AI — Sound Effects / Atmospheres** | ElevenLabs Sound Effects API |
-| **AI — Multi-Voice Characters** | ElevenLabs Studio API |
-| **AI — Book Chat** | RAG over processed book + commentary |
-| **Podcast Distribution** | Transistor.fm |
-| **Video Distribution** | YouTube |
-| **Payments** | Stripe |
+| **App** | Next.js 14 (App Router), TypeScript, Tailwind CSS, Web Audio API |
+| **Auth** | Custom JWT (`jose`) + `bcrypt`. One `getProfileFromSession()` path keyed on `users.id`. No third-party auth provider. |
+| **Database** | PostgreSQL via Drizzle ORM (`pg` pool). `shared/schema.ts` is the source of truth; Supabase Postgres in production. |
+| **Audio storage** | Storage-agnostic driver (`src/lib/storage/`): Supabase Storage or Cloudflare R2 in prod (private bucket + signed URLs), local disk in dev. Served only through a tier-checked stream endpoint. |
+| **Pipeline orchestration** | Inngest (per-episode steps, pause/resume/extend/retry, timeouts, onFailure cleanup) |
+| **Audio assembly** | FFmpeg (`fluent-ffmpeg`) — narration + atmosphere mix, duration probe, video shorts |
+| **AI — Segmentation & Commentary** | Multi-provider LLM (`src/lib/pipeline/llm.ts`): Anthropic / Gemini (approved for flagship content), Groq / OpenRouter optional |
+| **AI — Narration, Voices, SFX** | ElevenLabs API |
+| **Commentary trust** | Full-text grounding + automated verification pass + admin review gate + interpretive disclaimer |
+| **AI — Book Chat** | Grounded Q&A over the processed book text (Pro) |
+| **Podcast distribution** | Self-hosted RSS (Podcast 2.0), gated to free-preview episodes |
+| **Public catalog** | `/api/haven/catalog` — CORS-friendly JSON for the Haven integration |
+| **Video distribution** | YouTube (short-form) |
+| **Payments** | Stripe (webhook-idempotent; entitlement read from the DB, not the JWT) |
+| **Deploy** | Portable Next.js — Vercel / Netlify with no adapter; Cloudflare Pages via `@cloudflare/next-on-pages`. CI (typecheck/lint/test) gates every merge. |
 
 ---
 
@@ -294,8 +303,14 @@ When the sleep timer ends, Strata bookmarks the exact timestamp. Next session: *
 
 | Tier | Price | Access |
 |---|---|---|
-| Free | $0 | 1 episode/week on YouTube + podcast RSS |
+| Free | $0 | First 3 episodes of each book (free preview); YouTube + podcast RSS |
 | Pro | $5.99/mo or $39.99/yr | Full library, all app features, no ads |
+
+The **authoritative price is whatever `STRIPE_PRO_PRICE_ID` points to** in the
+Stripe configuration; the figures above are the product target. The free/paid
+boundary is enforced server-side by the audio stream endpoint (the first
+`FREE_PREVIEW_COUNT` = 3 episodes of a book are free), and entitlement is read
+from the database, not the JWT, so upgrades take effect immediately.
 
 ---
 
