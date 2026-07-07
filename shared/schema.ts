@@ -60,6 +60,7 @@ export const books = pgTable("books", {
   processingStage: varchar("processing_stage", { length: 100 }),
   status: varchar("status", { length: 50 }).notNull().default("processing"),
   isSleepRated: boolean("is_sleep_rated").notNull().default(false),
+  artStyle: text("art_style"),
   voiceId: varchar("voice_id", { length: 255 }),
   totalEpisodes: integer("total_episodes").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
