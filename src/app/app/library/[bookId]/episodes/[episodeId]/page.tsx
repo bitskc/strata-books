@@ -51,6 +51,8 @@ interface EpisodeResponse {
     episodeNumber: number;
     chapterRef: string | null;
     durationSeconds: number | null;
+    durationNarrationSecs: number | null;
+    durationCommentarySecs: number | null;
     audioUrlFull: string | null;
     audioUrlNarration: string | null;
     audioUrlAtmosphere: string | null;
@@ -96,6 +98,7 @@ export default function EpisodePlayerPage() {
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>("full");
+  const [commentaryMode, setCommentaryMode] = useState<"guided" | "narration-only">("guided");
   const [playbackMessage, setPlaybackMessage] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showSleepPrompt, setShowSleepPrompt] = useState(false);
@@ -176,13 +179,31 @@ export default function EpisodePlayerPage() {
     data?.tier === "pro" &&
     Boolean(data?.episode.audioUrlNarration) &&
     Boolean(data?.episode.audioUrlAtmosphere) &&
-    playbackMode === "full";
+    playbackMode === "full" &&
+    commentaryMode === "guided";
+
+  // Narration-only mode: use the narration-only audio (no commentary) when
+  // available. Falls back to the normal full URL if narration-only isn't
+  // separately generated.
+  const useNarrationOnly =
+    commentaryMode === "narration-only" &&
+    playbackMode === "full" &&
+    Boolean(data?.episode.audioUrlNarration);
 
   const activeAudioUrl = isDualTrack
     ? data?.episode.audioUrlNarration ?? null
+    : useNarrationOnly
+    ? data?.episode.audioUrlNarration ?? data?.episode.audioUrlFull ?? null
     : playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null;
 
   const activeAtmosphereUrl = isDualTrack ? data?.episode.audioUrlAtmosphere ?? null : null;
+
+  // Commentary is present in the full mix only (starts at narration end).
+  // Hide the commentary marker when listening narration-only or non-full modes.
+  const hasCommentary =
+    playbackMode === "full" &&
+    commentaryMode === "guided" &&
+    (data?.episode.durationNarrationSecs ?? 0) > 0;
 
   const buildTrack = useCallback((): PlayerTrack | null => {
     if (!data || !activeAudioUrl) return null;
@@ -197,11 +218,13 @@ export default function EpisodePlayerPage() {
       imageUrl: ep.imageUrl ?? ep.bookCoverImageUrl,
       audioUrl: activeAudioUrl,
       atmosphereUrl: activeAtmosphereUrl,
+      durationNarrationSecs: hasCommentary ? ep.durationNarrationSecs : null,
+      durationCommentarySecs: hasCommentary ? ep.durationCommentarySecs : null,
       nextEpisodeId: data.navigation.nextEpisodeId,
       previousEpisodeId: data.navigation.previousEpisodeId,
       href: `/app/library/${ep.bookId}/episodes/${ep.id}`,
     };
-  }, [data, activeAudioUrl, activeAtmosphereUrl]);
+  }, [data, activeAudioUrl, activeAtmosphereUrl, hasCommentary]);
 
   // Bind this episode into the global player when it loads. If another track
   // is mid-playback, don't steal it — the play button will take over instead.
@@ -744,6 +767,9 @@ export default function EpisodePlayerPage() {
             voiceSaving={voiceSaving}
             voiceMessage={voiceMessage}
             isDualTrack={isDualTrack}
+            commentaryMode={commentaryMode}
+            onCommentaryModeChange={setCommentaryMode}
+            hasCommentaryTrack={hasCommentary}
           />
         </>
       )}

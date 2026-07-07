@@ -34,6 +34,14 @@ export function Transport({ mustRead = false }: { mustRead?: boolean }) {
   const previousEpisodeId = track?.previousEpisodeId ?? null;
   const nextEpisodeId = track?.nextEpisodeId ?? null;
 
+  // Commentary marker: commentary starts at narration end in the full mix.
+  const narrationEndSec = track?.durationNarrationSecs ?? null;
+  const showCommentaryMarker =
+    narrationEndSec !== null && narrationEndSec > 0 && (duration || 0) > narrationEndSec;
+  const markerPercent = showCommentaryMarker
+    ? Math.min(100, (narrationEndSec! / (duration || 1)) * 100)
+    : 0;
+
   function goToEpisode(episodeId: number | null) {
     if (!track || episodeId === null) return;
     router.push(`/app/library/${track.bookId}/episodes/${episodeId}`);
@@ -62,6 +70,14 @@ export function Transport({ mustRead = false }: { mustRead?: boolean }) {
               aria-hidden
               title="Must Read episode"
               className="pointer-events-none absolute left-0 top-1/2 z-10 h-2.5 w-2.5 -translate-y-1/2 animate-pulse rounded-full bg-amber ring-2 ring-amber/30"
+            />
+          )}
+          {showCommentaryMarker && (
+            <span
+              aria-hidden
+              title="Commentary begins"
+              className="pointer-events-none absolute top-1/2 z-10 h-3 w-0.5 -translate-y-1/2 bg-sage/70"
+              style={{ left: `${markerPercent}%` }}
             />
           )}
         </div>

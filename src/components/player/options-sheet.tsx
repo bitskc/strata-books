@@ -39,6 +39,9 @@ interface OptionsSheetProps {
   voiceSaving: boolean;
   voiceMessage: string;
   isDualTrack: boolean;
+  commentaryMode: "guided" | "narration-only";
+  onCommentaryModeChange: (mode: "guided" | "narration-only") => void;
+  hasCommentaryTrack: boolean;
 }
 
 export function OptionsSheet({
@@ -52,6 +55,9 @@ export function OptionsSheet({
   voiceSaving,
   voiceMessage,
   isDualTrack,
+  commentaryMode,
+  onCommentaryModeChange,
+  hasCommentaryTrack,
 }: OptionsSheetProps) {
   const player = usePlayer();
 
@@ -121,6 +127,45 @@ export function OptionsSheet({
               })}
             </div>
           </section>
+
+          {/* Commentary mode (guided vs narration-only) */}
+          {hasCommentaryTrack && playbackMode === "full" && (
+            <section className="mb-7">
+              <h3 className="mb-3 text-xs font-medium uppercase tracking-widest text-stone-mid">Commentary</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCommentaryModeChange("guided")}
+                  aria-pressed={commentaryMode === "guided"}
+                  className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    commentaryMode === "guided" ? "border-amber bg-amber/10" : "border-graphite bg-obsidian hover:border-stone-mid"
+                  }`}
+                >
+                  <span className={`block text-sm font-medium ${commentaryMode === "guided" ? "text-amber" : "text-stone"}`}>
+                    Guided
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-4 text-stone-mid">
+                    Narration + expert commentary
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCommentaryModeChange("narration-only")}
+                  aria-pressed={commentaryMode === "narration-only"}
+                  className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    commentaryMode === "narration-only" ? "border-amber bg-amber/10" : "border-graphite bg-obsidian hover:border-stone-mid"
+                  }`}
+                >
+                  <span className={`block text-sm font-medium ${commentaryMode === "narration-only" ? "text-amber" : "text-stone"}`}>
+                    Narration only
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-4 text-stone-mid">
+                    Just the story, no commentary
+                  </span>
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Voice */}
           <section className="mb-7">
