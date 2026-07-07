@@ -17,7 +17,14 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status") ?? "pending_review";
-  const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 200);
+  // Pagination is OPT-IN: without an explicit `limit`, return the full queue.
+  // The admin UI doesn't paginate yet and this is the launch review gate —
+  // silently truncating pending-review items after N rows would be worse than an
+  // unbounded query on today's small catalog. When `limit` is passed, bound it.
+  const hasLimit = url.searchParams.has("limit");
+  const limit = hasLimit
+    ? Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 200)
+    : null;
   const offset = Math.max(parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
 
   const whereClause = and(
@@ -31,7 +38,7 @@ export async function GET(req: Request) {
     .from(episodes)
     .where(whereClause);
 
-  const rows = await db
+  const baseQuery = db
     .select({
       id: episodes.id,
       bookId: episodes.bookId,
@@ -49,9 +56,11 @@ export async function GET(req: Request) {
     .from(episodes)
     .innerJoin(books, eq(episodes.bookId, books.id))
     .where(whereClause)
-    .orderBy(asc(episodes.bookId), asc(episodes.episodeNumber))
-    .limit(limit)
-    .offset(offset);
+    .orderBy(asc(episodes.bookId), asc(episodes.episodeNumber));
+
+  const rows = limit !== null
+    ? await baseQuery.limit(limit).offset(offset)
+    : await baseQuery;
 
   // Surface ungrounded-flagged items first within the list.
   const queue = rows

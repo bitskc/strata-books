@@ -118,16 +118,13 @@ export async function POST(req: Request) {
 
   // Side effects succeeded → record the event so retries/duplicates are skipped.
   // A concurrent duplicate delivery may race past the pre-check above; the
-  // insert then conflicts, which is harmless because the side effects are
-  // idempotent.
-  try {
-    await db.insert(stripeWebhookEvents).values({
-      eventId: event.id,
-      eventType: event.type,
-    });
-  } catch {
-    // Primary key conflict → another delivery of the same event already recorded it.
-  }
+  // primary-key conflict is absorbed by onConflictDoNothing. Any OTHER DB error
+  // surfaces (→ 5xx) so Stripe retries and the marker isn't silently lost —
+  // rather than a bare catch that would mask a real persistence failure.
+  await db
+    .insert(stripeWebhookEvents)
+    .values({ eventId: event.id, eventType: event.type })
+    .onConflictDoNothing();
 
   return NextResponse.json({ received: true });
 }
