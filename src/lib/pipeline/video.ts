@@ -103,7 +103,7 @@ export async function generateVideoShort(
           // Quote text
           `[with_bar]drawtext=text='${escapedQuote}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=h-350:line_spacing=12[with_quote]`,
           // Attribution
-          `[with_quote]drawtext=text='${escapedAttribution}':fontcolor=#C9A84C:fontsize=28:x=(w-text_w)/2:y=h-120[final]`,
+          `[with_quote]drawtext=text='${escapedAttribution}':fontcolor=#D4933A:fontsize=28:x=(w-text_w)/2:y=h-120[final]`,
         ])
         .outputOptions([
           "-map [final]",

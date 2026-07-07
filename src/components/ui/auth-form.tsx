@@ -48,8 +48,8 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
     <form onSubmit={handleSubmit} className="space-y-4">
       {mode === "signup" && (
         <div>
-          <label htmlFor="auth-name" className="block text-sm text-[#9E968C] mb-1">
-            Name <span className="text-[#9E968C] text-xs">(optional)</span>
+          <label htmlFor="auth-name" className="block text-sm text-stone-mid mb-1">
+            Name <span className="text-stone-mid text-xs">(optional)</span>
           </label>
           <input
             id="auth-name"
@@ -58,13 +58,13 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
             autoComplete="name"
-            className="w-full bg-[#1C1917] border border-[#2F2B27] rounded-xl px-4 py-3 text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A] transition-colors"
+            className="w-full bg-obsidian-surface border border-graphite rounded-xl px-4 py-3 text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber transition-colors"
           />
         </div>
       )}
 
       <div>
-        <label htmlFor="auth-email" className="block text-sm text-[#9E968C] mb-1">Email</label>
+        <label htmlFor="auth-email" className="block text-sm text-stone-mid mb-1">Email</label>
         <input
           id="auth-email"
           type="email"
@@ -73,12 +73,12 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
           required
           placeholder="you@example.com"
           autoComplete={mode === "signin" ? "email" : "email"}
-          className="w-full bg-[#1C1917] border border-[#2F2B27] rounded-xl px-4 py-3 text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A] transition-colors"
+          className="w-full bg-obsidian-surface border border-graphite rounded-xl px-4 py-3 text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber transition-colors"
         />
       </div>
 
       <div>
-        <label htmlFor="auth-password" className="block text-sm text-[#9E968C] mb-1">Password</label>
+        <label htmlFor="auth-password" className="block text-sm text-stone-mid mb-1">Password</label>
         <input
           id="auth-password"
           type="password"
@@ -89,7 +89,7 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
             mode === "signup" ? "At least 8 characters" : "Your password"
           }
           autoComplete={mode === "signin" ? "current-password" : "new-password"}
-          className="w-full bg-[#1C1917] border border-[#2F2B27] rounded-xl px-4 py-3 text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4933A] focus:border-[#D4933A] transition-colors"
+          className="w-full bg-obsidian-surface border border-graphite rounded-xl px-4 py-3 text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber transition-colors"
         />
       </div>
 
@@ -102,7 +102,7 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
       <button
         type="submit"
         disabled={loading || !authReady}
-        className="w-full bg-[#D4933A] text-[#111010] font-semibold py-3 rounded-xl min-h-[48px] hover:bg-[#F0B86A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full bg-amber text-obsidian font-semibold py-3 rounded-xl min-h-[48px] hover:bg-amber-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {loading
           ? "Please wait…"
@@ -111,13 +111,13 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
           : "Sign In"}
       </button>
 
-      <p className="text-center text-sm text-[#9E968C]">
+      <p className="text-center text-sm text-stone-mid">
         {mode === "signup" ? (
           <>
             Already have an account?{" "}
             <Link
               href="/app/signin"
-              className="text-[#D4933A] hover:underline"
+              className="text-amber hover:underline"
             >
               Sign in
             </Link>
@@ -127,7 +127,7 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
             New to Strata?{" "}
             <Link
               href="/app/signup"
-              className="text-[#D4933A] hover:underline"
+              className="text-amber hover:underline"
             >
               Create a free account
             </Link>

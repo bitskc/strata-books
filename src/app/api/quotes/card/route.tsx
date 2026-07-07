@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
           justifyContent: "center",
           width: "100%",
           height: "100%",
-          backgroundColor: "#0F0B08",
+          backgroundColor: "#111010",
           padding: "60px 80px",
           fontFamily: "serif",
         }}
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
             display: "flex",
             width: "60px",
             height: "4px",
-            backgroundColor: "#C9A84C",
+            backgroundColor: "#D4933A",
             marginBottom: "40px",
           }}
         />
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
           style={{
             display: "flex",
             fontSize: displayText.length > 160 ? 28 : 36,
-            color: "#F5F0E8",
+            color: "#EDE8E0",
             lineHeight: 1.6,
             marginBottom: "40px",
           }}
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
               style={{
                 display: "flex",
                 fontSize: 20,
-                color: "#C9A84C",
+                color: "#D4933A",
               }}
             >
               {book}
@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
               style={{
                 display: "flex",
                 fontSize: 16,
-                color: "#8B7D6B",
+                color: "#9E968C",
               }}
             >
               {episode}
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
             bottom: "40px",
             right: "60px",
             fontSize: 14,
-            color: "#8B7D6B",
+            color: "#9E968C",
             letterSpacing: "4px",
             textTransform: "uppercase",
           }}

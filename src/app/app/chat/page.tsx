@@ -225,8 +225,8 @@ export default function ChatPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading...</div>
+      <div className="min-h-screen bg-obsidian flex items-center justify-center">
+        <div className="text-stone-mid text-sm animate-pulse">Loading...</div>
       </div>
     );
   }
@@ -234,10 +234,10 @@ export default function ChatPage() {
   if (!user || user.tier !== "pro") return null;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="chat" />
       <main className="max-w-7xl mx-auto px-6 py-10 grid grid-cols-1 lg:grid-cols-[320px,1fr] gap-6">
-        <aside className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5 h-fit">
+        <aside className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5 h-fit">
           <h1 className="text-2xl font-serif font-bold mb-4">Chat</h1>
 
           <form onSubmit={handleCreateThread} className="space-y-3 mb-5">
@@ -248,7 +248,7 @@ export default function ChatPage() {
                   event.target.value ? Number(event.target.value) : null
                 )
               }
-              className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+              className="w-full bg-obsidian border border-obsidian-raised rounded px-3 py-2 text-sm text-stone focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber"
             >
               <option value="">Choose a book…</option>
               {booksList.map((book) => (
@@ -261,12 +261,12 @@ export default function ChatPage() {
               value={newThreadTitle}
               onChange={(event) => setNewThreadTitle(event.target.value)}
               placeholder="Thread title"
-              className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C]"
+              className="w-full bg-obsidian border border-obsidian-raised rounded px-3 py-2 text-sm text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber"
             />
             <button
               type="submit"
               disabled={creatingThread || !newThreadTitle.trim() || !selectedBookId}
-              className="w-full bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-dim transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {creatingThread ? "Creating..." : "Create thread"}
             </button>
@@ -278,9 +278,9 @@ export default function ChatPage() {
 
           <div className="space-y-2 max-h-[55vh] overflow-auto pr-1">
             {threadsLoading ? (
-              <p className="text-sm text-[#8B7D6B]">Loading threads...</p>
+              <p className="text-sm text-stone-mid">Loading threads...</p>
             ) : threads.length === 0 ? (
-              <p className="text-sm text-[#8B7D6B]">No threads yet.</p>
+              <p className="text-sm text-stone-mid">No threads yet.</p>
             ) : (
               threads.map((thread) => (
                 <button
@@ -289,13 +289,13 @@ export default function ChatPage() {
                   onClick={() => setActiveThreadId(thread.id)}
                   className={`w-full text-left rounded p-3 border transition-colors ${
                     activeThreadId === thread.id
-                      ? "bg-[#2C1810] border-[#C9A84C]/40"
-                      : "bg-[#15100C] border-[#2C1810] hover:border-[#8B7D6B]"
+                      ? "bg-obsidian-raised border-amber/40"
+                      : "bg-obsidian border-obsidian-raised hover:border-stone-mid"
                   }`}
                 >
-                  <p className="text-sm font-medium text-[#F5F0E8] line-clamp-1">{thread.title}</p>
+                  <p className="text-sm font-medium text-stone line-clamp-1">{thread.title}</p>
                   {(thread.episodeTitle || thread.bookTitle) && (
-                    <p className="text-xs text-[#8B7D6B] mt-1 line-clamp-1">
+                    <p className="text-xs text-stone-mid mt-1 line-clamp-1">
                       {thread.bookTitle || "General"}
                       {thread.episodeTitle ? ` • Ep ${thread.episodeNumber}: ${thread.episodeTitle}` : ""}
                     </p>
@@ -306,12 +306,12 @@ export default function ChatPage() {
           </div>
         </aside>
 
-        <section className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5 flex flex-col min-h-[70vh]">
-          <header className="mb-4 border-b border-[#2C1810] pb-4">
+        <section className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5 flex flex-col min-h-[70vh]">
+          <header className="mb-4 border-b border-obsidian-raised pb-4">
             <h2 className="text-xl font-serif font-semibold">
               {activeThread ? activeThread.title : "Select or create a thread"}
             </h2>
-            <p className="text-xs text-[#8B7D6B] mt-1">
+            <p className="text-xs text-stone-mid mt-1">
               {activeThread?.bookTitle
                 ? `Discussing ${activeThread.bookTitle} — ask about themes, character motives, symbolism, or how to apply its ideas.`
                 : "Ask about themes, character motives, symbolism, or key passages."}
@@ -320,19 +320,19 @@ export default function ChatPage() {
 
           <div className="flex-1 overflow-auto space-y-3 pr-1">
             {!activeThread ? (
-              <p className="text-sm text-[#8B7D6B]">Start by creating a thread on the left.</p>
+              <p className="text-sm text-stone-mid">Start by creating a thread on the left.</p>
             ) : messagesLoading ? (
-              <p className="text-sm text-[#8B7D6B]">Loading messages...</p>
+              <p className="text-sm text-stone-mid">Loading messages...</p>
             ) : messages.length === 0 ? (
-              <p className="text-sm text-[#8B7D6B]">No messages yet. Ask your first question.</p>
+              <p className="text-sm text-stone-mid">No messages yet. Ask your first question.</p>
             ) : (
               messages.map((message) => (
                 <article
                   key={message.id}
                   className={`rounded-lg px-4 py-3 max-w-[90%] whitespace-pre-wrap text-sm leading-6 ${
                     message.role === "user"
-                      ? "ml-auto bg-[#C9A84C] text-[#0F0B08]"
-                      : "mr-auto bg-[#15100C] border border-[#2C1810] text-[#D7CCBF]"
+                      ? "ml-auto bg-amber text-obsidian"
+                      : "mr-auto bg-obsidian border border-obsidian-raised text-stone"
                   }`}
                 >
                   {message.content}
@@ -341,11 +341,11 @@ export default function ChatPage() {
             )}
             {/* Typing indicator */}
             {sending && (
-              <div className="mr-auto bg-[#15100C] border border-[#2C1810] rounded-lg px-4 py-3 max-w-[90%]">
+              <div className="mr-auto bg-obsidian border border-obsidian-raised rounded-lg px-4 py-3 max-w-[90%]">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "0ms" }} />
-                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "150ms" }} />
-                  <span className="w-2 h-2 rounded-full bg-[#8B7D6B] animate-bounce" style={{ animationDelay: "300ms" }} />
+                  <span className="w-2 h-2 rounded-full bg-stone-mid animate-bounce" style={{ animationDelay: "0ms" }} />
+                  <span className="w-2 h-2 rounded-full bg-stone-mid animate-bounce" style={{ animationDelay: "150ms" }} />
+                  <span className="w-2 h-2 rounded-full bg-stone-mid animate-bounce" style={{ animationDelay: "300ms" }} />
                 </div>
               </div>
             )}
@@ -357,19 +357,19 @@ export default function ChatPage() {
             <p className="text-xs text-red-300 mt-3">{messagesError}</p>
           )}
 
-          <form onSubmit={handleSendPrompt} className="mt-4 border-t border-[#2C1810] pt-4">
+          <form onSubmit={handleSendPrompt} className="mt-4 border-t border-obsidian-raised pt-4">
             <div className="flex gap-3">
               <input
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
                 placeholder={activeThread ? "Ask about this book..." : "Create/select a thread first"}
                 disabled={!activeThread || sending}
-                className="flex-1 bg-[#15100C] border border-[#2C1810] rounded px-4 py-2.5 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C] focus:border-[#C9A84C] disabled:opacity-50"
+                className="flex-1 bg-obsidian border border-obsidian-raised rounded px-4 py-2.5 text-sm text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber disabled:opacity-50"
               />
               <button
                 type="submit"
                 disabled={!activeThread || sending || !prompt.trim()}
-                className="bg-[#C9A84C] text-[#0F0B08] text-sm font-semibold px-4 py-2.5 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="bg-amber text-obsidian text-sm font-semibold px-4 py-2.5 rounded hover:bg-amber-dim transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {sending ? "Sending..." : "Send"}
               </button>

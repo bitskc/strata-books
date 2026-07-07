@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Turn the world's greatest public domain books into guided, immersive audio experiences.",
     start_url: "/app/library",
     display: "standalone",
-    background_color: "#0F0B08",
-    theme_color: "#0F0B08",
+    background_color: "#111010",
+    theme_color: "#111010",
     orientation: "portrait-primary",
     categories: ["books", "education", "entertainment"],
     icons: [

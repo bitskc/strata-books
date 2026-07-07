@@ -40,9 +40,9 @@ const config: Config = {
         "muted-gold": "#B87A2A",
       },
       fontFamily: {
-        serif: ['"DM Serif Display"', "Georgia", "serif"],
-        sans: ['"DM Sans"', "system-ui", "sans-serif"],
-        display: ['"DM Serif Display"', "Georgia", "serif"],
+        serif: ["var(--font-dm-serif)", '"DM Serif Display"', "Georgia", "serif"],
+        sans: ["var(--font-dm-sans)", '"DM Sans"', "system-ui", "sans-serif"],
+        display: ["var(--font-dm-serif)", '"DM Serif Display"', "Georgia", "serif"],
       },
       borderRadius: {
         xl: "0.75rem",

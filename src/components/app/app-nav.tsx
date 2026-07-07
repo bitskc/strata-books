@@ -14,13 +14,13 @@ export function AppNav({ active }: AppNavProps) {
 
   const linkClass = (name: AppNavProps["active"]) =>
     active === name
-      ? "text-[#EDE8E0] hover:text-[#D4933A] transition-colors"
-      : "text-[#9E968C] hover:text-[#EDE8E0] transition-colors";
+      ? "text-stone hover:text-amber transition-colors"
+      : "text-stone-mid hover:text-stone transition-colors";
 
   return (
-    <nav className="sticky top-0 z-40 border-b border-[#2F2B27] bg-[#111010]/80 backdrop-blur-md px-6 py-4">
+    <nav className="sticky top-0 z-40 border-b border-graphite bg-obsidian/80 backdrop-blur-md px-6 py-4">
       <div className="flex items-center justify-between">
-        <Link href="/" className="text-xl font-serif text-[#D4933A] tracking-tight">
+        <Link href="/" className="text-xl font-serif text-amber tracking-tight">
           Strata
         </Link>
 
@@ -43,7 +43,7 @@ export function AppNav({ active }: AppNavProps) {
             </>
           )}
           {user?.isAdmin && (
-            <Link href="/admin/pipeline" className="text-[#D4933A] hover:text-[#F0B86A] transition-colors">
+            <Link href="/admin/pipeline" className="text-amber hover:text-amber-light transition-colors">
               Admin
             </Link>
           )}
@@ -52,7 +52,7 @@ export function AppNav({ active }: AppNavProps) {
           </Link>
           <button
             onClick={signOut}
-            className="text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+            className="text-stone-mid hover:text-stone transition-colors"
           >
             Sign out
           </button>
@@ -64,7 +64,7 @@ export function AppNav({ active }: AppNavProps) {
           aria-label={menuOpen ? "Close menu" : "Open menu"}
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((prev) => !prev)}
-          className="md:hidden flex flex-col gap-1.5 w-11 h-11 items-center justify-center text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+          className="md:hidden flex flex-col gap-1.5 w-11 h-11 items-center justify-center text-stone-mid hover:text-stone transition-colors"
         >
           <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "rotate-45 translate-y-2" : ""}`} />
           <span className={`block h-0.5 w-5 bg-current transition-all ${menuOpen ? "opacity-0" : ""}`} />
@@ -74,7 +74,7 @@ export function AppNav({ active }: AppNavProps) {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="md:hidden mt-4 flex flex-col gap-4 text-sm border-t border-[#2F2B27] pt-4">
+        <div className="md:hidden mt-4 flex flex-col gap-4 text-sm border-t border-graphite pt-4">
           <Link href="/app/library" className={linkClass("library")} onClick={() => setMenuOpen(false)}>
             Library
           </Link>
@@ -92,7 +92,7 @@ export function AppNav({ active }: AppNavProps) {
             </>
           )}
           {user?.isAdmin && (
-            <Link href="/admin/pipeline" className="text-[#D4933A] hover:text-[#F0B86A] transition-colors" onClick={() => setMenuOpen(false)}>
+            <Link href="/admin/pipeline" className="text-amber hover:text-amber-light transition-colors" onClick={() => setMenuOpen(false)}>
               Admin
             </Link>
           )}
@@ -101,7 +101,7 @@ export function AppNav({ active }: AppNavProps) {
           </Link>
           <button
             onClick={() => { setMenuOpen(false); signOut(); }}
-            className="text-left text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+            className="text-left text-stone-mid hover:text-stone transition-colors"
           >
             Sign out
           </button>

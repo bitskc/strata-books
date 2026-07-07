@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Mic, Lightbulb, Waves, Masks, Chat, Moon, BookOpen, Check, ArrowRight } from "@/components/icons";
 import { useState } from "react";
 import { useSession } from "@/lib/session-context";
 import WaitlistForm from "@/components/ui/waitlist-form";
@@ -105,7 +106,7 @@ export default function Home() {
                 href="/app/library"
                 className="rounded-xl bg-amber px-8 py-4 text-base font-semibold text-obsidian transition-colors hover:bg-amber-light"
               >
-                Continue Listening →
+                Continue Listening <ArrowRight size={18} className="ml-1 inline-block align-[-3px]" />
               </Link>
             ) : (
               <>
@@ -152,10 +153,10 @@ export default function Home() {
                 style={{ marginLeft: `${i * 1.5}rem` }}
               >
                 <div
-                  className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl text-2xl"
+                  className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl text-amber"
                   style={{ backgroundColor: layer.tint }}
                 >
-                  {layer.icon}
+                  <layer.icon size={22} />
                 </div>
                 <div className="min-w-0">
                   <div className="mb-1 flex items-center gap-3">
@@ -189,7 +190,7 @@ export default function Home() {
               key={feature.title}
               className="rounded-xl border border-graphite bg-obsidian-surface p-6 transition-colors hover:border-amber/40"
             >
-              <div className="mb-4 text-3xl">{feature.icon}</div>
+              <div className="mb-4 text-amber"><feature.icon size={26} /></div>
               <h3 className="mb-2 text-lg font-semibold">{feature.title}</h3>
               <p className="text-sm leading-relaxed text-stone-mid">
                 {feature.description}
@@ -271,7 +272,7 @@ export default function Home() {
               <ul className="mb-8 space-y-3">
                 {plan.features.map((f) => (
                   <li key={f} className="flex items-start gap-2 text-sm">
-                    <span className={plan.featured ? "text-obsidian" : "text-amber"}>✓</span>
+                    <Check size={16} className={`mt-0.5 flex-shrink-0 ${plan.featured ? "text-obsidian" : "text-amber"}`} />
                     {f}
                   </li>
                 ))}
@@ -334,21 +335,21 @@ export default function Home() {
 
 const layers = [
   {
-    icon: "🎙️",
+    icon: Mic,
     tint: "#D4933A1A",
     title: "Narration",
     description:
       "A clear, expressive read with distinct AI voices cast for each character — so dialogue is vivid and easy to follow.",
   },
   {
-    icon: "💡",
+    icon: Lightbulb,
     tint: "#B87A2A1A",
     title: "Commentary",
     description:
       "Expert insight woven in every few minutes — context, themes, and history — so you always know what's happening and why it matters.",
   },
   {
-    icon: "🌫️",
+    icon: Waves,
     tint: "#7A9E8A1A",
     title: "Atmosphere",
     description:
@@ -358,37 +359,37 @@ const layers = [
 
 const features = [
   {
-    icon: "🎙️",
+    icon: Mic,
     title: "Guided Narration",
     description:
       "AI narration with embedded expert commentary every few minutes — so you always know what's happening and why it matters.",
   },
   {
-    icon: "🌫️",
+    icon: Waves,
     title: "Ambient Atmospheres",
     description:
       "Contextual soundscapes generated for each scene. Hear the monastery bells, feel the tension in the courtroom.",
   },
   {
-    icon: "🎭",
+    icon: Masks,
     title: "Multi-Voice Characters",
     description:
       "Each character gets their own distinct AI voice, making dialogue scenes vivid and easy to follow.",
   },
   {
-    icon: "💬",
+    icon: Chat,
     title: "AI Book Chat",
     description:
       "Ask anything about the book and get answers grounded in the actual text — not hallucinations.",
   },
   {
-    icon: "🌙",
+    icon: Moon,
     title: "Sleep Mode",
     description:
       "Slowed narration, extended pauses, and a sleep timer. Wake up where you actually fell asleep.",
   },
   {
-    icon: "📖",
+    icon: BookOpen,
     title: "Dynamic Abridgment",
     description:
       "Choose your depth: Full, Standard, Essentials, or Highlights Only. Go deep or get the core ideas.",
@@ -411,7 +412,7 @@ const plans = [
   },
   {
     name: "Pro",
-    price: "$9",
+    price: "$5.99",
     period: "per month",
     featured: true,
     cta: "Start free trial",
@@ -426,15 +427,14 @@ const plans = [
   },
   {
     name: "Annual",
-    price: "$79",
-    period: "per year — save 27%",
+    price: "$39.99",
+    period: "per year — save 44%",
     featured: false,
     cta: "Get annual",
     features: [
       "Everything in Pro",
       "Priority book requests",
       "Early access to new titles",
-      "Offline downloads",
     ],
   },
 ];

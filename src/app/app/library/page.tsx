@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
+import { Library as LibraryIcon } from "@/components/icons";
 import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 
@@ -88,8 +89,8 @@ function LibraryContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#111010] flex items-center justify-center">
-        <div className="text-[#9E968C] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-obsidian flex items-center justify-center">
+        <div className="text-stone-mid text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -99,14 +100,14 @@ function LibraryContent() {
   const showUpgradeBanner = searchParams.get("upgrade") === "1";
 
   return (
-    <div className="min-h-screen bg-[#111010] text-[#EDE8E0]">
+    <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="library" />
       <main className="max-w-5xl mx-auto px-6 py-12">
         <div className="mb-10">
-          <h1 className="text-3xl font-serif font-bold text-[#EDE8E0]">
+          <h1 className="text-3xl font-serif font-bold text-stone">
             Your Library
           </h1>
-          <p className="text-[#9E968C] mt-2">
+          <p className="text-stone-mid mt-2">
             {user.tier === "pro"
               ? "Full access — all books, all features."
               : "Free account — explore the first 3 episodes of any book."}
@@ -114,19 +115,19 @@ function LibraryContent() {
         </div>
 
         {showUpgradeBanner && user.tier !== "pro" && (
-          <div className="mb-8 bg-[#D4933A]/10 border border-[#D4933A]/30 rounded-lg px-5 py-4 flex items-start justify-between gap-4">
+          <div className="mb-8 bg-amber/10 border border-amber/30 rounded-lg px-5 py-4 flex items-start justify-between gap-4">
             <div>
-              <p className="text-sm font-semibold text-[#D4933A]">
+              <p className="text-sm font-semibold text-amber">
                 Pro unlocks chat, notes, and highlights.
               </p>
-              <p className="text-sm text-[#9E968C] mt-1">
+              <p className="text-sm text-stone-mid mt-1">
                 You were redirected from a pro-only area. Upgrade from your
                 account page to unlock this section.
               </p>
             </div>
             <Link
               href="/app/account"
-              className="shrink-0 bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors"
+              className="shrink-0 bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-light transition-colors"
             >
               View account
             </Link>
@@ -138,29 +139,29 @@ function LibraryContent() {
             {Array.from({ length: 4 }).map((_, index) => (
               <div
                 key={index}
-                className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6 animate-pulse"
+                className="bg-obsidian-surface border border-graphite rounded-lg p-6 animate-pulse"
               >
-                <div className="h-6 w-2/3 bg-[#2F2B27] rounded mb-4" />
-                <div className="h-4 w-1/3 bg-[#2F2B27] rounded mb-6" />
-                <div className="h-20 bg-[#252220] rounded mb-4" />
-                <div className="h-4 w-1/2 bg-[#2F2B27] rounded" />
+                <div className="h-6 w-2/3 bg-graphite rounded mb-4" />
+                <div className="h-4 w-1/3 bg-graphite rounded mb-6" />
+                <div className="h-20 bg-obsidian-raised rounded mb-4" />
+                <div className="h-4 w-1/2 bg-graphite rounded" />
               </div>
             ))}
           </div>
         ) : catalogError ? (
-          <div className="bg-[#1C1917] border border-red-400/20 rounded-lg p-8 text-center">
-            <h2 className="text-xl font-serif font-semibold text-[#EDE8E0] mb-2">
+          <div className="bg-obsidian-surface border border-red-400/20 rounded-lg p-8 text-center">
+            <h2 className="text-xl font-serif font-semibold text-stone mb-2">
               Couldn&apos;t load your library
             </h2>
             <p className="text-red-300 text-sm max-w-md mx-auto">{catalogError}</p>
           </div>
         ) : books.length === 0 ? (
-          <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-8 text-center">
-            <div className="text-5xl mb-4">📚</div>
-            <h2 className="text-xl font-serif font-semibold text-[#EDE8E0] mb-2">
+          <div className="bg-obsidian-surface border border-graphite rounded-lg p-8 text-center">
+            <div className="mb-4 flex justify-center text-stone-deep"><LibraryIcon size={44} /></div>
+            <h2 className="text-xl font-serif font-semibold text-stone mb-2">
               No books yet
             </h2>
-            <p className="text-[#9E968C] text-sm max-w-md mx-auto">
+            <p className="text-stone-mid text-sm max-w-md mx-auto">
               {user.isAdmin
                 ? "No titles have been processed yet. Use the admin pipeline to ingest your first book."
                 : "We\u2019re producing the first titles now. Check back soon \u2014 they\u2019ll appear here."}
@@ -174,19 +175,19 @@ function LibraryContent() {
                   ? "text-green-400 bg-green-400/10 border-green-400/20"
                   : book.status === "processing"
                   ? "text-blue-400 bg-blue-400/10 border-blue-400/20"
-                  : "text-[#9E968C] bg-[#2F2B27]/40 border-[#2F2B27]";
+                  : "text-stone-mid bg-graphite/40 border-graphite";
 
               return (
                 <article
                   key={book.id}
-                  className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6"
+                  className="bg-obsidian-surface border border-graphite rounded-lg p-6"
                 >
                   <div className="flex items-start justify-between gap-4 mb-5">
                     <div>
-                      <h2 className="text-2xl font-serif font-semibold text-[#EDE8E0]">
+                      <h2 className="text-2xl font-serif font-semibold text-stone">
                         {book.title}
                       </h2>
-                      <p className="text-[#9E968C] mt-1">{book.author}</p>
+                      <p className="text-stone-mid mt-1">{book.author}</p>
                     </div>
                     <span
                       className={`shrink-0 text-xs border px-2.5 py-1 rounded-full ${statusTone}`}
@@ -197,25 +198,25 @@ function LibraryContent() {
                     </span>
                   </div>
 
-                  <p className="text-sm text-[#9E968C] leading-relaxed min-h-[4.5rem]">
+                  <p className="text-sm text-stone-mid leading-relaxed min-h-[4.5rem]">
                     {book.description ||
                       "This title is in your catalog and will show richer metadata once processing is complete."}
                   </p>
 
                   <div className="flex flex-wrap gap-2 mt-5 mb-6">
-                    <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
+                    <span className="bg-graphite text-stone-mid text-xs px-3 py-1 rounded-full">
                       {book.totalEpisodes} episodes
                     </span>
-                    <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
+                    <span className="bg-graphite text-stone-mid text-xs px-3 py-1 rounded-full">
                       {book.readyEpisodes} ready
                     </span>
                     {book.estimatedHours > 0 && (
-                      <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
+                      <span className="bg-graphite text-stone-mid text-xs px-3 py-1 rounded-full">
                         ~{book.estimatedHours} hr
                       </span>
                     )}
                     {book.isSleepRated && (
-                      <span className="bg-[#D4933A]/10 text-[#D4933A] text-xs px-3 py-1 rounded-full border border-[#D4933A]/20">
+                      <span className="bg-amber/10 text-amber text-xs px-3 py-1 rounded-full border border-amber/20">
                         Sleep-rated
                       </span>
                     )}
@@ -223,9 +224,9 @@ function LibraryContent() {
 
                   {book.progress && book.totalDurationSeconds > 0 && (
                     <div className="mt-4 mb-2">
-                      <div className="h-1 bg-[#2F2B27] rounded-full overflow-hidden">
+                      <div className="h-1 bg-graphite rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#7A9E8A] rounded-full transition-all"
+                          className="h-full bg-sage rounded-full transition-all"
                           style={{
                             width: `${Math.min(100, (book.progress.positionSeconds / book.totalDurationSeconds) * 100).toFixed(1)}%`,
                           }}
@@ -236,37 +237,37 @@ function LibraryContent() {
 
                   <div className="space-y-2 text-sm mb-6">
                     {book.progress ? (
-                      <p className="text-[#EDE8E0]">
+                      <p className="text-stone">
                         {book.progress.completed
                           ? "Completed"
                           : `Resume at ${formatTime(book.progress.positionSeconds)}`}
                       </p>
                     ) : book.firstEpisodeTitle ? (
-                      <p className="text-[#EDE8E0]">
+                      <p className="text-stone">
                         Start with: {book.firstEpisodeTitle}
                       </p>
                     ) : (
-                      <p className="text-[#9E968C]">
+                      <p className="text-stone-mid">
                         Episodes will appear here after processing.
                       </p>
                     )}
 
                     {book.newestEpisodeTitle && (
-                      <p className="text-[#9E968C]">
+                      <p className="text-stone-mid">
                         Latest ready: {book.newestEpisodeTitle}
                       </p>
                     )}
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#9E968C]">
+                    <span className="text-xs text-stone-mid">
                       {user.tier === "pro"
                         ? "All ready episodes included"
                         : `${book.freePreviewEpisodes} free preview episodes`}
                     </span>
                     <Link
                       href={`/app/library/${book.id}`}
-                      className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors"
+                      className="bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-light transition-colors"
                     >
                       Open book
                     </Link>
