@@ -32,6 +32,10 @@ export interface PlayerTrack {
   audioUrl: string;
   /** Present only for Pro dual-track playback. */
   atmosphereUrl: string | null;
+  /** Seconds of narration before commentary begins in the full mix. */
+  durationNarrationSecs: number | null;
+  /** Seconds of commentary appended after narration in the full mix. */
+  durationCommentarySecs: number | null;
   nextEpisodeId: number | null;
   previousEpisodeId: number | null;
   /** Route of the full player page for this track. */
