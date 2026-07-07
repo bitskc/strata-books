@@ -1,23 +1,51 @@
 "use client";
 
 /**
- * The focal transport: one scrubber, three controls. Everything else lives in
- * the options sheet — restraint is the aesthetic.
+ * The focal transport: one scrubber, five controls — previous episode,
+ * skip back 15, play/pause, skip forward 30, next episode.
  */
 
+import { useRouter } from "next/navigation";
 import { usePlayer } from "@/lib/player-context";
 import { formatTimeClock } from "@/lib/format";
-import { Play, Pause, SkipBack, SkipForward, Spinner } from "@/components/icons";
+import {
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Previous,
+  Next,
+  Spinner,
+} from "@/components/icons";
 
 export function Transport({ mustRead = false }: { mustRead?: boolean }) {
-  const { isPlaying, isBuffering, currentTime, duration, toggle, seek, skip } =
-    usePlayer();
+  const router = useRouter();
+  const {
+    track,
+    isPlaying,
+    isBuffering,
+    currentTime,
+    duration,
+    toggle,
+    seek,
+    skip,
+  } = usePlayer();
+
+  const previousEpisodeId = track?.previousEpisodeId ?? null;
+  const nextEpisodeId = track?.nextEpisodeId ?? null;
+
+  function goToEpisode(episodeId: number | null) {
+    if (!track || episodeId === null) return;
+    router.push(`/app/library/${track.bookId}/episodes/${episodeId}`);
+  }
 
   return (
     <div className="w-full space-y-5">
       {/* Scrubber */}
       <div className="flex items-center gap-3 text-xs text-stone-mid">
-        <span className="w-11 text-right tabular-nums">{formatTimeClock(Math.floor(currentTime))}</span>
+        <span className="w-11 text-right tabular-nums">
+          {formatTimeClock(Math.floor(currentTime))}
+        </span>
         <div className="relative flex-1">
           <input
             type="range"
@@ -42,22 +70,32 @@ export function Transport({ mustRead = false }: { mustRead?: boolean }) {
         </span>
       </div>
 
-      {/* Three transport controls */}
-      <div className="flex items-center justify-center gap-8">
+      {/* Transport controls */}
+      <div className="flex items-center justify-center gap-4 sm:gap-6">
+        <button
+          type="button"
+          onClick={() => goToEpisode(previousEpisodeId)}
+          disabled={previousEpisodeId === null}
+          aria-label="Previous episode"
+          className="flex h-12 w-12 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone disabled:opacity-25"
+        >
+          <Previous size={24} />
+        </button>
+
         <button
           type="button"
           onClick={() => skip(-15)}
           aria-label="Skip back 15 seconds"
-          className="flex h-12 w-12 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone"
+          className="flex h-14 w-14 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone"
         >
-          <SkipBack size={30} />
+          <SkipBack size={38} />
         </button>
 
         <button
           type="button"
           onClick={toggle}
           aria-label={isBuffering ? "Buffering…" : isPlaying ? "Pause" : "Play"}
-          className="flex h-18 w-18 items-center justify-center rounded-full bg-amber text-obsidian shadow-lg shadow-amber/20 transition-all hover:bg-amber-light hover:shadow-amber/30"
+          className="flex items-center justify-center rounded-full bg-amber text-obsidian shadow-lg shadow-amber/20 transition-all hover:bg-amber-light hover:shadow-amber/30"
           style={{ height: "4.5rem", width: "4.5rem" }}
         >
           {isBuffering ? (
@@ -73,9 +111,19 @@ export function Transport({ mustRead = false }: { mustRead?: boolean }) {
           type="button"
           onClick={() => skip(30)}
           aria-label="Skip forward 30 seconds"
-          className="flex h-12 w-12 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone"
+          className="flex h-14 w-14 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone"
         >
-          <SkipForward size={30} />
+          <SkipForward size={38} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => goToEpisode(nextEpisodeId)}
+          disabled={nextEpisodeId === null}
+          aria-label="Next episode"
+          className="flex h-12 w-12 items-center justify-center rounded-full text-stone-mid transition-colors hover:text-stone disabled:opacity-25"
+        >
+          <Next size={24} />
         </button>
       </div>
     </div>
