@@ -42,10 +42,21 @@ export async function POST(
     return NextResponse.json({ queued: 0, message: "No episodes need audio" });
   }
 
-  // Fire one retry event per episode
-  await inngest.send(
-    needsAudio.map(({ id }) => ({ name: "episode/retry-audio" as const, data: { episodeId: id } }))
-  );
+  // Fire one retry event per episode. inngest.send is a single batched call —
+  // it either enqueues the whole batch or throws, so report success/failure
+  // explicitly rather than assuming every episode was queued.
+  const episodeIds = needsAudio.map(({ id }) => id);
+  try {
+    await inngest.send(
+      episodeIds.map((id) => ({ name: "episode/retry-audio" as const, data: { episodeId: id } }))
+    );
+  } catch (err) {
+    console.error(`[BulkAudio] dispatch failed book=${bookId}:`, err);
+    return NextResponse.json(
+      { error: "Failed to queue audio jobs", queued: 0 },
+      { status: 502 }
+    );
+  }
 
-  return NextResponse.json({ queued: needsAudio.length }, { status: 202 });
+  return NextResponse.json({ queued: episodeIds.length, episodeIds }, { status: 202 });
 }

@@ -32,11 +32,18 @@ export async function POST(
     return NextResponse.json({ error: "Episode has no transcript — cannot generate audio" }, { status: 422 });
   }
 
-  // Mark as pending so the UI shows progress immediately
-  await db.update(episodes).set({ status: "pending", updatedAt: new Date() }).where(eq(episodes.id, episodeId));
+  // Dispatch async Inngest job FIRST — audio generation can take several
+  // minutes. Only flip the episode to "pending" once the job is actually
+  // queued, so a failed dispatch can't strand the episode in a perpetual
+  // "processing" state with no worker running.
+  try {
+    await inngest.send({ name: "episode/retry-audio", data: { episodeId } });
+  } catch (err) {
+    console.error(`[EpisodeRetry] dispatch failed ep=${episodeId}:`, err);
+    return NextResponse.json({ error: "Failed to queue audio job" }, { status: 502 });
+  }
 
-  // Dispatch async Inngest job — audio generation can take several minutes
-  await inngest.send({ name: "episode/retry-audio", data: { episodeId } });
+  await db.update(episodes).set({ status: "pending", updatedAt: new Date() }).where(eq(episodes.id, episodeId));
 
   return NextResponse.json({ queued: true }, { status: 202 });
 }

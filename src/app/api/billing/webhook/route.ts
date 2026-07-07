@@ -75,17 +75,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true });
   }
 
-  // Idempotency: skip events we have already processed
-  try {
-    await db.insert(stripeWebhookEvents).values({
-      eventId: event.id,
-      eventType: event.type,
-    });
-  } catch {
-    // Primary key conflict → already processed
+  // Idempotency (cheap pre-check): skip events we have already fully processed.
+  const [alreadyProcessed] = await db
+    .select({ eventId: stripeWebhookEvents.eventId })
+    .from(stripeWebhookEvents)
+    .where(eq(stripeWebhookEvents.eventId, event.id))
+    .limit(1);
+  if (alreadyProcessed) {
     return NextResponse.json({ received: true });
   }
 
+  // Apply side effects BEFORE marking the event processed. If the user update
+  // throws, we never write the idempotency marker, so the error propagates
+  // (5xx) and Stripe retries — on retry, updateUserFromSubscription runs again
+  // (it sets absolute tier state, so re-running is safe). This prevents the
+  // tier-desync where an event is marked done but the user was never updated.
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
@@ -110,6 +114,19 @@ export async function POST(req: Request) {
 
     default:
       break;
+  }
+
+  // Side effects succeeded → record the event so retries/duplicates are skipped.
+  // A concurrent duplicate delivery may race past the pre-check above; the
+  // insert then conflicts, which is harmless because the side effects are
+  // idempotent.
+  try {
+    await db.insert(stripeWebhookEvents).values({
+      eventId: event.id,
+      eventType: event.type,
+    });
+  } catch {
+    // Primary key conflict → another delivery of the same event already recorded it.
   }
 
   return NextResponse.json({ received: true });

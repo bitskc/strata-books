@@ -61,6 +61,15 @@ export async function POST(
     );
   }
 
+  // Never request a slice beyond the text we actually have — that would strand
+  // the pipeline mid-run and waste LLM/TTS credits on an impossible range.
+  if (newMaxChars > book.rawText.length) {
+    return NextResponse.json(
+      { error: `newMaxChars (${newMaxChars}) exceeds available text length (${book.rawText.length})` },
+      { status: 400 }
+    );
+  }
+
   // Create a new pipeline job record for tracking
   const [job] = await db
     .insert(pipelineJobs)

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/api-auth";
 import { books, episodes } from "../../../../../../shared/schema";
@@ -17,6 +17,19 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status") ?? "pending_review";
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 200);
+  const offset = Math.max(parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
+
+  const whereClause = and(
+    eq(episodes.commentaryStatus, status),
+    isNotNull(episodes.commentary),
+    ne(episodes.commentary, ""),
+  );
+
+  const [{ total }] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(episodes)
+    .where(whereClause);
 
   const rows = await db
     .select({
@@ -35,14 +48,10 @@ export async function GET(req: Request) {
     })
     .from(episodes)
     .innerJoin(books, eq(episodes.bookId, books.id))
-    .where(
-      and(
-        eq(episodes.commentaryStatus, status),
-        isNotNull(episodes.commentary),
-        ne(episodes.commentary, ""),
-      )
-    )
-    .orderBy(asc(episodes.bookId), asc(episodes.episodeNumber));
+    .where(whereClause)
+    .orderBy(asc(episodes.bookId), asc(episodes.episodeNumber))
+    .limit(limit)
+    .offset(offset);
 
   // Surface ungrounded-flagged items first within the list.
   const queue = rows
@@ -57,5 +66,5 @@ export async function GET(req: Request) {
     })
     .sort((a, b) => Number(b.flagged) - Number(a.flagged));
 
-  return NextResponse.json({ queue, count: queue.length });
+  return NextResponse.json({ queue, count: queue.length, total, limit, offset });
 }
