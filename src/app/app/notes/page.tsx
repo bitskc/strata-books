@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Mail } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatTimeClock as formatTime } from "@/lib/format";
@@ -122,8 +123,8 @@ export default function NotesPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-obsidian flex items-center justify-center">
+        <div className="text-stone-mid text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -131,13 +132,13 @@ export default function NotesPage() {
   if (!user || user.tier !== "pro") return null;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="notes" />
       <main className="max-w-4xl mx-auto px-6 py-12">
         <header className="mb-10 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-serif font-bold">Notes</h1>
-            <p className="text-[#8B7D6B] mt-2">
+            <p className="text-stone-mid mt-2">
               Save moments worth revisiting while you listen.
             </p>
           </div>
@@ -146,14 +147,14 @@ export default function NotesPage() {
               <a
                 href="/api/notes/export?format=markdown"
                 download
-                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="rounded-lg border border-obsidian-raised bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
               >
                 Export .md
               </a>
               <a
                 href="/api/notes/export?format=pdf"
                 download
-                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="rounded-lg border border-obsidian-raised bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
               >
                 Export PDF
               </a>
@@ -162,16 +163,16 @@ export default function NotesPage() {
                   const subject = encodeURIComponent("My Strata reading notes");
                   let body = "My Notes — Strata\n\n";
                   items.forEach((n) => {
-                    body += `📖 ${n.bookTitle} · Ep.${n.episodeNumber}: ${n.episodeTitle}\n`;
+                    body += `• ${n.bookTitle} · Ep.${n.episodeNumber}: ${n.episodeTitle}\n`;
                     body += `   ${formatTime(n.positionSeconds)}\n`;
                     if (n.annotation) body += `${n.annotation}\n`;
                     body += "\n";
                   });
                   return `mailto:?subject=${subject}&body=${encodeURIComponent(body)}`;
                 })()}
-                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="rounded-lg border border-obsidian-raised bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
               >
-                📧 Email digest
+                <Mail size={15} className="mr-1.5 inline-block align-[-2px]" />Email digest
               </a>
             </div>
           )}
@@ -186,34 +187,34 @@ export default function NotesPage() {
         {pageLoading ? (
           <div className="space-y-4">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5 animate-pulse">
-                <div className="h-5 w-1/3 bg-[#2C1810] rounded mb-3" />
-                <div className="h-16 bg-[#15100C] rounded" />
+              <div key={index} className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5 animate-pulse">
+                <div className="h-5 w-1/3 bg-obsidian-raised rounded mb-3" />
+                <div className="h-16 bg-obsidian rounded" />
               </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-8 text-center">
+          <div className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-8 text-center">
             <h2 className="text-xl font-serif font-semibold mb-2">No notes yet</h2>
-            <p className="text-sm text-[#8B7D6B] max-w-md mx-auto">
+            <p className="text-sm text-stone-mid max-w-md mx-auto">
               Start listening to any episode and save notes from the player sidebar.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             {items.map((note) => (
-              <article key={note.id} className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5">
+              <article key={note.id} className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5">
                 <div className="flex items-start justify-between gap-4 mb-3">
                   <div>
-                    <p className="text-sm font-semibold text-[#F5F0E8]">{note.bookTitle}</p>
-                    <p className="text-sm text-[#8B7D6B]">
+                    <p className="text-sm font-semibold text-stone">{note.bookTitle}</p>
+                    <p className="text-sm text-stone-mid">
                       Episode {note.episodeNumber}: {note.episodeTitle}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <Link
                       href={`/app/library/${note.bookId}/episodes/${note.episodeId}`}
-                      className="text-sm text-[#C9A84C] hover:underline"
+                      className="text-sm text-amber hover:underline"
                     >
                       Jump to moment
                     </Link>
@@ -223,7 +224,7 @@ export default function NotesPage() {
                         setEditingId(note.id);
                         setEditText(note.annotation ?? "");
                       }}
-                      className="text-xs text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                      className="text-xs text-stone-mid hover:text-stone transition-colors"
                     >
                       Edit
                     </button>
@@ -232,19 +233,19 @@ export default function NotesPage() {
                       onClick={() => { void deleteNote(note.id); }}
                       disabled={deletingId === note.id}
                       aria-label="Delete note"
-                      className="text-xs text-[#8B7D6B] hover:text-red-400 transition-colors disabled:opacity-40"
+                      className="text-xs text-stone-mid hover:text-red-400 transition-colors disabled:opacity-40"
                     >
                       {deletingId === note.id ? "…" : "Delete"}
                     </button>
                   </div>
                 </div>
 
-                <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mb-2">
+                <p className="text-xs uppercase tracking-widest text-stone-mid mb-2">
                   {formatTime(note.positionSeconds)}
                 </p>
 
                 {note.textSnippet && (
-                  <blockquote className="border-l-2 border-[#2C1810] pl-4 text-sm italic text-[#B8AB9A] mb-3">
+                  <blockquote className="border-l-2 border-obsidian-raised pl-4 text-sm italic text-stone-mid mb-3">
                     {note.textSnippet}
                   </blockquote>
                 )}
@@ -255,28 +256,28 @@ export default function NotesPage() {
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       rows={4}
-                      className="w-full bg-[#15100C] border border-[#2C1810] rounded px-3 py-2 text-sm text-[#F5F0E8] placeholder-[#8B7D6B] focus:outline-none focus:border-[#C9A84C]"
+                      className="w-full bg-obsidian border border-obsidian-raised rounded px-3 py-2 text-sm text-stone placeholder-stone-mid focus:outline-none focus:border-amber"
                     />
                     <div className="flex items-center gap-2 mt-2">
                       <button
                         type="button"
                         onClick={() => { void saveEdit(note.id); }}
                         disabled={!editText.trim()}
-                        className="text-xs bg-[#C9A84C] text-[#0F0B08] font-semibold px-3 py-1.5 rounded hover:bg-[#A88B3A] transition-colors disabled:opacity-50"
+                        className="text-xs bg-amber text-obsidian font-semibold px-3 py-1.5 rounded hover:bg-amber-dim transition-colors disabled:opacity-50"
                       >
                         Save
                       </button>
                       <button
                         type="button"
                         onClick={() => { setEditingId(null); setEditText(""); }}
-                        className="text-xs text-[#8B7D6B] hover:text-[#F5F0E8] transition-colors px-2 py-1.5"
+                        className="text-xs text-stone-mid hover:text-stone transition-colors px-2 py-1.5"
                       >
                         Cancel
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm leading-7 text-[#D7CCBF] whitespace-pre-wrap">
+                  <p className="text-sm leading-7 text-stone whitespace-pre-wrap">
                     {note.annotation}
                   </p>
                 )}

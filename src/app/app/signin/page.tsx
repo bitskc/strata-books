@@ -15,19 +15,19 @@ export default function SignInPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#111010] flex items-center justify-center px-4">
+    <div className="min-h-screen bg-obsidian flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-10">
-          <Link href="/" className="text-3xl font-serif font-bold text-[#D4933A]">
+          <Link href="/" className="text-3xl font-serif font-bold text-amber">
             Strata
           </Link>
-          <p className="text-[#9E968C] mt-2 text-sm">
+          <p className="text-stone-mid mt-2 text-sm">
             Welcome back. The books await.
           </p>
         </div>
 
-        <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-8">
-          <h1 className="text-xl font-semibold text-[#EDE8E0] mb-6">
+        <div className="bg-obsidian-surface border border-graphite rounded-lg p-8">
+          <h1 className="text-xl font-semibold text-stone mb-6">
             Sign in to your account
           </h1>
           <AuthForm mode="signin" onSuccess={handleSuccess} />

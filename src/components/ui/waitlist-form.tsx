@@ -1,5 +1,6 @@
 "use client";
 
+import { Check } from "@/components/icons";
 import { useState } from "react";
 
 type Status = "idle" | "loading" | "success" | "error";
@@ -45,7 +46,7 @@ export default function WaitlistForm({ className = "" }: { className?: string })
         aria-live="polite"
       >
         <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-sage text-obsidian text-sm font-bold">
-          ✓
+          <Check size={18} />
         </span>
         <div>
           <p className="font-semibold text-stone">Thanks for your interest!</p>

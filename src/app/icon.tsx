@@ -14,12 +14,12 @@ export default function Icon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#0F0B08",
+          backgroundColor: "#111010",
           borderRadius: "6px",
           fontFamily: "Georgia, serif",
           fontSize: "22px",
           fontWeight: 700,
-          color: "#C9A84C",
+          color: "#D4933A",
         }}
       >
         S

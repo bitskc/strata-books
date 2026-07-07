@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowLeft, ArrowUpRight, ArrowRight, Mail } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { formatTime, formatTimeClock } from "@/lib/format";
@@ -108,20 +109,20 @@ function NoteCard({
   }
 
   return (
-    <article className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-5">
+    <article className="bg-obsidian-surface border border-graphite rounded-lg p-5">
       <div className="flex items-start justify-between gap-4 mb-2">
         <div>
-          <p className="text-sm text-[#9E968C]">
+          <p className="text-sm text-stone-mid">
             Episode {note.episodeNumber}: {note.episodeTitle}
           </p>
-          <p className="text-xs text-[#9E968C] mt-0.5">
+          <p className="text-xs text-stone-mid mt-0.5">
             {formatTimeClock(note.positionSeconds)}
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <Link
             href={`/app/library/${bookId}/episodes/${note.episodeId}`}
-            className="text-xs text-[#D4933A] hover:underline"
+            className="text-xs text-amber hover:underline"
           >
             Go to moment
           </Link>
@@ -131,7 +132,7 @@ function NoteCard({
               setEditText(note.annotation ?? "");
               setEditing(true);
             }}
-            className="text-xs text-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+            className="text-xs text-stone-mid hover:text-stone transition-colors"
           >
             Edit
           </button>
@@ -139,14 +140,14 @@ function NoteCard({
             type="button"
             onClick={() => { onDelete(note.id); }}
             disabled={deletingId === note.id}
-            className="text-xs text-[#9E968C] hover:text-red-400 transition-colors disabled:opacity-40"
+            className="text-xs text-stone-mid hover:text-red-400 transition-colors disabled:opacity-40"
           >
             {deletingId === note.id ? "…" : "Delete"}
           </button>
         </div>
       </div>
       {note.textSnippet && (
-        <blockquote className="border-l-2 border-[#2F2B27] pl-4 text-sm italic text-[#9E968C] mb-2">
+        <blockquote className="border-l-2 border-graphite pl-4 text-sm italic text-stone-mid mb-2">
           {note.textSnippet}
         </blockquote>
       )}
@@ -156,21 +157,21 @@ function NoteCard({
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
             rows={4}
-            className="w-full bg-[#111010] border border-[#2F2B27] rounded px-3 py-2 text-sm text-[#EDE8E0] placeholder-[#9E968C] focus:outline-none focus:border-[#D4933A]"
+            className="w-full bg-obsidian border border-graphite rounded px-3 py-2 text-sm text-stone placeholder-stone-mid focus:outline-none focus:border-amber"
           />
           <div className="flex items-center gap-2 mt-2">
             <button
               type="button"
               onClick={() => { void save(); }}
               disabled={saving || !editText.trim()}
-              className="text-xs bg-[#D4933A] text-[#111010] font-semibold px-3 py-1.5 rounded hover:bg-[#F0B86A] transition-colors disabled:opacity-50"
+              className="text-xs bg-amber text-obsidian font-semibold px-3 py-1.5 rounded hover:bg-amber-light transition-colors disabled:opacity-50"
             >
               {saving ? "Saving…" : "Save"}
             </button>
             <button
               type="button"
               onClick={() => { setEditing(false); setEditText(note.annotation ?? ""); }}
-              className="text-xs text-[#9E968C] hover:text-[#EDE8E0] transition-colors px-2 py-1.5"
+              className="text-xs text-stone-mid hover:text-stone transition-colors px-2 py-1.5"
             >
               Cancel
             </button>
@@ -178,7 +179,7 @@ function NoteCard({
         </div>
       ) : (
         note.annotation && (
-          <p className="text-sm leading-7 text-[#EDE8E0] whitespace-pre-wrap">
+          <p className="text-sm leading-7 text-stone whitespace-pre-wrap">
             {note.annotation}
           </p>
         )
@@ -320,8 +321,8 @@ export default function BookDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#111010] flex items-center justify-center">
-        <div className="text-[#9E968C] text-sm animate-pulse">Loading…</div>
+      <div className="min-h-screen bg-obsidian flex items-center justify-center">
+        <div className="text-stone-mid text-sm animate-pulse">Loading…</div>
       </div>
     );
   }
@@ -346,21 +347,21 @@ export default function BookDetailPage() {
   const mustReadCount = (detail?.episodes ?? []).filter((e) => e.mustRead).length;
 
   return (
-    <div className="min-h-screen bg-[#111010] text-[#EDE8E0]">
+    <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="library" />
       <main className="max-w-5xl mx-auto px-6 py-12">
-        <Link href="/app/library" className="text-sm text-[#9E968C] hover:text-[#EDE8E0] transition-colors">
-          ← Back to library
+        <Link href="/app/library" className="text-sm text-stone-mid hover:text-stone transition-colors">
+          <ArrowLeft size={16} className="mr-1 inline-block align-[-3px]" />Back to library
         </Link>
 
         {pageLoading ? (
           <div className="mt-8 space-y-4 animate-pulse">
-            <div className="h-10 w-2/3 bg-[#2F2B27] rounded" />
-            <div className="h-5 w-1/3 bg-[#2F2B27] rounded" />
-            <div className="h-28 bg-[#111010] rounded" />
+            <div className="h-10 w-2/3 bg-graphite rounded" />
+            <div className="h-5 w-1/3 bg-graphite rounded" />
+            <div className="h-28 bg-obsidian rounded" />
           </div>
         ) : pageError || !detail ? (
-          <div className="mt-8 bg-[#1C1917] border border-red-400/20 rounded-lg p-8 text-center">
+          <div className="mt-8 bg-obsidian-surface border border-red-400/20 rounded-lg p-8 text-center">
             <h1 className="text-2xl font-serif font-semibold mb-3">Couldn&apos;t load this book</h1>
             <p className="text-red-300 text-sm">{pageError || "Unknown error"}</p>
           </div>
@@ -370,36 +371,36 @@ export default function BookDetailPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h1 className="text-4xl font-serif font-bold">{detail.book.title}</h1>
-                  <p className="text-lg text-[#9E968C] mt-2">{detail.book.author}</p>
+                  <p className="text-lg text-stone-mid mt-2">{detail.book.author}</p>
                 </div>
-                <span className="text-xs px-3 py-1 rounded-full border border-[#2F2B27] text-[#9E968C]">
+                <span className="text-xs px-3 py-1 rounded-full border border-graphite text-stone-mid">
                   {detail.book.status === "ready"
                     ? `${detail.episodes.filter((episode) => episode.audioUrlFull).length} ready episodes`
                     : detail.book.processingStage || detail.book.status}
                 </span>
               </div>
 
-              <p className="text-[#9E968C] leading-relaxed mt-6 max-w-3xl">
+              <p className="text-stone-mid leading-relaxed mt-6 max-w-3xl">
                 {detail.book.description ||
                   "This title is in your library. Episode-level playback and notes are being layered in as the catalog takes shape."}
               </p>
 
               <div className="flex flex-wrap gap-2 mt-5">
-                <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
+                <span className="bg-graphite text-stone-mid text-xs px-3 py-1 rounded-full">
                   {detail.book.totalEpisodes || detail.episodes.length} total episodes
                 </span>
                 {mustReadCount > 0 && (
-                  <span className="bg-[#D4933A]/10 text-[#D4933A] text-xs px-3 py-1 rounded-full border border-[#D4933A]/20">
+                  <span className="bg-amber/10 text-amber text-xs px-3 py-1 rounded-full border border-amber/20">
                     {mustReadCount} must-read {mustReadCount === 1 ? "episode" : "episodes"}
                   </span>
                 )}
                 {detail.book.isSleepRated && (
-                  <span className="bg-[#D4933A]/10 text-[#D4933A] text-xs px-3 py-1 rounded-full border border-[#D4933A]/20">
+                  <span className="bg-amber/10 text-amber text-xs px-3 py-1 rounded-full border border-amber/20">
                     Sleep-rated
                   </span>
                 )}
                 {detail.tier === "free" && (
-                  <span className="bg-[#2F2B27] text-[#9E968C] text-xs px-3 py-1 rounded-full">
+                  <span className="bg-graphite text-stone-mid text-xs px-3 py-1 rounded-full">
                     Free tier: first 3 episodes unlocked
                   </span>
                 )}
@@ -407,7 +408,7 @@ export default function BookDetailPage() {
             </header>
 
             {/* Tab bar */}
-            <div className="flex items-center gap-1 border-b border-[#2F2B27] mb-8">
+            <div className="flex items-center gap-1 border-b border-graphite mb-8">
               {(["episodes", "most-quoted", "notes"] as const).map((tab) => {
                 const labels: Record<ActiveTab, string> = {
                   episodes: "Episodes",
@@ -421,13 +422,13 @@ export default function BookDetailPage() {
                     onClick={() => setActiveTab(tab)}
                     className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
                       activeTab === tab
-                        ? "border-[#D4933A] text-[#EDE8E0]"
-                        : "border-transparent text-[#9E968C] hover:text-[#EDE8E0]"
+                        ? "border-amber text-stone"
+                        : "border-transparent text-stone-mid hover:text-stone"
                     }`}
                   >
                     {labels[tab]}
                     {tab === "most-quoted" && featuredQuotes.length > 0 && (
-                      <span className="ml-2 text-xs text-[#9E968C]">({featuredQuotes.length})</span>
+                      <span className="ml-2 text-xs text-stone-mid">({featuredQuotes.length})</span>
                     )}
                   </button>
                 );
@@ -439,8 +440,8 @@ export default function BookDetailPage() {
               <section className="space-y-4">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-serif font-semibold text-[#EDE8E0]">Episodes</h2>
-                    <p className="text-sm text-[#9E968C] mt-1">
+                    <h2 className="text-xl font-serif font-semibold text-stone">Episodes</h2>
+                    <p className="text-sm text-stone-mid mt-1">
                       Browse the full sequence or focus only on pivotal scenes.
                     </p>
                   </div>
@@ -450,8 +451,8 @@ export default function BookDetailPage() {
                     onClick={() => setMustReadOnly((current) => !current)}
                     className={`rounded-full border px-4 py-2 text-xs uppercase tracking-widest transition-colors ${
                       mustReadOnly
-                        ? "border-[#D4933A] bg-[#D4933A]/10 text-[#D4933A]"
-                        : "border-[#2F2B27] text-[#9E968C] hover:text-[#EDE8E0]"
+                        ? "border-amber bg-amber/10 text-amber"
+                        : "border-graphite text-stone-mid hover:text-stone"
                     }`}
                   >
                     {mustReadOnly ? "Showing Must Read" : "Show Must Read Only"}
@@ -459,31 +460,31 @@ export default function BookDetailPage() {
                 </div>
 
                 {detail.episodes.length === 0 ? (
-                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6 text-sm text-[#9E968C]">
+                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-6 text-sm text-stone-mid">
                     This book doesn&apos;t have episode records yet.
                   </div>
                 ) : visibleEpisodes.length === 0 ? (
-                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-6 text-sm text-[#9E968C]">
+                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-6 text-sm text-stone-mid">
                     No episodes in this book are tagged as must-read yet.
                   </div>
                 ) : (
                   visibleEpisodes.map((episode) => (
                     <article
                       key={episode.id}
-                      className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+                      className="bg-obsidian-surface border border-graphite rounded-lg p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
                     >
                       <div>
                         <div className="flex items-center gap-3 mb-1">
-                          <h2 className="text-lg font-semibold text-[#EDE8E0]">
+                          <h2 className="text-lg font-semibold text-stone">
                             Episode {episode.episodeNumber}: {episode.title}
                           </h2>
                           {episode.mustRead && (
-                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#D4933A]/10 text-[#D4933A] border border-[#D4933A]/20">
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber/10 text-amber border border-amber/20">
                               Must-read
                             </span>
                           )}
                         </div>
-                        <p className="text-sm text-[#9E968C]">
+                        <p className="text-sm text-stone-mid">
                           {episode.chapterRef || "Scene chapter details coming soon"}
                           {episode.durationSeconds
                             ? ` • ${Math.round(episode.durationSeconds / 60)} min`
@@ -491,14 +492,14 @@ export default function BookDetailPage() {
                           {episode.sceneMood ? ` • ${episode.sceneMood}` : ""}
                         </p>
                         {episode.progress && (
-                          <p className="text-xs text-[#9E968C] mt-2">
+                          <p className="text-xs text-stone-mid mt-2">
                             {episode.progress.completed
                               ? "Completed"
                               : `Resume from ${formatTime(episode.progress.positionSeconds)}`}
                           </p>
                         )}
                         {episode.mostQuotedPassages.length > 0 && (
-                          <p className="text-sm text-[#EDE8E0] mt-3 line-clamp-2">
+                          <p className="text-sm text-stone mt-3 line-clamp-2">
                             &ldquo;{episode.mostQuotedPassages[0]}&rdquo;
                           </p>
                         )}
@@ -508,16 +509,16 @@ export default function BookDetailPage() {
                         {episode.audioUrlFull && episode.canAccess ? (
                           <Link
                             href={`/app/library/${params.bookId}/episodes/${episode.id}`}
-                            className="bg-[#D4933A] text-[#111010] text-sm font-semibold px-4 py-2 rounded hover:bg-[#F0B86A] transition-colors"
+                            className="bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-light transition-colors"
                           >
                             Play episode
                           </Link>
                         ) : episode.audioUrlFull ? (
-                          <span className="text-xs text-[#9E968C] px-3 py-2 border border-[#2F2B27] rounded">
+                          <span className="text-xs text-stone-mid px-3 py-2 border border-graphite rounded">
                             Pro required
                           </span>
                         ) : (
-                          <span className="text-xs text-[#9E968C] px-3 py-2 border border-[#2F2B27] rounded">
+                          <span className="text-xs text-stone-mid px-3 py-2 border border-graphite rounded">
                             Not ready yet
                           </span>
                         )}
@@ -532,14 +533,14 @@ export default function BookDetailPage() {
             {activeTab === "most-quoted" && (
               <section>
                 <div className="mb-6">
-                  <h2 className="text-xl font-serif font-semibold text-[#EDE8E0]">Most Quoted Passages</h2>
-                  <p className="text-sm text-[#9E968C] mt-1">
+                  <h2 className="text-xl font-serif font-semibold text-stone">Most Quoted Passages</h2>
+                  <p className="text-sm text-stone-mid mt-1">
                     Landmark lines surfaced by the pipeline — quick re-entry points into the text.
                   </p>
                 </div>
 
                 {featuredQuotes.length === 0 ? (
-                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-8 text-center text-sm text-[#9E968C]">
+                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-8 text-center text-sm text-stone-mid">
                     No quoted passages have been tagged for this book yet.
                   </div>
                 ) : (
@@ -550,18 +551,18 @@ export default function BookDetailPage() {
                       return (
                         <div
                           key={`${quote.episodeId}-${quote.passage}`}
-                          className="rounded-lg border border-[#2F2B27] bg-[#111010] px-4 py-4"
+                          className="rounded-lg border border-graphite bg-obsidian px-4 py-4"
                         >
                           <Link
                             href={`/app/library/${params.bookId}/episodes/${quote.episodeId}`}
-                            className="block hover:text-[#D4933A] transition-colors"
+                            className="block hover:text-amber transition-colors"
                           >
-                            <p className="text-sm leading-7 text-[#EDE8E0]">&ldquo;{quote.passage}&rdquo;</p>
-                            <p className="text-xs uppercase tracking-widest text-[#9E968C] mt-3">
+                            <p className="text-sm leading-7 text-stone">&ldquo;{quote.passage}&rdquo;</p>
+                            <p className="text-xs uppercase tracking-widest text-stone-mid mt-3">
                               Episode {quote.episodeNumber}: {quote.episodeTitle}
                             </p>
                           </Link>
-                          <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#2F2B27]">
+                          <div className="flex items-center gap-2 mt-3 pt-3 border-t border-graphite">
                             <button
                               type="button"
                               onClick={async () => {
@@ -580,9 +581,9 @@ export default function BookDetailPage() {
                                   window.open(cardUrl, "_blank");
                                 }
                               }}
-                              className="text-xs text-[#9E968C] hover:text-[#D4933A] transition-colors"
+                              className="text-xs text-stone-mid hover:text-amber transition-colors"
                             >
-                              Share card ↗
+                              Share card <ArrowUpRight size={14} className="ml-0.5 inline-block align-[-2px]" />
                             </button>
                             <button
                               type="button"
@@ -592,7 +593,7 @@ export default function BookDetailPage() {
                                 a.download = `strata-quote-${quote.episodeNumber}.png`;
                                 a.click();
                               }}
-                              className="text-xs text-[#9E968C] hover:text-[#D4933A] transition-colors"
+                              className="text-xs text-stone-mid hover:text-amber transition-colors"
                             >
                               Download
                             </button>
@@ -610,8 +611,8 @@ export default function BookDetailPage() {
               <section>
                 <div className="flex items-start justify-between gap-4 mb-6">
                   <div>
-                    <h2 className="text-xl font-serif font-semibold text-[#EDE8E0]">Notes & Highlights</h2>
-                    <p className="text-sm text-[#9E968C] mt-1">
+                    <h2 className="text-xl font-serif font-semibold text-stone">Notes & Highlights</h2>
+                    <p className="text-sm text-stone-mid mt-1">
                       Your annotations for this book, sorted by episode.
                     </p>
                   </div>
@@ -620,14 +621,14 @@ export default function BookDetailPage() {
                       <a
                         href={`/api/notes/export?format=markdown&bookId=${params.bookId}`}
                         download
-                        className="rounded-lg border border-[#2F2B27] bg-[#111010] px-3 py-2 text-xs text-[#9E968C] hover:border-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+                        className="rounded-lg border border-graphite bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
                       >
                         Export Notes .md
                       </a>
                       <a
                         href={`/api/highlights/export?format=markdown&bookId=${params.bookId}`}
                         download
-                        className="rounded-lg border border-[#2F2B27] bg-[#111010] px-3 py-2 text-xs text-[#9E968C] hover:border-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+                        className="rounded-lg border border-graphite bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
                       >
                         Export Highlights .md
                       </a>
@@ -638,20 +639,20 @@ export default function BookDetailPage() {
                             const subject = encodeURIComponent(`My notes: ${title}`);
                             let body = `Notes & Highlights — ${title}\n\n`;
                             highlights.forEach((h) => {
-                              body += `★ Ep.${h.episodeNumber} at ${formatTimeClock(h.positionSeconds)}: ${h.textSnippet}\n`;
-                              if (h.annotation) body += `  → ${h.annotation}\n`;
+                              body += `• Ep.${h.episodeNumber} at ${formatTimeClock(h.positionSeconds)}: ${h.textSnippet}\n`;
+                              if (h.annotation) body += `    ${h.annotation}\n`;
                               body += "\n";
                             });
                             notes.forEach((n) => {
-                              body += `📝 Ep.${n.episodeNumber} at ${formatTimeClock(n.positionSeconds)}:\n`;
+                              body += `• Ep.${n.episodeNumber} at ${formatTimeClock(n.positionSeconds)}:\n`;
                               if (n.annotation) body += `${n.annotation}\n`;
                               body += "\n";
                             });
                             return `mailto:?subject=${subject}&body=${encodeURIComponent(body)}`;
                           })()}
-                          className="rounded-lg border border-[#2F2B27] bg-[#111010] px-3 py-2 text-xs text-[#9E968C] hover:border-[#9E968C] hover:text-[#EDE8E0] transition-colors"
+                          className="rounded-lg border border-graphite bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
                         >
-                          📧 Email digest
+                          <Mail size={15} className="mr-1.5 inline-block align-[-2px]" />Email digest
                         </a>
                       )}
                     </div>
@@ -659,28 +660,28 @@ export default function BookDetailPage() {
                 </div>
 
                 {user.tier !== "pro" ? (
-                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-8 text-center">
-                    <p className="text-sm text-[#9E968C]">Notes & highlights are a Pro feature.</p>
+                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-8 text-center">
+                    <p className="text-sm text-stone-mid">Notes & highlights are a Pro feature.</p>
                     <Link
                       href="/app/library?upgrade=1"
-                      className="mt-4 inline-block text-sm text-[#D4933A] hover:underline"
+                      className="mt-4 inline-block text-sm text-amber hover:underline"
                     >
-                      Upgrade to Pro →
+                      Upgrade to Pro <ArrowRight size={15} className="ml-1 inline-block align-[-2px]" />
                     </Link>
                   </div>
                 ) : notesLoading ? (
                   <div className="space-y-4">
                     {Array.from({ length: 3 }).map((_, i) => (
-                      <div key={i} className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-5 animate-pulse">
-                        <div className="h-4 w-1/3 bg-[#2F2B27] rounded mb-3" />
-                        <div className="h-12 bg-[#111010] rounded" />
+                      <div key={i} className="bg-obsidian-surface border border-graphite rounded-lg p-5 animate-pulse">
+                        <div className="h-4 w-1/3 bg-graphite rounded mb-3" />
+                        <div className="h-12 bg-obsidian rounded" />
                       </div>
                     ))}
                   </div>
                 ) : notes.length === 0 && highlights.length === 0 ? (
-                  <div className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-8 text-center">
+                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-8 text-center">
                     <h3 className="text-lg font-serif font-semibold mb-2">No annotations yet</h3>
-                    <p className="text-sm text-[#9E968C] max-w-md mx-auto">
+                    <p className="text-sm text-stone-mid max-w-md mx-auto">
                       While listening, use the Quick note and Quick highlight panels in the player sidebar.
                     </p>
                   </div>
@@ -688,24 +689,24 @@ export default function BookDetailPage() {
                   <div className="space-y-3">
                     {highlights.length > 0 && (
                       <>
-                        <h3 className="text-sm font-semibold text-[#9E968C] uppercase tracking-widest mt-4 mb-2">
+                        <h3 className="text-sm font-semibold text-stone-mid uppercase tracking-widest mt-4 mb-2">
                           Highlights ({highlights.length})
                         </h3>
                         {highlights.map((highlight) => (
-                          <article key={highlight.id} className="bg-[#1C1917] border border-[#2F2B27] rounded-lg p-5">
+                          <article key={highlight.id} className="bg-obsidian-surface border border-graphite rounded-lg p-5">
                             <div className="flex items-start justify-between gap-4 mb-2">
                               <div>
-                                <p className="text-sm text-[#9E968C]">
+                                <p className="text-sm text-stone-mid">
                                   Episode {highlight.episodeNumber}: {highlight.episodeTitle}
                                 </p>
-                                <p className="text-xs text-[#9E968C] mt-0.5">
+                                <p className="text-xs text-stone-mid mt-0.5">
                                   {formatTimeClock(highlight.positionSeconds)}
                                 </p>
                               </div>
                               <div className="flex items-center gap-3 shrink-0">
                                 <Link
                                   href={`/app/library/${params.bookId}/episodes/${highlight.episodeId}`}
-                                  className="text-xs text-[#D4933A] hover:underline"
+                                  className="text-xs text-amber hover:underline"
                                 >
                                   Go to moment
                                 </Link>
@@ -713,17 +714,17 @@ export default function BookDetailPage() {
                                   type="button"
                                   onClick={() => { void deleteHighlight(highlight.id); }}
                                   disabled={deletingHighlightId === highlight.id}
-                                  className="text-xs text-[#9E968C] hover:text-red-400 transition-colors disabled:opacity-40"
+                                  className="text-xs text-stone-mid hover:text-red-400 transition-colors disabled:opacity-40"
                                 >
                                   {deletingHighlightId === highlight.id ? "…" : "Delete"}
                                 </button>
                               </div>
                             </div>
-                            <blockquote className="border-l-2 border-[#D4933A]/40 pl-4 text-sm italic text-[#9E968C]">
+                            <blockquote className="border-l-2 border-amber/40 pl-4 text-sm italic text-stone-mid">
                               {highlight.textSnippet}
                             </blockquote>
                             {highlight.annotation && (
-                              <p className="text-sm text-[#EDE8E0] mt-2">{highlight.annotation}</p>
+                              <p className="text-sm text-stone mt-2">{highlight.annotation}</p>
                             )}
                           </article>
                         ))}
@@ -732,7 +733,7 @@ export default function BookDetailPage() {
 
                     {notes.length > 0 && (
                       <>
-                        <h3 className="text-sm font-semibold text-[#9E968C] uppercase tracking-widest mt-6 mb-2">
+                        <h3 className="text-sm font-semibold text-stone-mid uppercase tracking-widest mt-6 mb-2">
                           Notes ({notes.length})
                         </h3>
                         {notes.map((note) => (

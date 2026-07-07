@@ -109,7 +109,7 @@ export default function CommentaryReviewPage() {
                     {v
                       ? v.grounded
                         ? `grounded (${Math.round((v.confidence ?? 0) * 100)}%)`
-                        : "⚠ ungrounded"
+                        : "ungrounded"
                       : "no verdict"}
                   </span>
                 </div>

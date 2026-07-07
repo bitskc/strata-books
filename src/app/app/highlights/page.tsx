@@ -97,8 +97,8 @@ export default function HighlightsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0B08] flex items-center justify-center">
-        <div className="text-[#8B7D6B] text-sm animate-pulse">Loading...</div>
+      <div className="min-h-screen bg-obsidian flex items-center justify-center">
+        <div className="text-stone-mid text-sm animate-pulse">Loading...</div>
       </div>
     );
   }
@@ -106,13 +106,13 @@ export default function HighlightsPage() {
   if (!user || user.tier !== "pro") return null;
 
   return (
-    <div className="min-h-screen bg-[#0F0B08] text-[#F5F0E8]">
+    <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="highlights" />
       <main className="max-w-4xl mx-auto px-6 py-12">
         <header className="mb-10 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-serif font-bold">Highlights</h1>
-            <p className="text-[#8B7D6B] mt-2">
+            <p className="text-stone-mid mt-2">
               Collect lines worth returning to, without losing your place.
             </p>
           </div>
@@ -121,14 +121,14 @@ export default function HighlightsPage() {
               <a
                 href="/api/highlights/export?format=markdown"
                 download
-                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="rounded-lg border border-obsidian-raised bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
               >
                 Export .md
               </a>
               <a
                 href="/api/highlights/export?format=pdf"
                 download
-                className="rounded-lg border border-[#2C1810] bg-[#15100C] px-3 py-2 text-xs text-[#8B7D6B] hover:border-[#8B7D6B] hover:text-[#F5F0E8] transition-colors"
+                className="rounded-lg border border-obsidian-raised bg-obsidian px-3 py-2 text-xs text-stone-mid hover:border-stone-mid hover:text-stone transition-colors"
               >
                 Export PDF
               </a>
@@ -147,17 +147,17 @@ export default function HighlightsPage() {
             {Array.from({ length: 4 }).map((_, index) => (
               <div
                 key={index}
-                className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5 animate-pulse"
+                className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5 animate-pulse"
               >
-                <div className="h-5 w-1/3 bg-[#2C1810] rounded mb-3" />
-                <div className="h-16 bg-[#15100C] rounded" />
+                <div className="h-5 w-1/3 bg-obsidian-raised rounded mb-3" />
+                <div className="h-16 bg-obsidian rounded" />
               </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-8 text-center">
+          <div className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-8 text-center">
             <h2 className="text-xl font-serif font-semibold mb-2">No highlights yet</h2>
-            <p className="text-sm text-[#8B7D6B] max-w-md mx-auto">
+            <p className="text-sm text-stone-mid max-w-md mx-auto">
               Capture highlights from any episode player to build your personal digest.
             </p>
           </div>
@@ -166,19 +166,19 @@ export default function HighlightsPage() {
             {items.map((highlight) => (
               <article
                 key={highlight.id}
-                className="bg-[#1A1410] border border-[#2C1810] rounded-lg p-5"
+                className="bg-obsidian-surface border border-obsidian-raised rounded-lg p-5"
               >
                 <div className="flex items-start justify-between gap-4 mb-3">
                   <div>
-                    <p className="text-sm font-semibold text-[#F5F0E8]">{highlight.bookTitle}</p>
-                    <p className="text-sm text-[#8B7D6B]">
+                    <p className="text-sm font-semibold text-stone">{highlight.bookTitle}</p>
+                    <p className="text-sm text-stone-mid">
                       Episode {highlight.episodeNumber}: {highlight.episodeTitle}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <Link
                       href={`/app/library/${highlight.bookId}/episodes/${highlight.episodeId}`}
-                      className="text-sm text-[#C9A84C] hover:underline"
+                      className="text-sm text-amber hover:underline"
                     >
                       Jump to moment
                     </Link>
@@ -187,23 +187,23 @@ export default function HighlightsPage() {
                       onClick={() => { void deleteHighlight(highlight.id); }}
                       disabled={deletingId === highlight.id}
                       aria-label="Delete highlight"
-                      className="text-xs text-[#8B7D6B] hover:text-red-400 transition-colors disabled:opacity-40"
+                      className="text-xs text-stone-mid hover:text-red-400 transition-colors disabled:opacity-40"
                     >
                       {deletingId === highlight.id ? "…" : "Delete"}
                     </button>
                   </div>
                 </div>
 
-                <p className="text-xs uppercase tracking-widest text-[#8B7D6B] mb-2">
+                <p className="text-xs uppercase tracking-widest text-stone-mid mb-2">
                   {formatTime(highlight.positionSeconds)}
                 </p>
 
-                <blockquote className="border-l-2 border-[#C9A84C]/40 pl-4 text-sm italic text-[#D7CCBF] whitespace-pre-wrap mb-3">
+                <blockquote className="border-l-2 border-amber/40 pl-4 text-sm italic text-stone whitespace-pre-wrap mb-3">
                   {highlight.textSnippet}
                 </blockquote>
 
                 {highlight.annotation && (
-                  <p className="text-sm leading-7 text-[#B8AB9A] whitespace-pre-wrap">
+                  <p className="text-sm leading-7 text-stone-mid whitespace-pre-wrap">
                     {highlight.annotation}
                   </p>
                 )}

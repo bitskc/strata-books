@@ -20,12 +20,12 @@ export async function GET(req: NextRequest) {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#0F0B08",
+          backgroundColor: "#111010",
           borderRadius: `${borderRadius}px`,
           fontFamily: "Georgia, serif",
           fontSize: `${fontSize}px`,
           fontWeight: 700,
-          color: "#C9A84C",
+          color: "#D4933A",
         }}
       >
         S
