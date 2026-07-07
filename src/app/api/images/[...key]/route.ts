@@ -14,7 +14,10 @@ export async function GET(
 ) {
   const key = params.key.join("/");
 
-  if (!key || key.includes("..")) {
+  // Only the images/ namespace is public. Without this check, any storage key
+  // — including tier-checked audio/ objects — could be fetched through this
+  // route, bypassing the paywall.
+  if (!key || key.includes("..") || !key.startsWith("images/")) {
     return NextResponse.json({ error: "Invalid key" }, { status: 400 });
   }
 

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { waitlist } from "../../../../shared/schema";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+// 10 signups per IP per hour — stops junk-mail floods of the waitlist table.
+const WAITLIST_LIMIT = 10;
+const WAITLIST_WINDOW_MS = 60 * 60 * 1000;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -10,6 +15,14 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * (upsert via onConflictDoNothing).
  */
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`waitlist:${getClientIp(req)}`, WAITLIST_LIMIT, WAITLIST_WINDOW_MS);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+    );
+  }
+
   let body: { email?: unknown };
   try {
     body = await req.json();
