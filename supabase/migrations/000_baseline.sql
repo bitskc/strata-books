@@ -29,6 +29,7 @@ CREATE TABLE "books" (
 	"processing_stage" varchar(100),
 	"status" varchar(50) DEFAULT 'processing' NOT NULL,
 	"is_sleep_rated" boolean DEFAULT false NOT NULL,
+	"art_style" text,
 	"voice_id" varchar(255),
 	"total_episodes" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,

@@ -406,6 +406,13 @@ export const pipelineRun = inngest.createFunction(
       stepsLog = log(stepsLog, "images", "skip", "GEMINI_API_KEY not set — image generation skipped");
       await updateJob(jobId, { stepsLog });
     } else {
+      // Fetch the book's art_style for house-style consistency across episodes
+      const [bookForArt] = await db
+        .select({ artStyle: books.artStyle })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .limit(1);
+
       for (let i = 0; i < segments.length; i++) {
         await assertJobNotCancelled(jobId);
         const seg = segments[i];
@@ -427,6 +434,7 @@ export const pipelineRun = inngest.createFunction(
               segmentType: seg.segmentType,
               characters: seg.characters.join(", "),
               mostQuotedPassages: seg.mostQuotedPassages.join("\n---\n"),
+              artStyle: bookForArt?.artStyle ?? null,
             });
 
             const result = await generateEpisodeImage(prompt, bookId, episodeId);

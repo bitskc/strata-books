@@ -15,6 +15,9 @@ const DEFAULT_MODEL = "imagen-4.0-generate-001";
 
 /**
  * Build a cinematic image prompt from episode metadata.
+ * The `artStyle` directive (from books.art_style) is prepended to enforce
+ * a consistent house style across all episodes in a book — same palette,
+ * texture, and medium — so shelves cohere visually.
  */
 export function buildImagePrompt(params: {
   bookTitle: string;
@@ -25,6 +28,7 @@ export function buildImagePrompt(params: {
   segmentType: string | null;
   characters: string | null;
   mostQuotedPassages: string | null;
+  artStyle?: string | null;
 }): string {
   const mood = params.sceneMood ?? "dramatic";
   const atmosphere = params.atmospherePrompt ?? "";
@@ -35,13 +39,19 @@ export function buildImagePrompt(params: {
     ? `Key moment: "${params.mostQuotedPassages.split("\n---\n")[0].slice(0, 120)}"`
     : "";
 
+  // House style directive — if the book has a custom art_style, use it;
+  // otherwise fall back to the default painterly cinematic style.
+  const houseStyle = params.artStyle?.trim()
+    ? params.artStyle.trim()
+    : "Painterly cinematic illustration. Rich lighting, atmospheric depth.";
+
   return [
     `Cinematic scene from "${params.bookTitle}" by ${params.author}.`,
     `Episode: "${params.episodeTitle}".`,
     `Mood: ${mood}. ${atmosphere}.`,
     characters,
     passage,
-    "Painterly cinematic illustration. Rich lighting, atmospheric depth.",
+    `Art style: ${houseStyle}`,
     "No text, no watermark, no UI elements.",
   ]
     .filter(Boolean)
