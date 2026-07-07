@@ -30,6 +30,9 @@ async function updateJob(
     errorMessage: string;
     startedAt: Date;
     completedAt: Date;
+    estimatedCostCents: number;
+    llmTokensUsed: number;
+    audioSecondsGenerated: number;
   }>
 ) {
   await db
