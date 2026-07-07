@@ -8,6 +8,7 @@ import { Library as LibraryIcon } from "@/components/icons";
 import { Artwork } from "@/components/player/artwork";
 import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
+import { ContinueListeningHero, type ContinueListeningHeroProps } from "@/components/library/continue-listening-hero";
 
 interface LibraryBook {
   id: number;
@@ -39,6 +40,7 @@ function LibraryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [continueListening, setContinueListening] = useState<ContinueListeningHeroProps["data"]>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
 
@@ -67,6 +69,7 @@ function LibraryContent() {
 
         if (!cancelled) {
           setBooks(data.library || []);
+          setContinueListening(data.continueListening ?? null);
         }
       } catch (error) {
         if (!cancelled) {
@@ -133,6 +136,10 @@ function LibraryContent() {
               View account
             </Link>
           </div>
+        )}
+
+        {!catalogLoading && !catalogError && continueListening && (
+          <ContinueListeningHero data={continueListening} />
         )}
 
         {catalogLoading ? (
