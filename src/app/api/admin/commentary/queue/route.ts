@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/api-auth";
 import { books, episodes } from "../../../../../../shared/schema";
@@ -17,8 +17,28 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status") ?? "pending_review";
+  // Pagination is OPT-IN: without an explicit `limit`, return the full queue.
+  // The admin UI doesn't paginate yet and this is the launch review gate —
+  // silently truncating pending-review items after N rows would be worse than an
+  // unbounded query on today's small catalog. When `limit` is passed, bound it.
+  const hasLimit = url.searchParams.has("limit");
+  const limit = hasLimit
+    ? Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 200)
+    : null;
+  const offset = Math.max(parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
 
-  const rows = await db
+  const whereClause = and(
+    eq(episodes.commentaryStatus, status),
+    isNotNull(episodes.commentary),
+    ne(episodes.commentary, ""),
+  );
+
+  const [{ total }] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(episodes)
+    .where(whereClause);
+
+  const baseQuery = db
     .select({
       id: episodes.id,
       bookId: episodes.bookId,
@@ -35,14 +55,12 @@ export async function GET(req: Request) {
     })
     .from(episodes)
     .innerJoin(books, eq(episodes.bookId, books.id))
-    .where(
-      and(
-        eq(episodes.commentaryStatus, status),
-        isNotNull(episodes.commentary),
-        ne(episodes.commentary, ""),
-      )
-    )
+    .where(whereClause)
     .orderBy(asc(episodes.bookId), asc(episodes.episodeNumber));
+
+  const rows = limit !== null
+    ? await baseQuery.limit(limit).offset(offset)
+    : await baseQuery;
 
   // Surface ungrounded-flagged items first within the list.
   const queue = rows
@@ -57,5 +75,5 @@ export async function GET(req: Request) {
     })
     .sort((a, b) => Number(b.flagged) - Number(a.flagged));
 
-  return NextResponse.json({ queue, count: queue.length });
+  return NextResponse.json({ queue, count: queue.length, total, limit, offset });
 }

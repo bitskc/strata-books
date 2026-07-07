@@ -241,20 +241,19 @@ export const pipelineRun = inngest.createFunction(
         timeout: "7d",
       });
       await step.run("post-resume-pre-commentary", async () => {
-        await updateJob(jobId, { status: "running" as any, currentStep: "commentary" });
+        await updateJob(jobId, { status: "running", currentStep: "commentary" });
       });
     }
 
     // ── Step 3: Insert episode records ────────────────────────────────
     const insertedEpisodes = await step.run("insert-episodes", async () => {
       await assertJobNotCancelled(jobId);
-      const result: Array<{ id: number; episodeNumber: number }> = [];
 
-      for (const seg of segments) {
-        await assertJobNotCancelled(jobId);
-        const [ep] = await db
-          .insert(episodes)
-          .values({
+      // Batch insert — one round-trip instead of one INSERT per segment.
+      return db
+        .insert(episodes)
+        .values(
+          segments.map((seg: EpisodeSegment) => ({
             bookId,
             slug: `episode-${seg.episodeNumber}`,
             title: seg.title,
@@ -267,13 +266,10 @@ export const pipelineRun = inngest.createFunction(
             mustRead: seg.mustRead,
             characters: seg.characters.join(", "),
             mostQuotedPassages: seg.mostQuotedPassages.join("\n---\n"),
-            status: "pending",
-          })
-          .returning({ id: episodes.id, episodeNumber: episodes.episodeNumber });
-        result.push(ep);
-      }
-
-      return result;
+            status: "pending" as const,
+          }))
+        )
+        .returning({ id: episodes.id, episodeNumber: episodes.episodeNumber });
     });
 
     // ── Step 3b: Collect unique characters → character_voices ─────────
@@ -294,12 +290,10 @@ export const pipelineRun = inngest.createFunction(
         ...charArray.map((name) => ({ bookId, characterName: name, isNarrator: false })),
       ];
 
-      for (const entry of entries) {
-        await db
-          .insert(characterVoices)
-          .values(entry)
-          .onConflictDoNothing();
-      }
+      await db
+        .insert(characterVoices)
+        .values(entries)
+        .onConflictDoNothing();
     });
     } // end multiVoice
 
@@ -471,7 +465,7 @@ export const pipelineRun = inngest.createFunction(
         timeout: "7d",
       });
       await step.run("post-resume-pre-audio", async () => {
-        await updateJob(jobId, { status: "running" as any, currentStep: "audio_generation" });
+        await updateJob(jobId, { status: "running", currentStep: "audio_generation" });
       });
     }
 
@@ -662,6 +656,11 @@ export const episodeRetryAudio = inngest.createFunction(
       return row ?? null;
     });
 
+    // ep.transcript is guaranteed non-null by the guard above; capture it as a
+    // const so the narrowing survives inside the step closures (no `!`).
+    const transcript = ep.transcript;
+    const commentary = ep.commentary ?? "";
+
     let narrationUrl: string | null = null;
     let durationNarrationSecs: number | null = null;
     let durationCommentarySecs: number | null = null;
@@ -672,8 +671,8 @@ export const episodeRetryAudio = inngest.createFunction(
     try {
       ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await step.run("generate-narration", async () =>
         generateEpisodeNarration(
-          ep.transcript!,
-          ep.commentary ?? "",
+          transcript,
+          commentary,
           ep.bookId,
           episodeId,
           book?.voiceId ?? undefined
@@ -687,9 +686,10 @@ export const episodeRetryAudio = inngest.createFunction(
     let atmosphereUrl: string | null = null;
 
     if (ep.atmospherePrompt) {
+      const atmospherePrompt = ep.atmospherePrompt;
       try {
         ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
-          generateEpisodeAtmosphere(ep.atmospherePrompt!, ep.bookId, episodeId)
+          generateEpisodeAtmosphere(atmospherePrompt, ep.bookId, episodeId)
         ));
       } catch (err) {
         console.error(`[EpisodeRetry] atmosphere error ep=${episodeId}:`, err);
@@ -700,9 +700,11 @@ export const episodeRetryAudio = inngest.createFunction(
     let audioUrlFull: string | null = null;
 
     if (narrationUrl && atmosphereUrl) {
+      const nUrl = narrationUrl;
+      const aUrl = atmosphereUrl;
       try {
         audioUrlFull = await step.run("mix-audio", async () =>
-          mixEpisodeAudio(narrationUrl!, atmosphereUrl!, ep.bookId, episodeId)
+          mixEpisodeAudio(nUrl, aUrl, ep.bookId, episodeId)
         );
       } catch (err) {
         console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
@@ -716,8 +718,9 @@ export const episodeRetryAudio = inngest.createFunction(
 
     let durationSeconds: number | null = null;
     if (audioUrlFull) {
+      const fullUrl = audioUrlFull;
       try {
-        durationSeconds = await step.run("get-duration", async () => getAudioDuration(audioUrlFull!));
+        durationSeconds = await step.run("get-duration", async () => getAudioDuration(fullUrl));
       } catch {
         // non-fatal
       }
@@ -979,7 +982,7 @@ export const pipelineExtend = inngest.createFunction(
     await updateJob(jobId, { currentStep: "extend_segmentation" });
 
     // ── Step 2: Segmentation ──────────────────────────────────────────
-    const newSegments = await step.run("extend-segmentation", async () => {
+    const rawNewSegments = await step.run("extend-segmentation", async () => {
       return segmentBook(
         textSlice,
         gutenbergTitle,
@@ -998,20 +1001,21 @@ export const pipelineExtend = inngest.createFunction(
       return (row?.maxEp ?? 0) + 1;
     });
 
-    // Re-number new segments starting from the offset
-    (newSegments as EpisodeSegment[]).forEach((seg: EpisodeSegment, idx: number) => {
-      seg.episodeNumber = startEpisodeNumber + idx;
-    });
+    // Re-number new segments starting from the offset (immutably)
+    const newSegments = (rawNewSegments as EpisodeSegment[]).map((seg, idx) => ({
+      ...seg,
+      episodeNumber: startEpisodeNumber + idx,
+    }));
 
     await updateJob(jobId, { currentStep: "extend_insert", totalEpisodes: newSegments.length });
 
     // ── Step 4: Insert new episode records ────────────────────────────
     const insertedNew = await step.run("extend-insert-episodes", async () => {
-      const result: Array<{ id: number; episodeNumber: number }> = [];
-      for (const seg of newSegments) {
-        const [ep] = await db
-          .insert(episodes)
-          .values({
+      // Batch insert — one round-trip instead of one INSERT per new segment.
+      return db
+        .insert(episodes)
+        .values(
+          newSegments.map((seg) => ({
             bookId,
             slug: `episode-${seg.episodeNumber}`,
             title: seg.title,
@@ -1024,12 +1028,10 @@ export const pipelineExtend = inngest.createFunction(
             mustRead: seg.mustRead,
             characters: seg.characters.join(", "),
             mostQuotedPassages: seg.mostQuotedPassages.join("\n---\n"),
-            status: "pending",
-          })
-          .returning({ id: episodes.id, episodeNumber: episodes.episodeNumber });
-        result.push(ep);
-      }
-      return result;
+            status: "pending" as const,
+          }))
+        )
+        .returning({ id: episodes.id, episodeNumber: episodes.episodeNumber });
     });
 
     await updateJob(jobId, { currentStep: "extend_commentary" });

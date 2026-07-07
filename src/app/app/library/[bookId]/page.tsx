@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ArrowRight, Mail } from "@/components/icons";
 import { Artwork } from "@/components/player/artwork";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { formatTime, formatTimeClock } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
@@ -322,6 +322,31 @@ export default function BookDetailPage() {
     }
   }
 
+  // Derived episode lists — memoized so they don't recompute on every render
+  // (e.g. tab switches, note edits) when the underlying episodes haven't changed.
+  const visibleEpisodes = useMemo(() => {
+    const eps = detail?.episodes ?? [];
+    return mustReadOnly ? eps.filter((episode) => episode.mustRead) : eps;
+  }, [detail?.episodes, mustReadOnly]);
+  const featuredQuotes = useMemo(
+    () =>
+      (detail?.episodes ?? [])
+        .flatMap((episode) =>
+          episode.mostQuotedPassages.slice(0, 2).map((passage) => ({
+            episodeId: episode.id,
+            episodeNumber: episode.episodeNumber,
+            episodeTitle: episode.title,
+            passage,
+          }))
+        )
+        .slice(0, 6),
+    [detail?.episodes]
+  );
+  const mustReadCount = useMemo(
+    () => (detail?.episodes ?? []).filter((e) => e.mustRead).length,
+    [detail?.episodes]
+  );
+
   if (loading) {
     return (
       <div className="min-h-screen bg-obsidian flex items-center justify-center">
@@ -331,23 +356,6 @@ export default function BookDetailPage() {
   }
 
   if (!user) return null;
-
-  const visibleEpisodes = mustReadOnly
-    ? (detail?.episodes ?? []).filter((episode) => episode.mustRead)
-    : detail?.episodes ?? [];
-
-  const featuredQuotes = (detail?.episodes ?? [])
-    .flatMap((episode) =>
-      episode.mostQuotedPassages.slice(0, 2).map((passage) => ({
-        episodeId: episode.id,
-        episodeNumber: episode.episodeNumber,
-        episodeTitle: episode.title,
-        passage,
-      }))
-    )
-    .slice(0, 6);
-
-  const mustReadCount = (detail?.episodes ?? []).filter((e) => e.mustRead).length;
 
   return (
     <div className="min-h-screen bg-obsidian text-stone">

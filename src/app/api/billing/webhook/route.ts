@@ -75,17 +75,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true });
   }
 
-  // Idempotency: skip events we have already processed
-  try {
-    await db.insert(stripeWebhookEvents).values({
-      eventId: event.id,
-      eventType: event.type,
-    });
-  } catch {
-    // Primary key conflict → already processed
+  // Idempotency (cheap pre-check): skip events we have already fully processed.
+  const [alreadyProcessed] = await db
+    .select({ eventId: stripeWebhookEvents.eventId })
+    .from(stripeWebhookEvents)
+    .where(eq(stripeWebhookEvents.eventId, event.id))
+    .limit(1);
+  if (alreadyProcessed) {
     return NextResponse.json({ received: true });
   }
 
+  // Apply side effects BEFORE marking the event processed. If the user update
+  // throws, we never write the idempotency marker, so the error propagates
+  // (5xx) and Stripe retries — on retry, updateUserFromSubscription runs again
+  // (it sets absolute tier state, so re-running is safe). This prevents the
+  // tier-desync where an event is marked done but the user was never updated.
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
@@ -111,6 +115,16 @@ export async function POST(req: Request) {
     default:
       break;
   }
+
+  // Side effects succeeded → record the event so retries/duplicates are skipped.
+  // A concurrent duplicate delivery may race past the pre-check above; the
+  // primary-key conflict is absorbed by onConflictDoNothing. Any OTHER DB error
+  // surfaces (→ 5xx) so Stripe retries and the marker isn't silently lost —
+  // rather than a bare catch that would mask a real persistence failure.
+  await db
+    .insert(stripeWebhookEvents)
+    .values({ eventId: event.id, eventType: event.type })
+    .onConflictDoNothing();
 
   return NextResponse.json({ received: true });
 }

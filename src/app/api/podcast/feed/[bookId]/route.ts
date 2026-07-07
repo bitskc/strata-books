@@ -64,21 +64,33 @@ export async function GET(
   // The public RSS feed exposes ONLY the free-preview episodes (the first
   // FREE_PREVIEW_COUNT of the book) that are ready and actually published.
   // Pro episodes are never enumerated here — that was the paywall bypass.
-  const allEpisodes = await db
-    .select()
-    .from(episodes)
-    .where(eq(episodes.bookId, id))
-    .orderBy(asc(episodes.episodeNumber));
-
+  // LIMIT at the DB so we never load an entire book's rows to emit three items,
+  // and select only the columns the feed actually renders.
   const now = new Date();
-  const bookEpisodes = allEpisodes
-    .slice(0, FREE_PREVIEW_COUNT)
-    .filter(
-      (ep) =>
-        (ep.status === "ready" || ep.status === "text_ready") &&
-        ep.publishedAt != null &&
-        new Date(ep.publishedAt) <= now
-    );
+  const bookEpisodes = (
+    await db
+      .select({
+        id: episodes.id,
+        episodeNumber: episodes.episodeNumber,
+        title: episodes.title,
+        status: episodes.status,
+        publishedAt: episodes.publishedAt,
+        commentary: episodes.commentary,
+        durationSeconds: episodes.durationSeconds,
+        imageUrl: episodes.imageUrl,
+        audioUrlFull: episodes.audioUrlFull,
+        audioUrlNarration: episodes.audioUrlNarration,
+      })
+      .from(episodes)
+      .where(eq(episodes.bookId, id))
+      .orderBy(asc(episodes.episodeNumber))
+      .limit(FREE_PREVIEW_COUNT)
+  ).filter(
+    (ep) =>
+      (ep.status === "ready" || ep.status === "text_ready") &&
+      ep.publishedAt != null &&
+      new Date(ep.publishedAt) <= now
+  );
 
   // Load podcast settings
   const [feedTitle, feedAuthor, baseUrl, lightningAddress, v4vName, v4vAddress] =
