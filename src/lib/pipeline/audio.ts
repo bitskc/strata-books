@@ -16,6 +16,7 @@ import { materializeToTempFile } from "@/lib/storage/materialize";
 /**
  * Mix narration and atmosphere audio files into a pre-mixed full episode file.
  * The atmosphere is looped if shorter than the narration, at 15% volume.
+ * Supports multiple atmosphere clips with crossfade between them.
  *
  * Inputs are storage keys/paths (or external URLs); they are materialized to
  * local temp files so FFmpeg can read them regardless of storage driver.
@@ -23,7 +24,7 @@ import { materializeToTempFile } from "@/lib/storage/materialize";
  */
 export async function mixEpisodeAudio(
   narrationUrl: string,
-  atmosphereUrl: string,
+  atmosphereUrl: string | string[],
   bookId: number,
   episodeId: number,
   atmosphereVolume: number = 0.15
@@ -32,20 +33,19 @@ export async function mixEpisodeAudio(
   const outputPath = path.join(tmpDir, "full.mp3");
 
   const narration = await materializeToTempFile(narrationUrl);
-  const atmosphere = await materializeToTempFile(atmosphereUrl);
+  const atmosphereUrls = Array.isArray(atmosphereUrl) ? atmosphereUrl : [atmosphereUrl];
+  const atmospheres = await Promise.all(atmosphereUrls.map((url) => materializeToTempFile(url)));
 
   try {
+    const filterGraph = buildMixFilterGraph(atmospheres.length, atmosphereVolume);
+
     await new Promise<void>((resolve, reject) => {
-      ffmpeg()
-        .input(narration.path)
-        .input(atmosphere.path)
-        .complexFilter([
-          // Loop atmosphere to match narration length, then reduce volume
-          `[1:a]aloop=loop=-1:size=2e+09[looped]`,
-          `[looped]volume=${atmosphereVolume}[quiet_atmos]`,
-          // Mix narration + quiet atmosphere; shortest= stops when narration ends
-          `[0:a][quiet_atmos]amix=inputs=2:duration=shortest:dropout_transition=2[out]`,
-        ])
+      const cmd = ffmpeg().input(narration.path);
+      for (const atmos of atmospheres) {
+        cmd.input(atmos.path);
+      }
+      cmd
+        .complexFilter(filterGraph)
         .outputOptions(["-map [out]", "-codec:a libmp3lame", "-b:a 128k"])
         .output(outputPath)
         .on("end", () => resolve())
@@ -60,7 +60,7 @@ export async function mixEpisodeAudio(
     return key;
   } finally {
     narration.cleanup();
-    atmosphere.cleanup();
+    atmospheres.forEach((a) => a.cleanup());
     // Always clean up temp dir, even on ffmpeg or upload failure
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -68,6 +68,46 @@ export async function mixEpisodeAudio(
       // Non-fatal
     }
   }
+}
+
+/**
+ * Build the FFmpeg complex filter graph for mixing narration with N atmosphere
+ * clips. Single atmosphere: loop + volume + amix. Multiple atmospheres:
+ * loop each, crossfade between them, then volume + amix with narration.
+ *
+ * Exported for testing.
+ */
+export function buildMixFilterGraph(atmosphereCount: number, volume: number): string[] {
+  if (atmosphereCount <= 1) {
+    // Single atmosphere — original behavior
+    return [
+      `[1:a]aloop=loop=-1:size=2e+09[looped]`,
+      `[looped]volume=${volume}[quiet_atmos]`,
+      `[0:a][quiet_atmos]amix=inputs=2:duration=shortest:dropout_transition=2[out]`,
+    ];
+  }
+
+  // Multiple atmospheres — loop each, crossfade chain, then volume + amix
+  const filters: string[] = [];
+
+  // Loop each atmosphere input (inputs 1..N, narration is input 0)
+  for (let i = 0; i < atmosphereCount; i++) {
+    filters.push(`[${i + 1}:a]aloop=loop=-1:size=2e+09[loop${i}]`);
+  }
+
+  // Crossfade chain: loop0 → cf0 → cf1 → ... → atmos_chain
+  // Use acrossfade with 3s crossfade duration
+  filters.push(`[loop0][loop1]acrossfade=d=3[cross0]`);
+  for (let i = 1; i < atmosphereCount - 1; i++) {
+    filters.push(`[cross${i - 1}][loop${i + 1}]acrossfade=d=3[cross${i}]`);
+  }
+
+  // Last crossfade output → volume → amix with narration
+  const lastCrossLabel = `cross${atmosphereCount - 2}`;
+  filters.push(`[${lastCrossLabel}]volume=${volume}[quiet_atmos]`);
+  filters.push(`[0:a][quiet_atmos]amix=inputs=2:duration=shortest:dropout_transition=2[out]`);
+
+  return filters;
 }
 
 /**

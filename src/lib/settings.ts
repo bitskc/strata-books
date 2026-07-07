@@ -134,6 +134,14 @@ export const SETTING_KEYS = [
     category: "Audio",
     isSecret: false,
   },
+  // ── Pipeline ──────────────────────────────────────────────────────────────
+  {
+    key: "PIPELINE_MAX_COST_CENTS",
+    label: "Pipeline Max Cost (cents)",
+    description: "Hard stop: the pipeline aborts a job when its estimated cost exceeds this many cents. 0 = no limit. Useful for bounding spend on large books.",
+    category: "Pipeline",
+    isSecret: false,
+  },
   // ── Image Generation ──────────────────────────────────────────────────────
   {
     key: "GEMINI_IMAGE_MODEL",

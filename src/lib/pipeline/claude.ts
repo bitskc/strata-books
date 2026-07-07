@@ -59,6 +59,50 @@ export interface AbridgmentResult {
   highlights: string;
 }
 
+/** A sentence-range cut-list from the LLM: keep sentences [start, end] inclusive. */
+export interface SentenceRange {
+  startSentence: number;
+  endSentence: number;
+}
+
+/** Raw LLM response for abridgment cut-lists. */
+interface AbridgmentCutList {
+  standard: SentenceRange[];
+  essentials: SentenceRange[];
+  highlights: SentenceRange[];
+}
+
+/**
+ * Split text into sentences on sentence-ending punctuation. Returns the array
+ * of sentences (with their trailing punctuation/whitespace trimmed).
+ * Exported for testing.
+ */
+export function splitIntoSentences(text: string): string[] {
+  // Match sentence-ending punctuation followed by whitespace or end of string.
+  // Keeps the punctuation with the sentence.
+  const matches = text.match(/[^.!?]*[.!?]+(?=\s|$)|[^.!?]+$/g);
+  if (!matches) return [text];
+  return matches.map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+/**
+ * Given a list of sentences and a cut-list of {startSentence, endSentence}
+ * ranges (1-indexed, inclusive), join the selected sentences into text.
+ * Exported for testing.
+ */
+export function applyCutList(sentences: string[], ranges: SentenceRange[]): string {
+  if (ranges.length === 0) return "";
+  const parts: string[] = [];
+  for (const range of ranges) {
+    // 1-indexed → 0-indexed; clamp to valid bounds
+    const start = Math.max(0, range.startSentence - 1);
+    const end = Math.min(sentences.length - 1, range.endSentence - 1);
+    if (start > end) continue;
+    parts.push(sentences.slice(start, end + 1).join(" "));
+  }
+  return parts.join(" ");
+}
+
 // ---------------------------------------------------------------------------
 // Episode length presets
 // ---------------------------------------------------------------------------
@@ -121,11 +165,13 @@ const COMMENTARY_TRANSCRIPT_CHAR_CAP = 48_000;
 
 const ABRIDGMENT_PROMPT = `Create abridged versions of a novel episode for listeners with different time constraints.
 
+You will receive a NUMBERED sentence list. Return ONLY valid JSON with sentence-range cut-lists — arrays of {startSentence, endSentence} indices (1-indexed, inclusive) specifying which sentences to KEEP:
+
 1. STANDARD (60–70% of original): Remove repetition and minor details but keep all plot points.
 2. ESSENTIALS (35–45% of original): Keep only critical scenes, key character moments, and plot-essential dialogue.
 3. HIGHLIGHTS (15–20% of original): The single most important moment — like a "previously on" recap.
 
-Return ONLY valid JSON: {"standard": "...", "essentials": "...", "highlights": "..."}`;
+Return ONLY valid JSON: {"standard": [{"startSentence": 1, "endSentence": 5}, ...], "essentials": [...], "highlights": [...]}`;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -300,27 +346,36 @@ export async function generateAbridgments(
   customInstructions?: string,
 ): Promise<AbridgmentResult> {
   const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
-  const prompt = `Episode: "${segment.title}"\n\nFull text:\n${segment.transcript}${customBlock}\n\n${ABRIDGMENT_PROMPT}`;
+
+  // Split into sentences and build a numbered list for the LLM
+  const sentences = splitIntoSentences(segment.transcript);
+  const numberedList = sentences.map((s, i) => `${i + 1}. ${s}`).join("\n");
+
+  const prompt = `Episode: "${segment.title}"\n\nNumbered sentence list:\n${numberedList}${customBlock}\n\n${ABRIDGMENT_PROMPT}`;
 
   const raw = await llmComplete(llmConfig, prompt, "fast", 4096);
   const jsonStr = extractJson(raw, false);
-  if (!jsonStr) {
-    return {
-      standard: segment.transcript,
-      essentials: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.4)),
-      highlights: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.18)),
-    };
+
+  if (jsonStr) {
+    try {
+      const cutList = JSON.parse(jsonStr) as AbridgmentCutList;
+      return {
+        standard: applyCutList(sentences, cutList.standard ?? []),
+        essentials: applyCutList(sentences, cutList.essentials ?? []),
+        highlights: applyCutList(sentences, cutList.highlights ?? []),
+      };
+    } catch {
+      // Fall through to fallback below
+    }
   }
 
-  try {
-    return JSON.parse(jsonStr) as AbridgmentResult;
-  } catch {
-    return {
-      standard: segment.transcript,
-      essentials: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.4)),
-      highlights: segment.transcript.slice(0, Math.floor(segment.transcript.length * 0.18)),
-    };
-  }
+  // Fallback: keep first ~60% / 40% / 18% of sentences (not a mid-sentence slice)
+  const n = sentences.length;
+  return {
+    standard: sentences.slice(0, Math.ceil(n * 0.65)).join(" "),
+    essentials: sentences.slice(0, Math.ceil(n * 0.4)).join(" "),
+    highlights: sentences.slice(0, Math.ceil(n * 0.18)).join(" "),
+  };
 }
 
 // ---------------------------------------------------------------------------
