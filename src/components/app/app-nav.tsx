@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useSession } from "@/lib/session-context";
+import { Flame } from "@/components/icons";
 
 interface AppNavProps {
   active: "library" | "account" | "notes" | "highlights" | "chat";
@@ -11,6 +12,24 @@ interface AppNavProps {
 export function AppNav({ active }: AppNavProps) {
   const { user, signOut } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [streakDays, setStreakDays] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    async function fetchSummary() {
+      try {
+        const res = await fetch("/api/account/summary");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setStreakDays(data.stats?.streakDays ?? 0);
+      } catch {
+        // Non-fatal — nav still works without streak
+      }
+    }
+    fetchSummary();
+    return () => { cancelled = true; };
+  }, [user]);
 
   const linkClass = (name: AppNavProps["active"]) =>
     active === name
@@ -20,9 +39,17 @@ export function AppNav({ active }: AppNavProps) {
   return (
     <nav className="sticky top-0 z-40 border-b border-graphite bg-obsidian/80 backdrop-blur-md px-6 py-4">
       <div className="flex items-center justify-between">
-        <Link href="/" className="text-xl font-serif text-amber tracking-tight">
-          Strata
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link href="/" className="text-xl font-serif text-amber tracking-tight">
+            Strata
+          </Link>
+          {streakDays > 0 && (
+            <span className="flex items-center gap-1 text-xs text-amber/80" title={`${streakDays}-day streak`}>
+              <Flame size={14} />
+              {streakDays}
+            </span>
+          )}
+        </div>
 
         {/* Desktop links */}
         <div className="hidden md:flex items-center gap-6 text-sm">

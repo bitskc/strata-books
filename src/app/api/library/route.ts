@@ -81,5 +81,53 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ library });
+  // ── "Continue listening" hero — most-recent in-progress episode ──────
+  const inProgress = progressRows
+    .filter((r) => !r.completed && r.positionSeconds > 0)
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
+  let continueListening: {
+    bookId: number;
+    bookTitle: string;
+    bookCoverImageUrl: string | null;
+    episodeId: number;
+    episodeNumber: number;
+    episodeTitle: string;
+    episodeImageUrl: string | null;
+    positionSeconds: number;
+    durationSeconds: number | null;
+  } | null = null;
+
+  if (inProgress.length > 0) {
+    const latest = inProgress[0];
+    const [ep] = await db
+      .select({
+        episodeNumber: episodes.episodeNumber,
+        title: episodes.title,
+        durationSeconds: episodes.durationSeconds,
+        imageUrl: episodes.imageUrl,
+        bookTitle: books.title,
+        bookCoverImageUrl: books.coverImageUrl,
+      })
+      .from(episodes)
+      .innerJoin(books, eq(episodes.bookId, books.id))
+      .where(eq(episodes.id, latest.episodeId))
+      .limit(1);
+
+    if (ep) {
+      continueListening = {
+        bookId: latest.bookId,
+        bookTitle: ep.bookTitle,
+        bookCoverImageUrl: ep.bookCoverImageUrl,
+        episodeId: latest.episodeId,
+        episodeNumber: ep.episodeNumber,
+        episodeTitle: ep.title,
+        episodeImageUrl: ep.imageUrl,
+        positionSeconds: latest.positionSeconds,
+        durationSeconds: ep.durationSeconds,
+      };
+    }
+  }
+
+  return NextResponse.json({ library, continueListening });
 }
