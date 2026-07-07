@@ -167,6 +167,12 @@ CREATE TABLE "stripe_webhook_events" (
 	"processed_at" timestamp DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "waitlist" (
+	"id" serial PRIMARY KEY,
+	"email" varchar(255) NOT NULL UNIQUE,
+	"created_at" timestamp DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "user_progress" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"user_id" integer NOT NULL,
@@ -238,3 +244,4 @@ ALTER TABLE "chat_threads" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "chat_messages" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "app_settings" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "stripe_webhook_events" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "waitlist" ENABLE ROW LEVEL SECURITY;

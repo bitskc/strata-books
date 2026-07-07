@@ -5,6 +5,7 @@ import { Mic, Lightbulb, Waves, Masks, Chat, Moon, BookOpen, Check, ArrowRight }
 import { useState } from "react";
 import { useSession } from "@/lib/session-context";
 import WaitlistForm from "@/components/ui/waitlist-form";
+import { LandingSamplePlayer } from "@/components/landing/sample-player";
 
 export default function Home() {
   const { user, loading } = useSession();
@@ -128,6 +129,8 @@ export default function Home() {
           <p className="mt-5 text-sm text-stone-deep">
             Be among the first to rediscover the great books.
           </p>
+
+          <LandingSamplePlayer />
         </div>
       </section>
 

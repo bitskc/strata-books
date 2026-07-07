@@ -25,16 +25,23 @@ export default function WaitlistForm({ className = "" }: { className?: string })
     setStatus("loading");
     setMessage("");
 
-    // NOTE: Waitlist persistence is intentionally deferred until the Supabase
-    // migration. Once on Supabase, replace this block with a POST to
-    // `/api/waitlist` that inserts { email } into the `waitlist` table.
     try {
-      await new Promise((resolve) => setTimeout(resolve, 650));
+      const res = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Something went wrong. Please try again.");
+      }
+
       setStatus("success");
       setEmail("");
-    } catch {
+    } catch (err) {
       setStatus("error");
-      setMessage("Something went wrong. Please try again.");
+      setMessage(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     }
   }
 

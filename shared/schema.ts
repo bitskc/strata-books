@@ -376,3 +376,15 @@ export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
 
 export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
 
+// ---------------------------------------------------------------------------
+// Waitlist (landing page signups)
+// ---------------------------------------------------------------------------
+
+export const waitlist = pgTable("waitlist", {
+  id: serial("id").primaryKey(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type WaitlistEntry = typeof waitlist.$inferSelect;
+
