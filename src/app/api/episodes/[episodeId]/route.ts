@@ -56,6 +56,7 @@ export async function GET(
       transcriptStandard: episodes.transcriptStandard,
       transcriptEssentials: episodes.transcriptEssentials,
       transcriptHighlights: episodes.transcriptHighlights,
+      transcriptCues: episodes.transcriptCues,
       commentary: episodes.commentary,
       commentaryStatus: episodes.commentaryStatus,
       status: episodes.status,

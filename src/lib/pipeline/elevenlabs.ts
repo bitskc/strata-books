@@ -5,7 +5,7 @@
 import { uploadAudioBuffer } from "@/lib/storage";
 import { getSetting } from "@/lib/settings";
 import { generateSilenceMp3 } from "@/lib/pipeline/audio";
-import { synthesizeWithFallback, type TTSProvider } from "@/lib/pipeline/tts";
+import { synthesizeWithFallback, synthesizeWithCuesAndFallback, type TTSProvider } from "@/lib/pipeline/tts";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
@@ -27,7 +27,7 @@ const ELEVENLABS_MAX_CHARS = 9500;
 /**
  * Split text into chunks ≤ ELEVENLABS_MAX_CHARS, breaking at sentence boundaries.
  */
-function splitTextForTTS(text: string): string[] {
+export function splitTextForTTS(text: string): string[] {
   if (text.length <= ELEVENLABS_MAX_CHARS) return [text];
 
   const chunks: string[] = [];
@@ -153,7 +153,7 @@ export async function saveAudioFile(
  * Approximate MP3 duration in seconds from raw buffer size at 128 kbps.
  * ElevenLabs outputs 128 kbps MP3 → 16 000 bytes per second.
  */
-function estimateMp3DurationSecs(buffer: Buffer): number {
+export function estimateMp3DurationSecs(buffer: Buffer): number {
   return Math.round(buffer.length / 16000);
 }
 
@@ -169,12 +169,13 @@ export async function generateEpisodeNarration(
   bookId: number,
   episodeId: number,
   voiceId?: string
-): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; ttsProvider: TTSProvider }> {
+): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; ttsProvider: TTSProvider; transcriptCues: { startSec: number; text: string }[] }> {
   console.log(`[TTS] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
   // Generate sequentially to stay within provider rate limits
+  // Use synthesizeWithCuesAndFallback for transcript to get per-chunk cues
   const t0 = Date.now();
-  const transcriptResult = await synthesizeWithFallback({ text: transcript, voice: voiceId ?? "adam" });
-  console.log(`[TTS] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptResult.buffer.length} bytes (provider: ${transcriptResult.provider})`);
+  const transcriptResult = await synthesizeWithCuesAndFallback({ text: transcript, voice: voiceId ?? "adam" });
+  console.log(`[TTS] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptResult.buffer.length} bytes (provider: ${transcriptResult.provider}), ${transcriptResult.cues.length} cues`);
 
   const t1 = Date.now();
   const commentaryResult = await synthesizeWithFallback({ text: commentary, voice: voiceId ?? "adam" });
@@ -194,6 +195,7 @@ export async function generateEpisodeNarration(
     durationNarrationSecs: estimateMp3DurationSecs(transcriptResult.buffer),
     durationCommentarySecs: estimateMp3DurationSecs(commentaryResult.buffer),
     ttsProvider: transcriptResult.provider,
+    transcriptCues: transcriptResult.cues,
   };
 }
 

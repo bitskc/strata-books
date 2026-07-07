@@ -103,4 +103,34 @@ export class EdgeTTSDriver implements TTSDriver {
     // MP3 frames concatenate fine at the same bitrate
     return Buffer.concat(buffers);
   }
+
+  async synthesizeWithCues(req: SynthesisRequest): Promise<{ buffer: Buffer; cues: { text: string; durationSecs: number }[] }> {
+    const voiceName = resolveEdgeVoice(req.voice);
+    const rate = req.pace === "sleep" ? "-15%" : "0%";
+    const chunks = chunkTextForEdge(req.text);
+
+    // Edge outputs 96 kbps MP3 → 12 000 bytes per second
+    const BYTES_PER_SEC = 12000;
+
+    const buffers: Buffer[] = [];
+    const cues: { text: string; durationSecs: number }[] = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i];
+      try {
+        const tts = new MsEdgeTTS();
+        await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+        const { audioStream } = tts.toStream(chunk, { rate });
+        const buf = await collectStream(audioStream);
+        buffers.push(buf);
+        cues.push({ text: chunk, durationSecs: Math.max(1, Math.round(buf.length / BYTES_PER_SEC)) });
+        tts.close();
+      } catch (err) {
+        throw new Error(
+          `Edge TTS chunk ${i + 1}/${chunks.length} failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+
+    return { buffer: Buffer.concat(buffers), cues };
+  }
 }

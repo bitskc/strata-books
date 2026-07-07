@@ -9,6 +9,7 @@ import { getSetting } from "@/lib/settings";
 import {
   resolveTTSProvider,
   synthesizeWithFallback,
+  synthesizeWithCuesAndFallback,
   type TTSDriver,
   type SynthesisRequest,
 } from "@/lib/pipeline/tts";
@@ -150,10 +151,12 @@ describe("synthesizeWithFallback", () => {
     const edge: TTSDriver = {
       name: "edge",
       synthesize: vi.fn().mockResolvedValue(fakeBuffer),
+      synthesizeWithCues: vi.fn(),
     };
     const elevenlabs: TTSDriver = {
       name: "elevenlabs",
       synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn(),
     };
 
     const req: SynthesisRequest = { text: "hello", voice: "adam" };
@@ -171,10 +174,12 @@ describe("synthesizeWithFallback", () => {
     const edge: TTSDriver = {
       name: "edge",
       synthesize: vi.fn().mockRejectedValue(new Error("WebSocket failed")),
+      synthesizeWithCues: vi.fn(),
     };
     const elevenlabs: TTSDriver = {
       name: "elevenlabs",
       synthesize: vi.fn().mockResolvedValue(fakeBuffer),
+      synthesizeWithCues: vi.fn(),
     };
 
     const req: SynthesisRequest = { text: "hello", voice: "adam" };
@@ -191,10 +196,12 @@ describe("synthesizeWithFallback", () => {
     const edge: TTSDriver = {
       name: "edge",
       synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn(),
     };
     const elevenlabs: TTSDriver = {
       name: "elevenlabs",
       synthesize: vi.fn().mockRejectedValue(new Error("ElevenLabs down")),
+      synthesizeWithCues: vi.fn(),
     };
 
     const req: SynthesisRequest = { text: "hello", voice: "adam" };
@@ -202,5 +209,94 @@ describe("synthesizeWithFallback", () => {
       "ElevenLabs down"
     );
     expect(edge.synthesize).not.toHaveBeenCalled();
+  });
+});
+
+// ── Cue building (synthesizeWithCuesAndFallback) ─────────────────────────
+
+describe("synthesizeWithCuesAndFallback", () => {
+  beforeEach(() => {
+    vi.mocked(getSetting).mockReset();
+    delete process.env.TTS_PROVIDER;
+  });
+
+  afterEach(() => {
+    delete process.env.TTS_PROVIDER;
+  });
+
+  it("returns cumulative startSec offsets from per-chunk durations", async () => {
+    vi.mocked(getSetting).mockResolvedValue("edge");
+    const edge: TTSDriver = {
+      name: "edge",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn().mockResolvedValue({
+        buffer: Buffer.from("audio"),
+        cues: [
+          { text: "chunk 1", durationSecs: 10 },
+          { text: "chunk 2", durationSecs: 20 },
+          { text: "chunk 3", durationSecs: 5 },
+        ],
+      }),
+    };
+    const elevenlabs: TTSDriver = {
+      name: "elevenlabs",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn(),
+    };
+
+    const req: SynthesisRequest = { text: "hello world this is a test", voice: "adam" };
+    const result = await synthesizeWithCuesAndFallback(req, { edge, elevenlabs });
+
+    expect(result.provider).toBe("edge");
+    expect(result.cues).toEqual([
+      { startSec: 0, text: "chunk 1" },
+      { startSec: 10, text: "chunk 2" },
+      { startSec: 30, text: "chunk 3" },
+    ]);
+  });
+
+  it("falls back to elevenlabs cues when edge throws", async () => {
+    vi.mocked(getSetting).mockResolvedValue("edge");
+    const edge: TTSDriver = {
+      name: "edge",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn().mockRejectedValue(new Error("WebSocket failed")),
+    };
+    const elevenlabs: TTSDriver = {
+      name: "elevenlabs",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn().mockResolvedValue({
+        buffer: Buffer.from("audio"),
+        cues: [{ text: "fallback chunk", durationSecs: 15 }],
+      }),
+    };
+
+    const req: SynthesisRequest = { text: "hello", voice: "adam" };
+    const result = await synthesizeWithCuesAndFallback(req, { edge, elevenlabs });
+
+    expect(result.provider).toBe("elevenlabs");
+    expect(result.cues).toEqual([{ startSec: 0, text: "fallback chunk" }]);
+  });
+
+  it("handles single-chunk text (one cue at startSec 0)", async () => {
+    vi.mocked(getSetting).mockResolvedValue("elevenlabs");
+    const edge: TTSDriver = {
+      name: "edge",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn(),
+    };
+    const elevenlabs: TTSDriver = {
+      name: "elevenlabs",
+      synthesize: vi.fn(),
+      synthesizeWithCues: vi.fn().mockResolvedValue({
+        buffer: Buffer.from("audio"),
+        cues: [{ text: "short text", durationSecs: 3 }],
+      }),
+    };
+
+    const req: SynthesisRequest = { text: "short text", voice: "adam" };
+    const result = await synthesizeWithCuesAndFallback(req, { edge, elevenlabs });
+
+    expect(result.cues).toEqual([{ startSec: 0, text: "short text" }]);
   });
 });

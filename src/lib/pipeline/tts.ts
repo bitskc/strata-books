@@ -30,6 +30,11 @@ export interface SynthesisRequest {
 export interface TTSDriver {
   readonly name: TTSProvider;
   synthesize(req: SynthesisRequest): Promise<Buffer>; // MP3 bytes
+  /**
+   * Synthesize and return per-chunk cues for interactive transcripts.
+   * Each cue has the chunk text and its estimated duration in seconds.
+   */
+  synthesizeWithCues(req: SynthesisRequest): Promise<{ buffer: Buffer; cues: { text: string; durationSecs: number }[] }>;
 }
 
 /**
@@ -75,6 +80,45 @@ export async function synthesizeWithFallback(
       console.error("[TTS] Edge synthesis failed, falling back to ElevenLabs:", err instanceof Error ? err.message : err);
       const buffer = await elevenlabs.synthesize(req);
       return { buffer, provider: "elevenlabs" };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Like `synthesizeWithFallback` but also returns per-chunk transcript cues
+ * (`[{startSec, text}]`) for the interactive transcript feature.
+ */
+export async function synthesizeWithCuesAndFallback(
+  req: SynthesisRequest,
+  drivers?: { edge: TTSDriver; elevenlabs: TTSDriver }
+): Promise<{ buffer: Buffer; provider: TTSProvider; cues: { startSec: number; text: string }[] }> {
+  const provider = await resolveTTSProvider();
+  const edge = drivers?.edge ?? new EdgeTTSDriver();
+  const elevenlabs = drivers?.elevenlabs ?? new ElevenLabsTTSDriver();
+  const primary = provider === "edge" ? edge : elevenlabs;
+
+  try {
+    const { buffer, cues: chunkCues } = await primary.synthesizeWithCues(req);
+    // Build cumulative start offsets
+    let acc = 0;
+    const cues = chunkCues.map((c) => {
+      const cue = { startSec: Math.round(acc), text: c.text };
+      acc += c.durationSecs;
+      return cue;
+    });
+    return { buffer, provider, cues };
+  } catch (err) {
+    if (provider === "edge") {
+      console.error("[TTS] Edge synthesis (with cues) failed, falling back to ElevenLabs:", err instanceof Error ? err.message : err);
+      const { buffer, cues: chunkCues } = await elevenlabs.synthesizeWithCues(req);
+      let acc = 0;
+      const cues = chunkCues.map((c) => {
+        const cue = { startSec: Math.round(acc), text: c.text };
+        acc += c.durationSecs;
+        return cue;
+      });
+      return { buffer, provider: "elevenlabs", cues };
     }
     throw err;
   }
