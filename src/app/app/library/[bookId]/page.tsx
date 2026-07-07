@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ArrowRight, Mail } from "@/components/icons";
+import { Artwork } from "@/components/player/artwork";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { formatTime, formatTimeClock } from "@/lib/format";
@@ -19,6 +20,7 @@ interface EpisodeDetail {
   mostQuotedPassages: string[];
   sceneMood: string | null;
   audioUrlFull: string | null;
+  imageUrl: string | null;
   publishedAt: string | null;
   canAccess: boolean;
   progress: {
@@ -34,6 +36,7 @@ interface BookDetailResponse {
     title: string;
     author: string;
     description: string | null;
+    coverImageUrl: string | null;
     status: string;
     processingStage: string | null;
     totalEpisodes: number;
@@ -369,9 +372,18 @@ export default function BookDetailPage() {
           <>
             <header className="mt-8 mb-8">
               <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h1 className="text-4xl font-serif font-bold">{detail.book.title}</h1>
-                  <p className="text-lg text-stone-mid mt-2">{detail.book.author}</p>
+                <div className="flex min-w-0 items-start gap-6">
+                  <Artwork
+                    src={detail.book.coverImageUrl}
+                    title={detail.book.title}
+                    author={detail.book.author}
+                    className="hidden h-40 w-28 flex-shrink-0 shadow-xl shadow-black/40 sm:block"
+                    rounded="rounded-xl"
+                  />
+                  <div className="min-w-0">
+                    <h1 className="text-4xl font-serif font-bold">{detail.book.title}</h1>
+                    <p className="text-lg text-stone-mid mt-2">{detail.book.author}</p>
+                  </div>
                 </div>
                 <span className="text-xs px-3 py-1 rounded-full border border-graphite text-stone-mid">
                   {detail.book.status === "ready"
@@ -473,7 +485,14 @@ export default function BookDetailPage() {
                       key={episode.id}
                       className="bg-obsidian-surface border border-graphite rounded-lg p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
                     >
-                      <div>
+                      <div className="flex min-w-0 items-start gap-4">
+                        <Artwork
+                          src={episode.imageUrl}
+                          title={`Ep ${episode.episodeNumber}`}
+                          className="hidden h-16 w-16 flex-shrink-0 sm:block"
+                          rounded="rounded-lg"
+                        />
+                        <div className="min-w-0">
                         <div className="flex items-center gap-3 mb-1">
                           <h2 className="text-lg font-semibold text-stone">
                             Episode {episode.episodeNumber}: {episode.title}
@@ -503,6 +522,7 @@ export default function BookDetailPage() {
                             &ldquo;{episode.mostQuotedPassages[0]}&rdquo;
                           </p>
                         )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-3">
