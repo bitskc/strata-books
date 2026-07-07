@@ -134,7 +134,7 @@ pydub / Supabase-Auth design that was never built; that has been removed.
 | **Pipeline orchestration** | Inngest (per-episode steps, pause/resume/extend/retry, timeouts, onFailure cleanup) |
 | **Audio assembly** | FFmpeg (`fluent-ffmpeg`) — narration + atmosphere mix, duration probe, video shorts |
 | **AI — Segmentation & Commentary** | Multi-provider LLM (`src/lib/pipeline/llm.ts`): Anthropic / Gemini (approved for flagship content), Groq / OpenRouter optional |
-| **AI — Narration, Voices, SFX** | ElevenLabs API |
+| **AI — Narration, Voices, SFX** | ElevenLabs or Microsoft Edge neural voices (free) behind a TTS driver; SFX/atmosphere always ElevenLabs |
 | **Commentary trust** | Full-text grounding + automated verification pass + admin review gate + interpretive disclaimer |
 | **AI — Book Chat** | Grounded Q&A over the processed book text (Pro) |
 | **Podcast distribution** | Self-hosted RSS (Podcast 2.0), gated to free-preview episodes |

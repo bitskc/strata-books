@@ -12,6 +12,7 @@ import {
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
 import { getSetting } from "@/lib/settings";
 import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
+import type { TTSProvider } from "@/lib/pipeline/tts";
 import type { StepLog } from "@/lib/pipeline/types";
 
 // ---------------------------------------------------------------------------
@@ -494,6 +495,7 @@ export const pipelineRun = inngest.createFunction(
           let durationSeconds: number | null = null;
           let durationNarrationSecs: number | null = null;
           let durationCommentarySecs: number | null = null;
+          let ttsProvider: TTSProvider | null = null;
 
           const [ep] = await db
             .select({ commentary: episodes.commentary })
@@ -512,14 +514,14 @@ export const pipelineRun = inngest.createFunction(
           try {
             console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
             const t0 = Date.now();
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
               episodeId,
               book?.voiceId ?? undefined
             ));
-            console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+            console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s (provider: ${ttsProvider})`);
           } catch (err) {
             console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
             audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -576,6 +578,7 @@ export const pipelineRun = inngest.createFunction(
             durationSeconds,
             durationNarrationSecs,
             durationCommentarySecs,
+            ttsProvider,
             status: audioUrlFull ? "ready" : "audio_error",
             errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,
@@ -649,10 +652,11 @@ export const episodeRetryAudio = inngest.createFunction(
     let narrationUrl: string | null = null;
     let durationNarrationSecs: number | null = null;
     let durationCommentarySecs: number | null = null;
+    let ttsProvider: TTSProvider | null = null;
     let retryErrorMessage: string | null = null;
 
     try {
-      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await step.run("generate-narration", async () =>
+      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider } = await step.run("generate-narration", async () =>
         generateEpisodeNarration(
           ep.transcript!,
           ep.commentary ?? "",
@@ -713,6 +717,7 @@ export const episodeRetryAudio = inngest.createFunction(
         durationSeconds,
         durationNarrationSecs,
         durationCommentarySecs,
+        ttsProvider,
         status: audioUrlFull ? "ready" : "audio_error",
         errorMessage: audioUrlFull ? null : retryErrorMessage,
         publishedAt: audioUrlFull ? new Date() : null,
@@ -1086,13 +1091,14 @@ export const pipelineExtend = inngest.createFunction(
           let durationSeconds: number | null = null;
           let durationNarrationSecs: number | null = null;
           let durationCommentarySecs: number | null = null;
+          let ttsProvider: TTSProvider | null = null;
 
           const [ep] = await db.select({ commentary: episodes.commentary }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
           const [book] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
 
           let audioErrorMessage: string | null = null;
           try {
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs } = await generateEpisodeNarration(
+            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
               bookId,
@@ -1135,6 +1141,7 @@ export const pipelineExtend = inngest.createFunction(
             durationSeconds,
             durationNarrationSecs,
             durationCommentarySecs,
+            ttsProvider,
             status: audioUrlFull ? "ready" : "audio_error",
             errorMessage: audioUrlFull ? null : audioErrorMessage,
             publishedAt: audioUrlFull ? new Date() : null,

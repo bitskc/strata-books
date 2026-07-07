@@ -23,6 +23,10 @@ and roadmap see [`docs/REVIEW_2026-07.md`](./docs/REVIEW_2026-07.md).
   verify → abridge → narrate → mix), with pause/resume/extend/retry. Audio
   assembly uses FFmpeg. LLM work goes through a multi-provider abstraction
   (Anthropic / Gemini approved for flagship content).
+- **AI — Narration** — ElevenLabs or Microsoft Edge neural voices (free) behind
+  a TTS driver (`src/lib/pipeline/tts.ts`); SFX/atmosphere always ElevenLabs.
+  Set `TTS_PROVIDER` to `"edge"` for free narration with automatic ElevenLabs
+  fallback.
 - **Commentary trust layer** — full-text grounding, an automated verification
   pass, an admin review gate (`/admin/commentary`), and an interpretive
   disclaimer. Only approved commentary reaches users.

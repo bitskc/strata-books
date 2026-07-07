@@ -116,6 +116,8 @@ export const episodes = pgTable("episodes", {
   imageUrl: text("image_url"),
   imagePrompt: text("image_prompt"),
   videoShortUrl: text("video_short_url"),
+  // Which TTS provider produced this episode's narration ("elevenlabs" | "edge")
+  ttsProvider: varchar("tts_provider", { length: 20 }),
   publishedAt: timestamp("published_at"),
   errorMessage: text("error_message"),
   status: varchar("status", { length: 50 }).notNull().default("pending"),

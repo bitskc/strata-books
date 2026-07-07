@@ -127,6 +127,13 @@ export const SETTING_KEYS = [
     category: "Audio",
     isSecret: false,
   },
+  {
+    key: "TTS_PROVIDER",
+    label: "TTS Provider",
+    description: 'Which provider to use for narration speech: "elevenlabs" (default, premium) or "edge" (free Microsoft neural voices, falls back to ElevenLabs on failure). SFX/atmosphere always uses ElevenLabs.',
+    category: "Audio",
+    isSecret: false,
+  },
   // ── Image Generation ──────────────────────────────────────────────────────
   {
     key: "GEMINI_IMAGE_MODEL",
