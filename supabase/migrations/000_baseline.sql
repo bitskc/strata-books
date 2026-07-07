@@ -104,6 +104,7 @@ CREATE TABLE "episodes" (
 	"image_prompt" text,
 	"video_short_url" text,
 	"tts_provider" varchar(20),
+	"transcript_cues" jsonb,
 	"published_at" timestamp,
 	"error_message" text,
 	"status" varchar(50) DEFAULT 'pending' NOT NULL,

@@ -19,6 +19,7 @@ import { useSession } from "@/lib/session-context";
 import { usePlayer, type PlayerTrack } from "@/lib/player-context";
 import { Artwork } from "@/components/player/artwork";
 import { Transport } from "@/components/player/transport";
+import { InteractiveTranscript } from "@/components/player/interactive-transcript";
 import {
   OptionsSheet,
   PLAYBACK_MODES,
@@ -60,6 +61,7 @@ interface EpisodeResponse {
     transcriptStandard: string | null;
     transcriptEssentials: string | null;
     transcriptHighlights: string | null;
+    transcriptCues: { startSec: number; text: string }[] | null;
     commentary: string | null;
     commentaryDisclaimer: string | null;
     status: string;
@@ -253,6 +255,7 @@ export default function EpisodePlayerPage() {
   }, [activeAudioUrl, activeAtmosphereUrl]);
 
   const transcript = playbackAssets?.[playbackMode].transcript ?? data?.episode.transcript ?? null;
+  const transcriptCues = data?.episode.transcriptCues ?? null;
 
   /* ── Focus / Sleep modes ───────────────────────────────────────────── */
 
@@ -656,9 +659,7 @@ export default function EpisodePlayerPage() {
                     {PLAYBACK_MODES.find((m) => m.key === playbackMode)?.label} depth
                   </p>
                 </div>
-                <div className="whitespace-pre-wrap font-serif text-base leading-8 text-stone/90 md:text-lg md:leading-9">
-                  {transcript || "Transcript not available yet."}
-                </div>
+                <InteractiveTranscript cues={transcriptCues} fallbackText={transcript} />
               </div>
 
               {!isFocusMode && !isSleepMode && (
