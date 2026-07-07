@@ -103,6 +103,7 @@ CREATE TABLE "episodes" (
 	"image_url" text,
 	"image_prompt" text,
 	"video_short_url" text,
+	"tts_provider" varchar(20),
 	"published_at" timestamp,
 	"error_message" text,
 	"status" varchar(50) DEFAULT 'pending' NOT NULL,

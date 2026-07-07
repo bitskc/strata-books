@@ -5,6 +5,7 @@
 import { uploadAudioBuffer } from "@/lib/storage";
 import { getSetting } from "@/lib/settings";
 import { generateSilenceMp3 } from "@/lib/pipeline/audio";
+import { synthesizeWithFallback, type TTSProvider } from "@/lib/pipeline/tts";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
@@ -168,30 +169,31 @@ export async function generateEpisodeNarration(
   bookId: number,
   episodeId: number,
   voiceId?: string
-): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number }> {
-  console.log(`[ElevenLabs] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
-  // Generate sequentially to stay within ElevenLabs rate limits
+): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; ttsProvider: TTSProvider }> {
+  console.log(`[TTS] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
+  // Generate sequentially to stay within provider rate limits
   const t0 = Date.now();
-  const transcriptBuffer = await generateSpeech(transcript, voiceId);
-  console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
+  const transcriptResult = await synthesizeWithFallback({ text: transcript, voice: voiceId ?? "adam" });
+  console.log(`[TTS] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptResult.buffer.length} bytes (provider: ${transcriptResult.provider})`);
 
   const t1 = Date.now();
-  const commentaryBuffer = await generateSpeech(commentary, voiceId);
-  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  const commentaryResult = await synthesizeWithFallback({ text: commentary, voice: voiceId ?? "adam" });
+  console.log(`[TTS] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryResult.buffer.length} bytes (provider: ${commentaryResult.provider})`);
 
   // Insert 1.5 seconds of silence between narration and commentary
   const silenceBuffer = await generateSilenceMp3(1.5);
 
-  const fullBuffer = Buffer.concat([transcriptBuffer, silenceBuffer, commentaryBuffer]);
-  console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
+  const fullBuffer = Buffer.concat([transcriptResult.buffer, silenceBuffer, commentaryResult.buffer]);
+  console.log(`[TTS] uploading narration — ${fullBuffer.length} bytes`);
   const t2 = Date.now();
   const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
-  console.log(`[ElevenLabs] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
+  console.log(`[TTS] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
 
   return {
     narrationUrl,
-    durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
-    durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
+    durationNarrationSecs: estimateMp3DurationSecs(transcriptResult.buffer),
+    durationCommentarySecs: estimateMp3DurationSecs(commentaryResult.buffer),
+    ttsProvider: transcriptResult.provider,
   };
 }
 
