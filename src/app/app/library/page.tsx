@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/session-context";
 import Link from "next/link";
 import { Library as LibraryIcon } from "@/components/icons";
+import { Artwork } from "@/components/player/artwork";
 import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 
@@ -183,11 +184,20 @@ function LibraryContent() {
                   className="bg-obsidian-surface border border-graphite rounded-lg p-6"
                 >
                   <div className="flex items-start justify-between gap-4 mb-5">
-                    <div>
-                      <h2 className="text-2xl font-serif font-semibold text-stone">
-                        {book.title}
-                      </h2>
-                      <p className="text-stone-mid mt-1">{book.author}</p>
+                    <div className="flex min-w-0 items-start gap-4">
+                      <Artwork
+                        src={book.coverImageUrl}
+                        title={book.title}
+                        author={book.author}
+                        className="h-24 w-[4.2rem] flex-shrink-0"
+                        rounded="rounded-lg"
+                      />
+                      <div className="min-w-0">
+                        <h2 className="text-2xl font-serif font-semibold text-stone">
+                          {book.title}
+                        </h2>
+                        <p className="text-stone-mid mt-1">{book.author}</p>
+                      </div>
                     </div>
                     <span
                       className={`shrink-0 text-xs border px-2.5 py-1 rounded-full ${statusTone}`}

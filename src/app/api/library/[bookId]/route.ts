@@ -33,6 +33,7 @@ export async function GET(
       title: books.title,
       author: books.author,
       description: books.description,
+      coverImageUrl: books.coverImageUrl,
       status: books.status,
       processingStage: books.processingStage,
       totalEpisodes: books.totalEpisodes,
@@ -58,6 +59,7 @@ export async function GET(
       mostQuotedPassages: episodes.mostQuotedPassages,
       sceneMood: episodes.sceneMood,
       audioUrlFull: episodes.audioUrlFull,
+      imageUrl: episodes.imageUrl,
       publishedAt: episodes.publishedAt,
     })
     .from(episodes)

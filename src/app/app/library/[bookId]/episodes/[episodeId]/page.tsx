@@ -1,17 +1,46 @@
 "use client";
 
+/**
+ * Episode player — a focal listening surface, not a settings panel.
+ *
+ * One thing per screen: the episode artwork (blurred as the backdrop), a serif
+ * title, one scrubber, three transport controls. Abridgment depth, voice,
+ * sleep timer, speed, and the dual-track mix live one tap away in a bottom
+ * sheet. Audio itself belongs to the global player context, so it keeps
+ * playing when you navigate away (mini-player takes over).
+ */
+
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { formatTime, formatTimeClock } from "@/lib/format";
+import { formatTime } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
 import { useSession } from "@/lib/session-context";
+import { usePlayer, type PlayerTrack } from "@/lib/player-context";
+import { Artwork } from "@/components/player/artwork";
+import { Transport } from "@/components/player/transport";
+import {
+  OptionsSheet,
+  PLAYBACK_MODES,
+  type PlaybackMode,
+} from "@/components/player/options-sheet";
+import { CapturePanels } from "@/components/player/capture-panels";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Focus as FocusIcon,
+  Highlighter,
+  Moon,
+  Star,
+  X as XIcon,
+} from "@/components/icons";
 import {
   VOICE_OPTIONS,
   getVoiceByKey,
   DEFAULT_PREFERRED_VOICE,
   type PreferredVoice,
 } from "@/lib/voice-options";
+import { formatTimeClock } from "@/lib/format";
 
 interface EpisodeResponse {
   episode: {
@@ -32,12 +61,15 @@ interface EpisodeResponse {
     transcriptEssentials: string | null;
     transcriptHighlights: string | null;
     commentary: string | null;
+    commentaryDisclaimer: string | null;
     status: string;
     sceneMood: string | null;
     mustRead: boolean;
     mostQuotedPassages: string[];
+    imageUrl: string | null;
     bookTitle: string;
     bookAuthor: string;
+    bookCoverImageUrl: string | null;
   };
   progress: {
     positionSeconds: number;
@@ -52,321 +84,204 @@ interface EpisodeResponse {
   tier: "free" | "pro";
 }
 
-type PlaybackMode = "full" | "standard" | "essentials" | "highlights";
-
-const PLAYBACK_MODES: Array<{
-  key: PlaybackMode;
-  label: string;
-  description: string;
-}> = [
-  {
-    key: "full",
-    label: "Full",
-    description: "Complete text with the full pacing of the episode.",
-  },
-  {
-    key: "standard",
-    label: "Standard",
-    description: "Minor trims for pace while keeping the full arc intact.",
-  },
-  {
-    key: "essentials",
-    label: "Essentials",
-    description: "Core narrative and main philosophical turns only.",
-  },
-  {
-    key: "highlights",
-    label: "Highlights",
-    description: "Landmark passages and most quotable moments only.",
-  },
-];
-
 export default function EpisodePlayerPage() {
   const params = useParams<{ bookId: string; episodeId: string }>();
   const router = useRouter();
   const { user, loading, refresh } = useSession();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const atmosphereRef = useRef<HTMLAudioElement | null>(null);
-  const lastSyncedPositionRef = useRef(0);
-  const initialSeekAppliedRef = useRef(false);
+  const player = usePlayer();
 
   const [data, setData] = useState<EpisodeResponse | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
-  const [syncing, setSyncing] = useState(false);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>("full");
   const [playbackMessage, setPlaybackMessage] = useState("");
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
-  const [narrationVolume, setNarrationVolume] = useState(1.0);
-  const [atmosphereVolume, setAtmosphereVolume] = useState(0.15);
-  const [sleepTimerLabel, setSleepTimerLabel] = useState<string | null>(null);
-  const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [showSleepPrompt, setShowSleepPrompt] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [isSleepMode, setIsSleepMode] = useState(false);
   const [sleepScreenActive, setSleepScreenActive] = useState(false);
-  const [showSleepPrompt, setShowSleepPrompt] = useState(false);
   const sleepScreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevPlaybackRateRef = useRef(1);
-  // Mirrors playbackRate state so effects/callbacks can read it without stale closures
-  const playbackRateRef = useRef(1);
-  const [isBuffering, setIsBuffering] = useState(false);
-  const [noteText, setNoteText] = useState("");
-  const [notesMessage, setNotesMessage] = useState("");
-  const [savingNote, setSavingNote] = useState(false);
-  const [highlightText, setHighlightText] = useState("");
-  const [highlightAnnotation, setHighlightAnnotation] = useState("");
-  const [highlightMessage, setHighlightMessage] = useState("");
-  const [savingHighlight, setSavingHighlight] = useState(false);
-  const [quickHighlightMessage, setQuickHighlightMessage] = useState("");
-  const [savingQuickHighlight, setSavingQuickHighlight] = useState(false);
+  const prevRateRef = useRef(1);
+
   const [selectedVoice, setSelectedVoice] = useState<PreferredVoice>(DEFAULT_PREFERRED_VOICE);
-  const [showVoicePicker, setShowVoicePicker] = useState(false);
   const [voiceSaving, setVoiceSaving] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState("");
-  const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
-  const [sleepRemainingMs, setSleepRemainingMs] = useState<number | null>(null);
+
+  const [quickHighlightMessage, setQuickHighlightMessage] = useState("");
+  const [savingQuickHighlight, setSavingQuickHighlight] = useState(false);
+
+  /* ── Data ──────────────────────────────────────────────────────────── */
 
   useEffect(() => {
-    if (!loading && !user) {
-      router.push("/app/signin");
-    }
+    if (!loading && !user) router.push("/app/signin");
   }, [loading, router, user]);
 
   useEffect(() => {
     if (!user || !params?.episodeId) return;
-
     let cancelled = false;
 
     async function fetchEpisode() {
       setPageLoading(true);
       setPageError("");
-
       try {
         const res = await fetch(`/api/episodes/${params.episodeId}`);
         const body = await res.json();
-        if (!res.ok) {
-          throw new Error(body.error || "Failed to load episode");
-        }
-
+        if (!res.ok) throw new Error(body.error || "Failed to load episode");
         if (!cancelled) {
           setData(body);
-          lastSyncedPositionRef.current = body.progress?.positionSeconds ?? 0;
-          initialSeekAppliedRef.current = false;
           setPlaybackMode("full");
           setPlaybackMessage("");
           setShowSleepPrompt(Boolean(body.progress?.sleepPosition));
         }
       } catch (error) {
         if (!cancelled) {
-          setPageError(
-            error instanceof Error ? error.message : "Failed to load episode"
-          );
+          setPageError(error instanceof Error ? error.message : "Failed to load episode");
         }
       } finally {
-        if (!cancelled) {
-          setPageLoading(false);
-        }
+        if (!cancelled) setPageLoading(false);
       }
     }
 
     fetchEpisode();
-
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [params?.episodeId, user]);
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !data?.progress || initialSeekAppliedRef.current) return;
-
-    const applyInitialSeek = () => {
-      if (data.progress && data.progress.positionSeconds > 0) {
-        audio.currentTime = data.progress.positionSeconds;
-      }
-      initialSeekAppliedRef.current = true;
-    };
-
-    audio.addEventListener("loadedmetadata", applyInitialSeek, { once: true });
-    return () => audio.removeEventListener("loadedmetadata", applyInitialSeek);
-  }, [data]);
+  /* ── Playback assets & the global player ───────────────────────────── */
 
   const playbackAssets = useMemo(() => {
     if (!data) return null;
-
+    const ep = data.episode;
     return {
-      full: {
-        transcript: data.episode.transcript,
-        audioUrl: data.episode.audioUrlFull,
-      },
-      standard: {
-        transcript: data.episode.transcriptStandard || data.episode.transcript,
-        audioUrl: data.episode.audioUrlStandard || data.episode.audioUrlFull,
-      },
-      essentials: {
-        transcript: data.episode.transcriptEssentials || data.episode.transcript,
-        audioUrl: data.episode.audioUrlEssentials || data.episode.audioUrlFull,
-      },
-      highlights: {
-        transcript: data.episode.transcriptHighlights || data.episode.transcript,
-        audioUrl: data.episode.audioUrlHighlights || data.episode.audioUrlFull,
-      },
+      full: { transcript: ep.transcript, audioUrl: ep.audioUrlFull },
+      standard: { transcript: ep.transcriptStandard || ep.transcript, audioUrl: ep.audioUrlStandard || ep.audioUrlFull },
+      essentials: { transcript: ep.transcriptEssentials || ep.transcript, audioUrl: ep.audioUrlEssentials || ep.audioUrlFull },
+      highlights: { transcript: ep.transcriptHighlights || ep.transcript, audioUrl: ep.audioUrlHighlights || ep.audioUrlFull },
     };
   }, [data]);
 
-  const transcript = useMemo(() => {
-    if (!data) return null;
+  const audioAvailability = useMemo(
+    () => ({
+      full: Boolean(data?.episode.audioUrlFull),
+      standard: Boolean(data?.episode.audioUrlStandard),
+      essentials: Boolean(data?.episode.audioUrlEssentials),
+      highlights: Boolean(data?.episode.audioUrlHighlights),
+    }),
+    [data]
+  );
 
-    return playbackAssets?.[playbackMode].transcript ?? data.episode.transcript;
-  }, [data, playbackAssets, playbackMode]);
-
-  // Dual-track: Pro users with separate narration + atmosphere files get the Web Audio experience
+  // Pro dual-track (narration + atmosphere as separate files) — full mode only.
   const isDualTrack =
     data?.tier === "pro" &&
     Boolean(data?.episode.audioUrlNarration) &&
     Boolean(data?.episode.audioUrlAtmosphere) &&
     playbackMode === "full";
 
-  // When dual-track, the narration track replaces the pre-mixed full URL
   const activeAudioUrl = isDualTrack
-    ? (data?.episode.audioUrlNarration ?? null)
-    : (playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null);
+    ? data?.episode.audioUrlNarration ?? null
+    : playbackAssets?.[playbackMode].audioUrl ?? data?.episode.audioUrlFull ?? null;
 
-  const audioAvailability = useMemo(() => {
-    if (!data) return null;
+  const activeAtmosphereUrl = isDualTrack ? data?.episode.audioUrlAtmosphere ?? null : null;
 
+  const buildTrack = useCallback((): PlayerTrack | null => {
+    if (!data || !activeAudioUrl) return null;
+    const ep = data.episode;
     return {
-      full: Boolean(data.episode.audioUrlFull),
-      standard: Boolean(data.episode.audioUrlStandard),
-      essentials: Boolean(data.episode.audioUrlEssentials),
-      highlights: Boolean(data.episode.audioUrlHighlights),
+      episodeId: ep.id,
+      bookId: ep.bookId,
+      title: ep.title,
+      episodeNumber: ep.episodeNumber,
+      bookTitle: ep.bookTitle,
+      bookAuthor: ep.bookAuthor,
+      imageUrl: ep.imageUrl ?? ep.bookCoverImageUrl,
+      audioUrl: activeAudioUrl,
+      atmosphereUrl: activeAtmosphereUrl,
+      nextEpisodeId: data.navigation.nextEpisodeId,
+      previousEpisodeId: data.navigation.previousEpisodeId,
+      href: `/app/library/${ep.bookId}/episodes/${ep.id}`,
     };
+  }, [data, activeAudioUrl, activeAtmosphereUrl]);
+
+  // Bind this episode into the global player when it loads. If another track
+  // is mid-playback, don't steal it — the play button will take over instead.
+  const boundEpisodeRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    if (boundEpisodeRef.current === data.episode.id) return;
+    const next = buildTrack();
+    if (!next) return;
+    const stealing =
+      player.track && player.isPlaying && player.track.episodeId !== data.episode.id;
+    if (!stealing) {
+      player.load(next, { startAt: data.progress?.positionSeconds ?? 0 });
+    }
+    boundEpisodeRef.current = data.episode.id;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  function handlePlaybackModeChange(nextMode: PlaybackMode) {
-    const hasDedicatedAudio = nextMode === "full" || Boolean(audioAvailability?.[nextMode]);
+  const isCurrentTrack = player.track?.episodeId === data?.episode.id;
 
+  /** Ensure this episode is the loaded track (used by transport interception). */
+  const claimPlayer = useCallback(() => {
+    if (isCurrentTrack) return;
+    const next = buildTrack();
+    if (next) {
+      player.load(next, {
+        startAt: data?.progress?.positionSeconds ?? 0,
+        autoplay: true,
+      });
+    }
+  }, [isCurrentTrack, buildTrack, player, data]);
+
+  function handlePlaybackModeChange(nextMode: PlaybackMode) {
     setPlaybackMode(nextMode);
+    const hasDedicatedAudio = nextMode === "full" || audioAvailability[nextMode];
     setPlaybackMessage(
       hasDedicatedAudio
         ? ""
-        : `${PLAYBACK_MODES.find((mode) => mode.key === nextMode)?.label} audio is not rendered yet. Playing the full track while showing the abridged text.`
+        : `${PLAYBACK_MODES.find((m) => m.key === nextMode)?.label} audio is not rendered yet. Playing the full track while showing the abridged text.`
     );
   }
 
-  // Apply volume state changes directly to audio elements
+  // When the active source changes (mode switch / dual-track), swap it in the
+  // player, preserving position.
   useEffect(() => {
-    if (audioRef.current) audioRef.current.volume = narrationVolume;
-  }, [narrationVolume]);
-
-  useEffect(() => {
-    if (atmosphereRef.current) atmosphereRef.current.volume = atmosphereVolume;
-  }, [atmosphereVolume]);
-
-  // Sync atmosphere (follower) with narration (leader) when in dual-track mode
-  useEffect(() => {
-    const narration = audioRef.current;
-    const atmosphere = atmosphereRef.current;
-    if (!narration || !atmosphere || !isDualTrack) {
-      // Pause atmosphere if we leave dual-track mode
-      if (atmosphere && !isDualTrack) atmosphere.pause();
-      return;
+    if (!data || !activeAudioUrl || !isCurrentTrack) return;
+    if (player.track?.audioUrl !== activeAudioUrl) {
+      player.swapSource(activeAudioUrl, activeAtmosphereUrl);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAudioUrl, activeAtmosphereUrl]);
 
-    const onPlay = () => {
-      atmosphere.currentTime = narration.currentTime;
-      void atmosphere.play().catch(() => {});
-    };
-    const onPause = () => atmosphere.pause();
-    const onSeeked = () => { atmosphere.currentTime = narration.currentTime; };
-    const onEnded = () => atmosphere.pause();
+  const transcript = playbackAssets?.[playbackMode].transcript ?? data?.episode.transcript ?? null;
 
-    narration.addEventListener("play", onPlay);
-    narration.addEventListener("pause", onPause);
-    narration.addEventListener("seeked", onSeeked);
-    narration.addEventListener("ended", onEnded);
+  /* ── Focus / Sleep modes ───────────────────────────────────────────── */
 
-    return () => {
-      narration.removeEventListener("play", onPlay);
-      narration.removeEventListener("pause", onPause);
-      narration.removeEventListener("seeked", onSeeked);
-      narration.removeEventListener("ended", onEnded);
-    };
-  }, [isDualTrack, data]);
+  function toggleFocusMode() {
+    const entering = !isFocusMode;
+    setIsFocusMode(entering);
+    if (entering) {
+      setIsSleepMode(false);
+      player.setAutoAdvance(true);
+      if (player.playbackRate < 1.25) player.setRate(1.25);
+    } else {
+      player.setAutoAdvance(false);
+    }
+  }
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !activeAudioUrl) return;
+  function toggleSleepMode() {
+    const entering = !isSleepMode;
+    setIsSleepMode(entering);
+    if (entering) {
+      setIsFocusMode(false);
+      player.setAutoAdvance(false);
+      prevRateRef.current = player.playbackRate;
+      player.setRate(0.65);
+    } else {
+      player.setRate(prevRateRef.current);
+    }
+  }
 
-    const previousTime = audio.currentTime;
-    const wasPlaying = !audio.paused && !audio.ended;
-
-    audio.src = activeAudioUrl;
-    audio.load();
-
-    const restorePosition = () => {
-      if (previousTime > 0) {
-        audio.currentTime = previousTime;
-      }
-      // audio.load() resets playbackRate to 1.0 — restore it from our ref
-      if (playbackRateRef.current !== 1) {
-        audio.playbackRate = playbackRateRef.current;
-        if (atmosphereRef.current) atmosphereRef.current.playbackRate = playbackRateRef.current;
-      }
-      if (wasPlaying) {
-        void audio.play().catch(() => {
-          // Ignore autoplay restrictions after source changes.
-        });
-      }
-    };
-
-    audio.addEventListener("loadedmetadata", restorePosition, { once: true });
-    return () => audio.removeEventListener("loadedmetadata", restorePosition);
-  }, [activeAudioUrl]);
-
-  // Wire play/pause/timeupdate events to state for custom player UI
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onPlay = () => setIsPlaying(true);
-    const onPause = () => { setIsPlaying(false); setIsBuffering(false); };
-    const onEnded = () => { setIsPlaying(false); setIsBuffering(false); };
-    const onTimeUpdate = () => setCurrentTime(audio.currentTime);
-    const onDurationChange = () => setAudioDuration(audio.duration || 0);
-    const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
-    // Buffering: waiting fires when network stalls; clear on canplay, playing, pause, or ended
-    const onWaiting = () => setIsBuffering(true);
-    const onCanPlay = () => setIsBuffering(false);
-    const onPlaying = () => setIsBuffering(false);
-
-    audio.addEventListener("play", onPlay);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("ended", onEnded);
-    audio.addEventListener("timeupdate", onTimeUpdate);
-    audio.addEventListener("durationchange", onDurationChange);
-    audio.addEventListener("loadedmetadata", onLoadedMetadata);
-    audio.addEventListener("waiting", onWaiting);
-    audio.addEventListener("canplay", onCanPlay);
-    audio.addEventListener("playing", onPlaying);
-
-    return () => {
-      audio.removeEventListener("play", onPlay);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("ended", onEnded);
-      audio.removeEventListener("timeupdate", onTimeUpdate);
-      audio.removeEventListener("durationchange", onDurationChange);
-      audio.removeEventListener("loadedmetadata", onLoadedMetadata);
-      audio.removeEventListener("waiting", onWaiting);
-      audio.removeEventListener("canplay", onCanPlay);
-      audio.removeEventListener("playing", onPlaying);
-    };
-  }, [data]);
-
-  // Sleep Mode: show black overlay after 5 s of inactivity
+  // Sleep Mode dim screen after 5 s idle.
   useEffect(() => {
     if (!isSleepMode) {
       setSleepScreenActive(false);
@@ -388,14 +303,32 @@ export default function EpisodePlayerPage() {
     };
   }, [isSleepMode]);
 
-  // Cleanup sleep timer on unmount to prevent stale callbacks
-  useEffect(() => {
-    return () => {
-      if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
-    };
-  }, []);
+  /* ── Sleep-position prompt ("you fell asleep at…") ─────────────────── */
 
-  // Initialize the narration voice — per-book localStorage first, then account default
+  const handleSleepPrompt = useCallback(
+    async (action: "backup" | "here") => {
+      if (!data?.progress?.sleepPosition) return;
+      const sp = data.progress.sleepPosition;
+      const target = action === "backup" ? Math.max(0, sp - 300) : sp;
+      claimPlayer();
+      player.seek(target);
+      setShowSleepPrompt(false);
+      await fetch("/api/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId: data.episode.bookId,
+          episodeId: data.episode.id,
+          positionSeconds: Math.round(target),
+          sleepPosition: null,
+        }),
+      });
+    },
+    [data, player, claimPlayer]
+  );
+
+  /* ── Voice ─────────────────────────────────────────────────────────── */
+
   useEffect(() => {
     if (!user || !params?.bookId) return;
     const stored =
@@ -408,186 +341,6 @@ export default function EpisodePlayerPage() {
       setSelectedVoice(user.preferredVoice ?? DEFAULT_PREFERRED_VOICE);
     }
   }, [user, params?.bookId]);
-
-  // Live sleep-timer countdown — ticks while a timed sleep timer is armed
-  useEffect(() => {
-    if (sleepDeadline === null) {
-      setSleepRemainingMs(null);
-      return;
-    }
-    const tick = () => setSleepRemainingMs(Math.max(0, sleepDeadline - Date.now()));
-    tick();
-    const id = setInterval(tick, 500);
-    return () => clearInterval(id);
-  }, [sleepDeadline]);
-
-  // Keyboard shortcuts — uses refs to avoid stale closures
-  useEffect(() => {
-    const INTERACTIVE = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"]);
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      // Don't fire when typing or when focus is on an interactive control
-      if (INTERACTIVE.has(target.tagName) || target.isContentEditable) return;
-
-      switch (e.key) {
-        case " ":
-        case "k":
-          e.preventDefault();
-          togglePlay();
-          break;
-        case "ArrowLeft":
-          e.preventDefault();
-          skip(e.shiftKey ? -30 : -10);
-          break;
-        case "ArrowRight":
-          e.preventDefault();
-          skip(e.shiftKey ? 30 : 10);
-          break;
-        case ",":
-        case "<":
-          e.preventDefault();
-          changePlaybackRate(Math.max(0.5, playbackRateRef.current - 0.1));
-          break;
-        case ".":
-        case ">":
-          e.preventDefault();
-          changePlaybackRate(Math.min(3.0, playbackRateRef.current + 0.1));
-          break;
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // intentionally empty — all access via stable refs / functions
-
-  // Focus Mode: auto-advance to next episode when audio ends
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !isFocusMode || !data) return;
-    const onEnded = () => {
-      if (data.navigation.nextEpisodeId) {
-        router.push(`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`);
-      }
-    };
-    audio.addEventListener("ended", onEnded);
-    return () => audio.removeEventListener("ended", onEnded);
-  }, [isFocusMode, data, router, params.bookId]);
-
-  // ── Media Session API — lock screen / notification controls ─────────
-  useEffect(() => {
-    if (!data || !("mediaSession" in navigator)) return;
-
-    const ep = data.episode;
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: `Ep ${ep.episodeNumber}: ${ep.title}`,
-      artist: ep.bookAuthor,
-      album: ep.bookTitle,
-    });
-
-    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
-      ["play", () => { audioRef.current?.play(); }],
-      ["pause", () => { audioRef.current?.pause(); }],
-      ["seekbackward", () => { const a = audioRef.current; if (a) a.currentTime = Math.max(0, a.currentTime - 10); }],
-      ["seekforward", () => { const a = audioRef.current; if (a) a.currentTime = Math.min(a.duration || 0, a.currentTime + 10); }],
-      ["previoustrack", () => { if (data.navigation.previousEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`); }],
-      ["nexttrack", () => { if (data.navigation.nextEpisodeId) router.push(`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`); }],
-    ];
-
-    for (const [action, handler] of handlers) {
-      try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported */ }
-    }
-
-    return () => {
-      for (const [action] of handlers) {
-        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* ignore */ }
-      }
-    };
-  }, [data, params.bookId, router]);
-
-  // Update Media Session position state
-  useEffect(() => {
-    if (!("mediaSession" in navigator) || !audioDuration) return;
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: audioDuration,
-        playbackRate,
-        position: Math.min(currentTime, audioDuration),
-      });
-    } catch { /* ignore */ }
-  }, [currentTime, audioDuration, playbackRate]);
-
-  function togglePlay() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) {
-      void audio.play();
-    } else {
-      audio.pause();
-    }
-  }
-
-  function skip(seconds: number) {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + seconds));
-  }
-
-  function changePlaybackRate(rate: number) {
-    const clamped = Math.round(rate * 10) / 10; // avoid floating-point drift
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.playbackRate = clamped;
-    if (atmosphereRef.current) atmosphereRef.current.playbackRate = clamped;
-    setPlaybackRate(clamped);
-    playbackRateRef.current = clamped;
-  }
-
-  function setSleepTimer(minutes: number | null) {
-    if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
-    sleepTimerRef.current = null;
-
-    if (minutes === null) {
-      setSleepTimerLabel(null);
-      setSleepDeadline(null);
-      return;
-    }
-
-    if (minutes === 0) {
-      // "End of episode" — pause when audio ends (already handled by onEnded)
-      setSleepTimerLabel("End of episode");
-      setSleepDeadline(null);
-      return;
-    }
-
-    const ms = minutes * 60 * 1000;
-    sleepTimerRef.current = setTimeout(() => {
-      const audio = audioRef.current;
-      if (audio && !audio.paused) audio.pause();
-      // Save sleep bookmark when timer fires
-      const pos = Math.round(audioRef.current?.currentTime ?? 0);
-      if (dataRef.current && pos > 0) {
-        const ep = dataRef.current.episode;
-        void fetch("/api/progress", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            bookId: ep.bookId,
-            episodeId: ep.id,
-            positionSeconds: pos,
-            sleepPosition: pos,
-          }),
-        });
-      }
-      setSleepTimerLabel(null);
-      setSleepDeadline(null);
-    }, ms);
-    setSleepDeadline(Date.now() + ms);
-    setSleepTimerLabel(`${minutes}m`);
-  }
-
-  // Keep a ref so timer callbacks can read latest data without stale closure
-  const dataRef = useRef<EpisodeResponse | null>(null);
-  useEffect(() => { dataRef.current = data; }, [data]);
 
   async function handleVoiceSelect(voice: PreferredVoice) {
     setSelectedVoice(voice);
@@ -609,7 +362,6 @@ export default function EpisodePlayerPage() {
       await refresh();
       setVoiceMessage("Saved as your default.");
     } catch (error) {
-      // Keep the local selection even if the account save fails, but say so
       setVoiceMessage(
         error instanceof Error
           ? `Saved for this book. ${error.message}.`
@@ -620,124 +372,14 @@ export default function EpisodePlayerPage() {
     }
   }
 
-  function toggleFocusMode() {
-    const entering = !isFocusMode;
-    setIsFocusMode(entering);
-    if (entering) {
-      setIsSleepMode(false);
-      // Bump speed to at least 1.25× on focus entry rather than snapping to a pre-set list
-      if (playbackRateRef.current < 1.25) {
-        changePlaybackRate(1.25);
-      }
-    }
-  }
-
-  function toggleSleepMode() {
-    const entering = !isSleepMode;
-    setIsSleepMode(entering);
-    if (entering) {
-      setIsFocusMode(false);
-      prevPlaybackRateRef.current = playbackRate;
-      changePlaybackRate(0.65);
-    } else {
-      changePlaybackRate(prevPlaybackRateRef.current);
-    }
-  }
-
-  const handleSleepPrompt = useCallback(async (action: "backup" | "here") => {
-    if (!data?.progress?.sleepPosition) return;
-    const sp = data.progress.sleepPosition;
-    const audio = audioRef.current;
-    if (audio) {
-      audio.currentTime = action === "backup" ? Math.max(0, sp - 300) : sp;
-    }
-    setShowSleepPrompt(false);
-    await fetch("/api/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        bookId: data.episode.bookId,
-        episodeId: data.episode.id,
-        positionSeconds: Math.round(audio?.currentTime ?? sp),
-        sleepPosition: null,
-      }),
-    });
-  }, [data]);
-
-  async function syncProgress(completed = false) {
-    const audio = audioRef.current;
-    if (!audio || !data) return;
-
-    const positionSeconds = Math.round(audio.currentTime);
-    if (
-      !completed &&
-      Math.abs(positionSeconds - lastSyncedPositionRef.current) < 15
-    ) {
-      return;
-    }
-
-    setSyncing(true);
-    try {
-      await fetch("/api/progress", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId: data.episode.bookId,
-          episodeId: data.episode.id,
-          positionSeconds,
-          completed,
-        }),
-      });
-      lastSyncedPositionRef.current = positionSeconds;
-    } finally {
-      setSyncing(false);
-    }
-  }
-
-  async function saveNote() {
-    const audio = audioRef.current;
-    if (!audio || !data || !noteText.trim()) return;
-
-    setSavingNote(true);
-    setNotesMessage("");
-
-    try {
-      const res = await fetch("/api/notes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId: data.episode.bookId,
-          episodeId: data.episode.id,
-          positionSeconds: Math.round(audio.currentTime),
-          annotation: noteText.trim(),
-        }),
-      });
-
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to save note");
-      }
-
-      setNoteText("");
-      setNotesMessage("Note saved.");
-    } catch (error) {
-      setNotesMessage(
-        error instanceof Error ? error.message : "Failed to save note"
-      );
-    } finally {
-      setSavingNote(false);
-    }
-  }
+  /* ── Quick highlight ───────────────────────────────────────────────── */
 
   async function saveQuickHighlight() {
-    const audio = audioRef.current;
-    if (!audio || !data) return;
-
+    if (!data) return;
     setSavingQuickHighlight(true);
     setQuickHighlightMessage("");
-
     try {
-      const pos = Math.round(audio.currentTime);
+      const pos = Math.round(player.currentTime);
       const res = await fetch("/api/highlights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -749,766 +391,366 @@ export default function EpisodePlayerPage() {
           annotation: null,
         }),
       });
-
       const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to save highlight");
-      }
-
+      if (!res.ok) throw new Error(body.error || "Failed to save highlight");
       setQuickHighlightMessage("Highlighted!");
       setTimeout(() => setQuickHighlightMessage(""), 2500);
     } catch (error) {
-      setQuickHighlightMessage(
-        error instanceof Error ? error.message : "Failed to highlight"
-      );
+      setQuickHighlightMessage(error instanceof Error ? error.message : "Failed to highlight");
     } finally {
       setSavingQuickHighlight(false);
     }
   }
 
-  async function saveHighlight() {
-    const audio = audioRef.current;
-    if (!audio || !data || !highlightText.trim()) return;
+  /* ── Keyboard shortcuts ────────────────────────────────────────────── */
 
-    setSavingHighlight(true);
-    setHighlightMessage("");
-
-    try {
-      const res = await fetch("/api/highlights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId: data.episode.bookId,
-          episodeId: data.episode.id,
-          positionSeconds: Math.round(audio.currentTime),
-          textSnippet: highlightText.trim(),
-          annotation: highlightAnnotation.trim() || null,
-        }),
-      });
-
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to save highlight");
+  useEffect(() => {
+    const INTERACTIVE = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (INTERACTIVE.has(target.tagName) || target.isContentEditable) return;
+      switch (e.key) {
+        case " ":
+        case "k":
+          e.preventDefault();
+          player.toggle();
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          player.skip(e.shiftKey ? -30 : -15);
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          player.skip(e.shiftKey ? 30 : 30);
+          break;
+        case ",":
+        case "<":
+          e.preventDefault();
+          player.setRate(player.playbackRate - 0.1);
+          break;
+        case ".":
+        case ">":
+          e.preventDefault();
+          player.setRate(player.playbackRate + 0.1);
+          break;
       }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [player]);
 
-      setHighlightText("");
-      setHighlightAnnotation("");
-      setHighlightMessage("Highlight saved.");
-    } catch (error) {
-      setHighlightMessage(
-        error instanceof Error ? error.message : "Failed to save highlight"
-      );
-    } finally {
-      setSavingHighlight(false);
-    }
-  }
+  /* ── Render ────────────────────────────────────────────────────────── */
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-obsidian flex items-center justify-center">
-        <div className="text-stone-mid text-sm animate-pulse">Loading…</div>
+      <div className="flex min-h-screen items-center justify-center bg-obsidian">
+        <div className="animate-pulse text-sm text-stone-mid">Loading…</div>
       </div>
     );
   }
-
   if (!user) return null;
+
+  const ep = data?.episode;
+  const artSrc = ep ? ep.imageUrl ?? ep.bookCoverImageUrl : null;
 
   return (
     <div className="min-h-screen bg-obsidian text-stone">
       <AppNav active="library" />
-      <main className="max-w-5xl mx-auto px-4 py-6 md:px-6 md:py-12 pb-safe">
-        <Link
-          href={`/app/library/${params.bookId}`}
-          className="text-sm text-stone-mid hover:text-stone transition-colors"
-        >
-          ← Back to book
-        </Link>
 
-        {pageLoading ? (
-          <div className="mt-8 space-y-4 animate-pulse">
-            <div className="h-10 w-2/3 bg-graphite rounded" />
-            <div className="h-6 w-1/3 bg-graphite rounded" />
-            <div className="h-32 bg-obsidian rounded" />
+      {pageLoading ? (
+        <main className="mx-auto max-w-3xl px-4 py-10">
+          <div className="animate-pulse space-y-6">
+            <div className="mx-auto h-64 w-64 rounded-2xl bg-graphite" />
+            <div className="mx-auto h-8 w-2/3 rounded bg-graphite" />
+            <div className="mx-auto h-4 w-1/3 rounded bg-graphite" />
           </div>
-        ) : pageError || !data ? (
-          <div className="mt-8 bg-obsidian-surface border border-red-400/20 rounded-lg p-8 text-center">
-            <h1 className="text-2xl font-serif font-semibold mb-3">Couldn&apos;t load this episode</h1>
-            <p className="text-red-300 text-sm">{pageError || "Unknown error"}</p>
+        </main>
+      ) : pageError || !data || !ep ? (
+        <main className="mx-auto max-w-3xl px-4 py-10">
+          <div className="rounded-lg border border-red-400/20 bg-obsidian-surface p-8 text-center">
+            <h1 className="mb-3 font-serif text-2xl font-semibold">
+              Couldn&apos;t load this episode
+            </h1>
+            <p className="text-sm text-red-300">{pageError || "Unknown error"}</p>
           </div>
-        ) : (
-          <>
-            <header className="mt-8 mb-8">
-              <p className="text-sm text-amber font-medium uppercase tracking-widest">
-                {data.episode.bookTitle}
-              </p>
-              <h1 className="text-2xl md:text-4xl font-serif font-bold mt-3">
-                Episode {data.episode.episodeNumber}: {data.episode.title}
-              </h1>
-              <p className="text-stone-mid mt-3">
-                {data.episode.chapterRef || data.episode.bookAuthor}
-                {data.episode.sceneMood ? ` • ${data.episode.sceneMood}` : ""}
-                {data.episode.durationSeconds
-                  ? ` • ${Math.round(data.episode.durationSeconds / 60)} min`
-                  : ""}
-              </p>
-              {data.episode.mustRead && (
-                <div className="mt-4">
-                  <span className="inline-flex items-center rounded-full border border-amber/20 bg-amber/10 px-3 py-1 text-xs uppercase tracking-widest text-amber">
-                    Must Read scene
+        </main>
+      ) : (
+        <>
+          {/* ── Focal listening surface ──────────────────────────────── */}
+          <section className="relative overflow-hidden">
+            {/* Blurred artwork backdrop */}
+            {artSrc && (
+              <div
+                aria-hidden
+                className="absolute inset-0 scale-110 bg-cover bg-center opacity-25 blur-3xl saturate-[1.1]"
+                style={{ backgroundImage: `url(${artSrc})` }}
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-b from-obsidian/40 via-obsidian/70 to-obsidian" />
+
+            <div className="relative mx-auto max-w-3xl px-4 pb-10 pt-6 md:px-6">
+              <div className="mb-6 flex items-center justify-between">
+                <Link
+                  href={`/app/library/${params.bookId}`}
+                  className="inline-flex items-center gap-1.5 text-sm text-stone-mid transition-colors hover:text-stone"
+                >
+                  <ArrowLeft size={16} />
+                  {ep.bookTitle}
+                </Link>
+                {ep.mustRead && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/20 bg-amber/10 px-3 py-1 text-[10px] uppercase tracking-widest text-amber">
+                    <Star size={11} /> Must read
                   </span>
-                </div>
-              )}
-            </header>
-
-            {/* Sleep position banner */}
-            {showSleepPrompt && data.progress?.sleepPosition ? (
-              <div className="mb-6 bg-obsidian-surface border border-amber/30 rounded-lg px-5 py-4 flex flex-wrap items-center gap-4">
-                <p className="flex-1 text-sm text-stone min-w-0">
-                  ☽ You fell asleep at{" "}
-                  <strong>{formatTime(data.progress.sleepPosition)}</strong> — want to back up a few minutes?
-                </p>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => { void handleSleepPrompt("backup"); }}
-                    className="text-xs bg-amber text-obsidian font-semibold px-3 py-1.5 rounded hover:bg-amber-light transition-colors"
-                  >
-                    Back up 5 min
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { void handleSleepPrompt("here"); }}
-                    className="text-xs bg-graphite text-stone px-3 py-1.5 rounded hover:bg-obsidian-high transition-colors"
-                  >
-                    Resume from here
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowSleepPrompt(false)}
-                    aria-label="Dismiss sleep prompt"
-                    className="text-stone-mid hover:text-stone transition-colors leading-none"
-                  >
-                    ✕
-                  </button>
-                </div>
+                )}
               </div>
-            ) : null}
 
-            <section className="bg-obsidian-surface border border-graphite rounded-lg p-6 mb-8">
-              {activeAudioUrl ? (
-                <>
-                  {!isFocusMode && !isSleepMode && (
-                  <div className="mb-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
-                    {PLAYBACK_MODES.map((mode) => {
-                      const active = playbackMode === mode.key;
-                      const dedicatedAudioReady = mode.key === "full" || Boolean(audioAvailability?.[mode.key]);
-
-                      return (
-                        <button
-                          key={mode.key}
-                          type="button"
-                          onClick={() => handlePlaybackModeChange(mode.key)}
-                          className={`rounded-lg border px-4 py-3 text-left transition-colors ${
-                            active
-                              ? "border-amber bg-amber/10"
-                              : "border-graphite bg-obsidian hover:border-stone-mid"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-stone">{mode.label}</span>
-                            <span
-                              className={`text-[10px] uppercase tracking-widest ${
-                                dedicatedAudioReady ? "text-sage" : "text-stone-mid"
-                              }`}
-                            >
-                              {dedicatedAudioReady ? "Audio" : "Text only"}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-xs leading-5 text-stone-mid">
-                            {mode.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  )}
-
-                  <audio
-                    ref={audioRef}
-                    preload="metadata"
-                    className="hidden"
-                    onPause={() => {
-                      void syncProgress(false);
-                    }}
-                    onEnded={() => {
-                      void syncProgress(true);
-                      // Save sleep bookmark if "End of episode" timer was set
-                      if (sleepTimerLabel === "End of episode") {
-                        const pos = Math.round(audioRef.current?.currentTime ?? 0);
-                        if (dataRef.current && pos > 0) {
-                          const ep = dataRef.current.episode;
-                          void fetch("/api/progress", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              bookId: ep.bookId,
-                              episodeId: ep.id,
-                              positionSeconds: pos,
-                              sleepPosition: pos,
-                            }),
-                          });
-                        }
-                        setSleepTimerLabel(null);
-                      }
-                    }}
-                    onTimeUpdate={() => {
-                      const audio = audioRef.current;
-                      if (!audio) return;
-                      if (Math.abs(audio.currentTime - lastSyncedPositionRef.current) >= 30) {
-                        void syncProgress(false);
-                      }
-                    }}
-                  />
-
-                  {/* Atmosphere track (Pro dual-track) — always mounted so ref stays connected */}
-                  <audio
-                    ref={atmosphereRef}
-                    src={isDualTrack ? (data.episode.audioUrlAtmosphere ?? undefined) : undefined}
-                    preload="metadata"
-                    loop
-                    className="hidden"
-                  />
-
-                  {/* Custom player shell */}
-                  <div className="space-y-4">
-                    {/* Must Read episode indicator */}
-                    {data.episode.mustRead && (
-                      <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-amber/10 border border-amber/20">
-                        <span className="h-2 w-2 rounded-full bg-amber animate-pulse shrink-0" />
-                        <span className="text-xs text-amber uppercase tracking-widest">
-                          Must Read episode — landmark scene
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Progress bar — larger touch target on mobile */}
-                    <div className="flex items-center gap-3 text-xs text-stone-mid">
-                      <span className="tabular-nums w-10 text-right">{formatTimeClock(currentTime)}</span>
-                      <div className="relative flex-1">
-                        <input
-                          type="range"
-                          min={0}
-                          max={audioDuration || 1}
-                          step={1}
-                          value={currentTime}
-                          onChange={(e) => {
-                            const audio = audioRef.current;
-                            if (audio) audio.currentTime = Number(e.target.value);
-                          }}
-                          aria-label="Seek"
-                          className="w-full h-2 cursor-pointer accent-amber"
-                        />
-                        {/* Must Read marker — pulsing amber dot at the start of the track */}
-                        {data.episode.mustRead && (
-                          <span
-                            aria-hidden
-                            title="Must Read episode"
-                            className="absolute top-1/2 left-0 -translate-y-1/2 h-3 w-3 rounded-full bg-amber animate-pulse ring-2 ring-amber/30 pointer-events-none z-10"
-                          />
-                        )}
-                      </div>
-                      <span className="tabular-nums w-12 text-right">
-                        −{formatTimeClock(Math.max(0, Math.floor(audioDuration - currentTime)))}
-                      </span>
-                    </div>
-
-                    {/* Main transport — centered, touch-friendly */}
-                    <div className="flex items-center justify-center gap-3">
-                      {/* Skip back 30 */}
-                      <button
-                        type="button"
-                        onClick={() => skip(-30)}
-                        aria-label="Skip back 30 seconds"
-                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-graphite text-stone-mid hover:text-stone hover:border-stone-mid transition-colors text-xs font-mono"
-                      >
-                        −30
-                      </button>
-
-                      {/* Skip back 10 */}
-                      <button
-                        type="button"
-                        onClick={() => skip(-10)}
-                        aria-label="Skip back 10 seconds"
-                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-graphite text-stone-mid hover:text-stone hover:border-stone-mid transition-colors text-sm md:text-xs font-mono"
-                      >
-                        −10
-                      </button>
-
-                      {/* Play/pause */}
-                      <button
-                        type="button"
-                        onClick={togglePlay}
-                        aria-label={isBuffering ? "Buffering…" : isPlaying ? "Pause" : "Play"}
-                        className="flex items-center justify-center w-16 h-16 md:w-11 md:h-11 rounded-full bg-amber text-obsidian hover:bg-amber-light transition-colors font-bold text-2xl md:text-lg"
-                      >
-                        {isBuffering ? "⏳" : isPlaying ? "⏸" : "▶"}
-                      </button>
-
-                      {/* Skip forward 10 */}
-                      <button
-                        type="button"
-                        onClick={() => skip(10)}
-                        aria-label="Skip forward 10 seconds"
-                        className="flex items-center justify-center w-12 h-12 md:w-9 md:h-9 rounded-full border border-graphite text-stone-mid hover:text-stone hover:border-stone-mid transition-colors text-sm md:text-xs font-mono"
-                      >
-                        +10
-                      </button>
-
-                      {/* Skip forward 30 */}
-                      <button
-                        type="button"
-                        onClick={() => skip(30)}
-                        aria-label="Skip forward 30 seconds"
-                        className="flex items-center justify-center w-10 h-10 md:w-8 md:h-8 rounded-full border border-graphite text-stone-mid hover:text-stone hover:border-stone-mid transition-colors text-xs font-mono"
-                      >
-                        +30
-                      </button>
-                    </div>
-
-                    {/* Secondary controls — wrap nicely on mobile */}
-                    <div className="flex flex-wrap items-center justify-center md:justify-between gap-x-4 gap-y-3">
-                      {/* Speed stepper — 0.1× increments */}
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-stone-mid">Speed</span>
-                        <button
-                          type="button"
-                          onClick={() => changePlaybackRate(playbackRate - 0.1)}
-                          disabled={playbackRate <= 0.5}
-                          aria-label="Decrease speed"
-                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-stone-mid hover:text-stone disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                        >
-                          −
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => changePlaybackRate(1)}
-                          title="Reset to 1×"
-                          aria-label={`Current speed: ${playbackRate.toFixed(1)}×. Click to reset to 1×`}
-                          className="min-w-[52px] min-h-[36px] md:min-h-0 text-xs px-2 py-1 rounded font-semibold text-amber hover:text-stone transition-colors tabular-nums"
-                        >
-                          {playbackRate.toFixed(1)}×
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => changePlaybackRate(playbackRate + 0.1)}
-                          disabled={playbackRate >= 3.0}
-                          aria-label="Increase speed"
-                          className="flex items-center justify-center w-8 h-8 md:w-6 md:h-6 rounded text-sm font-bold text-stone-mid hover:text-stone disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                        >
-                          +
-                        </button>
-                      </div>
-
-                      {/* Sleep timer */}
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-stone-mid">Sleep</span>
-                        {([15, 30, 45, 0] as const).map((min) => {
-                          const label = min === 0 ? "End" : `${min}m`;
-                          const active = sleepTimerLabel === (min === 0 ? "End of episode" : `${min}m`);
-                          return (
-                            <button
-                              key={min}
-                              type="button"
-                              onClick={() => setSleepTimer(active ? null : min)}
-                              aria-label={min === 0 ? "Sleep at end of episode" : `Sleep timer: ${min} minutes`}
-                              aria-pressed={active}
-                              className={`min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 text-xs px-2 py-1.5 md:py-1 rounded transition-colors ${
-                                active
-                                  ? "bg-amber/20 text-amber border border-amber/40"
-                                  : "text-stone-mid hover:text-stone"
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-                        {sleepRemainingMs !== null ? (
-                          <span className="text-[10px] text-amber uppercase tracking-widest tabular-nums">
-                            {formatTimeClock(Math.ceil(sleepRemainingMs / 1000))} left
-                          </span>
-                        ) : sleepTimerLabel === "End of episode" ? (
-                          <span className="text-[10px] text-amber uppercase tracking-widest">
-                            Ends with episode
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {/* Focus / Sleep mode toggles */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={toggleFocusMode}
-                          aria-pressed={isFocusMode}
-                          aria-label="Toggle Focus mode"
-                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
-                            isFocusMode
-                              ? "bg-amber/20 text-amber border-amber/40"
-                              : "text-stone-mid border-graphite hover:text-stone"
-                          }`}
-                        >
-                          ◎ Focus
-                        </button>
-                        <button
-                          type="button"
-                          onClick={toggleSleepMode}
-                          aria-pressed={isSleepMode}
-                          aria-label="Toggle Sleep mode"
-                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
-                            isSleepMode
-                              ? "bg-stone-mid/20 text-stone-mid border-stone-mid/40"
-                              : "text-stone-mid border-graphite hover:text-stone"
-                          }`}
-                        >
-                          ☽ Sleep
-                        </button>
-                      </div>
-
-                      {/* Voice picker toggle */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setShowVoicePicker((v) => !v)}
-                          aria-pressed={showVoicePicker}
-                          aria-label="Choose narration voice"
-                          className={`min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border transition-colors ${
-                            showVoicePicker
-                              ? "bg-amber/20 text-amber border-amber/40"
-                              : "text-stone-mid border-graphite hover:text-stone"
-                          }`}
-                        >
-                          🎙 {getVoiceByKey(selectedVoice).label}
-                        </button>
-                      </div>
-
-                      {/* Quick highlight — Pro only */}
-                      {user.tier === "pro" && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => { void saveQuickHighlight(); }}
-                            disabled={savingQuickHighlight}
-                            aria-label="Highlight current position"
-                            className="min-h-[36px] md:min-h-0 text-xs px-3 md:px-2 py-1.5 md:py-1 rounded border border-graphite text-stone-mid hover:text-stone hover:border-stone-mid transition-colors disabled:opacity-40"
-                          >
-                            {savingQuickHighlight ? "…" : "★ Highlight"}
-                          </button>
-                          {quickHighlightMessage && (
-                            <span className="text-[10px] text-amber uppercase tracking-widest">
-                              {quickHighlightMessage}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Voice picker panel */}
-                    {showVoicePicker && (
-                      <div className="rounded-lg border border-graphite bg-obsidian p-4">
-                        <p className="text-xs text-stone-mid uppercase tracking-widest mb-3 font-medium">
-                          Narration voice
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {VOICE_OPTIONS.map((voice) => {
-                            const active = selectedVoice === voice.key;
-                            return (
-                              <button
-                                key={voice.key}
-                                type="button"
-                                onClick={() => { void handleVoiceSelect(voice.key); }}
-                                disabled={voiceSaving}
-                                aria-pressed={active}
-                                className={`rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-60 ${
-                                  active
-                                    ? "border-amber bg-amber/10"
-                                    : "border-graphite bg-obsidian-surface hover:border-stone-mid"
-                                }`}
-                              >
-                                <span className={`block text-sm font-medium ${active ? "text-amber" : "text-stone"}`}>
-                                  {voice.label}{active ? " ✓" : ""}
-                                </span>
-                                <span className="block text-xs text-stone-mid mt-0.5">{voice.subtitle}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <p className="text-[11px] text-stone-mid mt-3">
-                          {voiceMessage || "Saved for this book and as your default. Applies to newly generated narration."}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Mode active banner */}
-                  {(isFocusMode || isSleepMode) && (
-                    <div className={`mt-3 px-4 py-2 rounded text-xs flex items-center justify-between gap-3 ${
-                      isFocusMode
-                        ? "bg-amber/10 text-amber border border-amber/20"
-                        : "bg-stone-mid/10 text-stone-mid border border-stone-mid/20"
-                    }`}>
-                      <span>
-                        {isFocusMode
-                          ? "◎ Focus Mode — commentary and panels hidden, auto-advance enabled"
-                          : "☽ Sleep Mode — slowed playback, screen dims after 5 s"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={isFocusMode ? toggleFocusMode : toggleSleepMode}
-                        className="underline hover:no-underline whitespace-nowrap"
-                      >
-                        Exit
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-3 mt-4 text-sm">
-                    <span className="text-stone-mid">
-                      {data.progress?.completed
-                        ? "Completed"
-                        : data.progress?.positionSeconds
-                        ? `Resume point: ${formatTime(data.progress.positionSeconds)}`
-                        : "Fresh start"}
-                    </span>
-                    <span className="text-stone-mid">
-                      {syncing ? "Saving progress…" : "Progress sync ready"}
-                    </span>
-                  </div>
-
-                  {/* Dual-track volume sliders (Pro) */}
-                  {isDualTrack && (
-                    <div className="mt-4 pt-4 border-t border-graphite grid grid-cols-2 gap-4">
-                      <div className="flex flex-col gap-1.5">
-                        <label htmlFor="narration-vol" className="text-xs text-stone-mid">
-                          Narration
-                        </label>
-                        <input
-                          id="narration-vol"
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={narrationVolume}
-                          onChange={(e) => setNarrationVolume(Number(e.target.value))}
-                          aria-label="Narration volume"
-                          className="w-full h-1.5 accent-amber cursor-pointer"
-                        />
-                        <span className="text-[10px] text-stone-mid tabular-nums">
-                          {Math.round(narrationVolume * 100)}%
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1.5">
-                        <label htmlFor="atmosphere-vol" className="text-xs text-stone-mid">
-                          Atmosphere
-                        </label>
-                        <input
-                          id="atmosphere-vol"
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={atmosphereVolume}
-                          onChange={(e) => setAtmosphereVolume(Number(e.target.value))}
-                          aria-label="Atmosphere volume"
-                          className="w-full h-1.5 accent-amber cursor-pointer"
-                        />
-                        <span className="text-[10px] text-stone-mid tabular-nums">
-                          {Math.round(atmosphereVolume * 100)}%
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {playbackMessage && (
-                    <p className="mt-3 text-xs text-stone-mid">{playbackMessage}</p>
-                  )}
-                </>
-              ) : (
-                <p className="text-sm text-stone-mid">
-                  Audio is not ready for this episode yet.
-                </p>
-              )}
-            </section>
-
-            <section className="grid grid-cols-1 lg:grid-cols-[2fr,1fr] gap-8">
-              <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                <div className="flex items-center justify-between gap-4 mb-5">
-                  <div>
-                    <h2 className="text-xl font-serif font-semibold">Transcript</h2>
-                    <p className="mt-1 text-xs uppercase tracking-widest text-stone-mid">
-                      {isFocusMode ? "Focus" : isSleepMode ? "Sleep" : PLAYBACK_MODES.find((mode) => mode.key === playbackMode)?.label} mode
-                    </p>
+              {/* Sleep position banner */}
+              {showSleepPrompt && data.progress?.sleepPosition ? (
+                <div className="mb-6 flex flex-wrap items-center gap-4 rounded-lg border border-amber/30 bg-obsidian-surface/90 px-5 py-4 backdrop-blur">
+                  <p className="min-w-0 flex-1 text-sm text-stone">
+                    <Moon size={14} className="mr-1.5 inline-block align-[-2px] text-amber" />
+                    You fell asleep at <strong>{formatTime(data.progress.sleepPosition)}</strong> —
+                    want to back up a few minutes?
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSleepPrompt("backup")}
+                      className="rounded bg-amber px-3 py-1.5 text-xs font-semibold text-obsidian transition-colors hover:bg-amber-light"
+                    >
+                      Back up 5 min
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSleepPrompt("here")}
+                      className="rounded bg-graphite px-3 py-1.5 text-xs text-stone transition-colors hover:bg-obsidian-high"
+                    >
+                      Resume from here
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSleepPrompt(false)}
+                      aria-label="Dismiss sleep prompt"
+                      className="text-stone-mid transition-colors hover:text-stone"
+                    >
+                      <XIcon size={16} />
+                    </button>
                   </div>
                 </div>
+              ) : null}
 
-                <div className="text-sm leading-7 text-stone whitespace-pre-wrap">
+              {/* Artwork + title */}
+              <div className="flex flex-col items-center text-center">
+                <Artwork
+                  src={artSrc}
+                  title={ep.bookTitle}
+                  author={ep.bookAuthor}
+                  className="h-56 w-56 shadow-2xl shadow-black/50 md:h-72 md:w-72"
+                  rounded="rounded-2xl"
+                />
+                <p className="mt-7 text-xs font-medium uppercase tracking-[0.2em] text-amber">
+                  Episode {ep.episodeNumber}
+                  {ep.chapterRef ? ` · ${ep.chapterRef}` : ""}
+                </p>
+                <h1 className="mt-2 max-w-xl font-serif text-2xl font-bold leading-tight md:text-4xl">
+                  {ep.title}
+                </h1>
+                <p className="mt-2 text-sm text-stone-mid">
+                  {ep.bookAuthor}
+                  {ep.durationSeconds ? ` · ${Math.round(ep.durationSeconds / 60)} min` : ""}
+                </p>
+              </div>
+
+              {/* Transport */}
+              <div className="mx-auto mt-8 max-w-xl">
+                {activeAudioUrl ? (
+                  <div onClickCapture={claimPlayer}>
+                    <Transport mustRead={ep.mustRead} />
+                  </div>
+                ) : (
+                  <p className="text-center text-sm text-stone-mid">
+                    Audio is not ready for this episode yet.
+                  </p>
+                )}
+
+                {/* Slim secondary row */}
+                {activeAudioUrl && (
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSheetOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-graphite px-4 py-1.5 text-xs text-stone-mid transition-colors hover:border-stone-mid hover:text-stone"
+                    >
+                      {player.playbackRate.toFixed(1)}× · {getVoiceByKey(selectedVoice).label} ·{" "}
+                      {PLAYBACK_MODES.find((m) => m.key === playbackMode)?.label}
+                      <ChevronDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleFocusMode}
+                      aria-pressed={isFocusMode}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs transition-colors ${
+                        isFocusMode
+                          ? "border-amber/40 bg-amber/15 text-amber"
+                          : "border-graphite text-stone-mid hover:text-stone"
+                      }`}
+                    >
+                      <FocusIcon size={13} /> Focus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleSleepMode}
+                      aria-pressed={isSleepMode}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs transition-colors ${
+                        isSleepMode
+                          ? "border-stone-mid/40 bg-stone-mid/15 text-stone"
+                          : "border-graphite text-stone-mid hover:text-stone"
+                      }`}
+                    >
+                      <Moon size={13} /> Sleep
+                    </button>
+                    {user.tier === "pro" && (
+                      <button
+                        type="button"
+                        onClick={() => void saveQuickHighlight()}
+                        disabled={savingQuickHighlight}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-graphite px-4 py-1.5 text-xs text-stone-mid transition-colors hover:text-stone disabled:opacity-40"
+                      >
+                        <Highlighter size={13} />
+                        {quickHighlightMessage || "Highlight"}
+                      </button>
+                    )}
+                    {player.sleepTimerLabel && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/30 bg-amber/10 px-3 py-1.5 text-[11px] uppercase tracking-widest text-amber tabular-nums">
+                        <Moon size={11} />
+                        {player.sleepRemainingMs !== null
+                          ? `${formatTimeClock(Math.ceil(player.sleepRemainingMs / 1000))}`
+                          : "Ends with episode"}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {playbackMessage && (
+                  <p className="mt-4 text-center text-xs text-stone-mid">{playbackMessage}</p>
+                )}
+
+                {(isFocusMode || isSleepMode) && (
+                  <p className="mt-4 text-center text-xs text-stone-mid">
+                    {isFocusMode
+                      ? "Focus mode — panels hidden, auto-advance on."
+                      : "Sleep mode — slowed playback, screen dims when idle."}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* ── Reading layer ────────────────────────────────────────── */}
+          <main className="mx-auto max-w-5xl px-4 pb-28 md:px-6">
+            <section className="grid grid-cols-1 gap-8 lg:grid-cols-[2fr,1fr]">
+              <div className="rounded-lg border border-graphite bg-obsidian-surface p-6 md:p-8">
+                <div className="mb-5 flex items-center justify-between gap-4">
+                  <h2 className="font-serif text-xl font-semibold">Transcript</h2>
+                  <p className="text-xs uppercase tracking-widest text-stone-mid">
+                    {PLAYBACK_MODES.find((m) => m.key === playbackMode)?.label} depth
+                  </p>
+                </div>
+                <div className="whitespace-pre-wrap font-serif text-base leading-8 text-stone/90 md:text-lg md:leading-9">
                   {transcript || "Transcript not available yet."}
                 </div>
               </div>
 
               {!isFocusMode && !isSleepMode && (
-              <aside className="space-y-6">
-                <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                  <h2 className="text-xl font-serif font-semibold mb-4">Commentary</h2>
-                  <p className="text-sm leading-7 text-stone-mid whitespace-pre-wrap">
-                    {data.episode.commentary || "Commentary is still being generated for this episode."}
-                  </p>
-                </div>
+                <aside className="space-y-6">
+                  <div className="rounded-lg border border-graphite bg-obsidian-surface p-6">
+                    <h2 className="mb-4 font-serif text-xl font-semibold">Commentary</h2>
+                    <p className="whitespace-pre-wrap text-sm leading-7 text-stone-mid">
+                      {ep.commentary || "Commentary for this episode is awaiting review."}
+                    </p>
+                    {ep.commentary && ep.commentaryDisclaimer && (
+                      <p className="mt-4 border-t border-graphite pt-3 text-[11px] leading-5 text-stone-deep">
+                        {ep.commentaryDisclaimer}
+                      </p>
+                    )}
+                  </div>
 
-                {data.episode.mostQuotedPassages.length > 0 && (
-                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                    <h2 className="text-xl font-serif font-semibold mb-4">Most quoted</h2>
-                    <div className="space-y-4">
-                      {data.episode.mostQuotedPassages.map((passage) => (
-                        <blockquote
-                          key={passage}
-                          className="border-l-2 border-amber/40 pl-4"
+                  {ep.mostQuotedPassages.length > 0 && (
+                    <div className="rounded-lg border border-graphite bg-obsidian-surface p-6">
+                      <h2 className="mb-4 font-serif text-xl font-semibold">Most quoted</h2>
+                      <div className="space-y-4">
+                        {ep.mostQuotedPassages.map((passage) => (
+                          <blockquote key={passage} className="border-l-2 border-amber/40 pl-4">
+                            <p className="font-serif text-sm leading-7 text-stone">
+                              &ldquo;{passage}&rdquo;
+                            </p>
+                            <footer className="mt-2 text-[11px] uppercase tracking-widest text-stone-mid">
+                              {ep.bookAuthor} · Episode {ep.episodeNumber}
+                            </footer>
+                          </blockquote>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-graphite bg-obsidian-surface p-6">
+                    <h2 className="mb-4 font-serif text-xl font-semibold">Navigation</h2>
+                    <div className="grid grid-cols-2 gap-3">
+                      {data.navigation.previousEpisodeId ? (
+                        <Link
+                          href={`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`}
+                          className="rounded bg-graphite px-4 py-3 text-center text-sm font-medium text-stone transition-colors hover:bg-obsidian-high"
                         >
-                          <p className="text-sm leading-7 text-stone">&ldquo;{passage}&rdquo;</p>
-                          <footer className="mt-2 text-[11px] uppercase tracking-widest text-stone-mid">
-                            {data.episode.bookAuthor} • Episode {data.episode.episodeNumber}
-                          </footer>
-                        </blockquote>
-                      ))}
+                          Previous
+                        </Link>
+                      ) : (
+                        <span className="rounded bg-obsidian px-4 py-3 text-center text-sm font-medium text-stone-deep">
+                          Previous
+                        </span>
+                      )}
+                      {data.navigation.nextEpisodeId ? (
+                        <Link
+                          href={`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`}
+                          className="rounded bg-amber px-4 py-3 text-center text-sm font-semibold text-obsidian transition-colors hover:bg-amber-light"
+                        >
+                          Next
+                        </Link>
+                      ) : (
+                        <span className="rounded bg-obsidian px-4 py-3 text-center text-sm font-medium text-stone-deep">
+                          Next
+                        </span>
+                      )}
                     </div>
                   </div>
-                )}
 
-                <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                  <h2 className="text-xl font-serif font-semibold mb-4">Navigation</h2>
-                  <div className="grid grid-cols-2 gap-3">
-                    {data.navigation.previousEpisodeId ? (
-                      <Link
-                        href={`/app/library/${params.bookId}/episodes/${data.navigation.previousEpisodeId}`}
-                        className="text-center bg-graphite text-stone text-sm font-medium px-4 py-3 rounded hover:border-amber transition-colors"
-                      >
-                        Previous
-                      </Link>
-                    ) : (
-                      <span className="text-center bg-obsidian text-stone-deep text-sm font-medium px-4 py-3 rounded">
-                        Previous
-                      </span>
-                    )}
-
-                    {data.navigation.nextEpisodeId ? (
-                      <Link
-                        href={`/app/library/${params.bookId}/episodes/${data.navigation.nextEpisodeId}`}
-                        className="text-center bg-amber text-obsidian text-sm font-semibold px-4 py-3 rounded hover:bg-amber-light transition-colors"
-                      >
-                        Next
-                      </Link>
-                    ) : (
-                      <span className="text-center bg-obsidian text-stone-deep text-sm font-medium px-4 py-3 rounded">
-                        Next
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {user.tier === "pro" && (
-                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                    <div className="flex items-center justify-between gap-3 mb-4">
-                      <h2 className="text-xl font-serif font-semibold">Quick note</h2>
-                      <Link href="/app/notes" className="text-sm text-amber hover:underline">
-                        View all
-                      </Link>
-                    </div>
-
-                    <textarea
-                      value={noteText}
-                      onChange={(event) => setNoteText(event.target.value)}
-                      placeholder="Capture the idea, quote, or question worth revisiting..."
-                      className="w-full min-h-28 bg-obsidian border border-graphite rounded px-4 py-3 text-sm text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber"
-                    />
-
-                    <div className="flex items-center justify-between gap-3 mt-4">
-                      <span className="text-xs text-stone-mid">
-                        Saves at the current playback position.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void saveNote();
-                        }}
-                        disabled={savingNote || !noteText.trim()}
-                        className="bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {savingNote ? "Saving…" : "Save note"}
-                      </button>
-                    </div>
-
-                    {notesMessage && (
-                      <p className="text-sm text-stone-mid mt-3">{notesMessage}</p>
-                    )}
-                  </div>
-                )}
-
-                {user.tier === "pro" && (
-                  <div className="bg-obsidian-surface border border-graphite rounded-lg p-6">
-                    <div className="flex items-center justify-between gap-3 mb-4">
-                      <h2 className="text-xl font-serif font-semibold">Quick highlight</h2>
-                      <Link
-                        href="/app/highlights"
-                        className="text-sm text-amber hover:underline"
-                      >
-                        View all
-                      </Link>
-                    </div>
-
-                    <textarea
-                      value={highlightText}
-                      onChange={(event) => setHighlightText(event.target.value)}
-                      placeholder="Paste the exact line or passage you want to keep..."
-                      className="w-full min-h-24 bg-obsidian border border-graphite rounded px-4 py-3 text-sm text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber"
-                    />
-
-                    <textarea
-                      value={highlightAnnotation}
-                      onChange={(event) => setHighlightAnnotation(event.target.value)}
-                      placeholder="Optional note: why this matters to you"
-                      className="mt-3 w-full min-h-20 bg-obsidian border border-graphite rounded px-4 py-3 text-sm text-stone placeholder-stone-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-amber focus:border-amber"
-                    />
-
-                    <div className="flex items-center justify-between gap-3 mt-4">
-                      <span className="text-xs text-stone-mid">
-                        Saved with current playback timestamp.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void saveHighlight();
-                        }}
-                        disabled={savingHighlight || !highlightText.trim()}
-                        className="bg-amber text-obsidian text-sm font-semibold px-4 py-2 rounded hover:bg-amber-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {savingHighlight ? "Saving..." : "Save highlight"}
-                      </button>
-                    </div>
-
-                    {highlightMessage && (
-                      <p className="text-sm text-stone-mid mt-3">{highlightMessage}</p>
-                    )}
-                  </div>
-                )}
-              </aside>
+                  {user.tier === "pro" && (
+                    <CapturePanels bookId={ep.bookId} episodeId={ep.id} />
+                  )}
+                </aside>
               )}
             </section>
-          </>
-        )}
-      </main>
+          </main>
 
-      {/* Sleep Mode: black screen overlay after 5 s of inactivity */}
+          {/* Options bottom sheet */}
+          <OptionsSheet
+            open={sheetOpen}
+            onClose={() => setSheetOpen(false)}
+            playbackMode={playbackMode}
+            onPlaybackModeChange={handlePlaybackModeChange}
+            audioAvailability={audioAvailability}
+            selectedVoice={selectedVoice}
+            onVoiceSelect={(v) => void handleVoiceSelect(v)}
+            voiceSaving={voiceSaving}
+            voiceMessage={voiceMessage}
+            isDualTrack={isDualTrack}
+          />
+        </>
+      )}
+
+      {/* Sleep Mode: dim overlay after 5 s of inactivity */}
       {isSleepMode && sleepScreenActive && (
         <div
-          className="fixed inset-0 bg-black z-50 flex items-center justify-center cursor-pointer"
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black"
           onClick={() => setSleepScreenActive(false)}
           role="button"
           tabIndex={0}
@@ -1517,7 +759,7 @@ export default function EpisodePlayerPage() {
             if (e.key === "Enter" || e.key === " ") setSleepScreenActive(false);
           }}
         >
-          <p className="text-white/10 text-sm select-none">Tap to wake</p>
+          <p className="select-none text-sm text-white/10">Tap to wake</p>
         </div>
       )}
     </div>

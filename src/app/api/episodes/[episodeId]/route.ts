@@ -62,8 +62,10 @@ export async function GET(
       sceneMood: episodes.sceneMood,
       mustRead: episodes.mustRead,
       mostQuotedPassages: episodes.mostQuotedPassages,
+      imageUrl: episodes.imageUrl,
       bookTitle: books.title,
       bookAuthor: books.author,
+      bookCoverImageUrl: books.coverImageUrl,
     })
     .from(episodes)
     .innerJoin(books, eq(episodes.bookId, books.id))
