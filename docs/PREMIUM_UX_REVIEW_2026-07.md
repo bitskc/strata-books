@@ -48,7 +48,7 @@ moment in the whole funnel, and today it's a wall that reads like a bug.
   three-layer value + price ("$5.99/mo, first 3 episodes free"), and a primary
   **Start free trial → checkout** button. Reframe the copy away from "Couldn't
   load" (which reads as a failure, not an invitation).
-- *New — not yet tracked.*
+- *Tracked: #59.*
 
 **P2. "Dynamic Abridgment" depth selector is ~75% inert for audio.**
 The landing page sells four depth profiles (Full / Standard / Essentials /
@@ -74,7 +74,7 @@ concludes the product is broken.
   with the TTS cost work in #40), or make it honestly a stored **preference**
   with a "applies to future books" note and remove it from the in-player
   controls where it implies live effect.
-- *New — not yet tracked.*
+- *Tracked: #60.*
 
 **P4. "Book requests" is sold on the pricing card but doesn't exist.**
 The Pro column lists "Book requests"; there is no such feature.
@@ -89,7 +89,7 @@ self-serve cancellation/updates — it's both a trust expectation and, in many
 jurisdictions, a compliance one.
 - *Fix:* add "Manage subscription" → Stripe Customer Portal session (the
   checkout plumbing already exists; this is the portal counterpart).
-- *New — not yet tracked.*
+- *Tracked: #61.*
 
 ### Tier 3 — Polish that separates "good" from "premium"
 
@@ -134,5 +134,4 @@ expectation is "just ask."
   controls as live; the real implementations are larger (#55, #40).
 - **Polish sprint:** P6–P9.
 
-P1, P3, P5 are not yet tracked as GitHub issues; P2→#55, P4→#53. (GitHub was
-disconnected during this review — file the three new ones when it reconnects.)
+P1→#59, P3→#60, P5→#61 filed after this review; P2→#55, P4→#53.
