@@ -11,6 +11,7 @@
  */
 
 import ffmpeg from "fluent-ffmpeg";
+import "./ffmpeg-paths"; // wires static ffmpeg/ffprobe binaries into fluent-ffmpeg
 import fs from "fs";
 import os from "os";
 import path from "path";

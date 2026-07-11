@@ -6,6 +6,7 @@
  */
 
 import ffmpeg from "fluent-ffmpeg";
+import { ffmpegBinaryPath } from "./ffmpeg-paths";
 import { spawnSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -139,7 +140,7 @@ export async function generateSilenceMp3(durationSecs: number): Promise<Buffer> 
 
   try {
     const result = spawnSync(
-      "ffmpeg",
+      ffmpegBinaryPath,
       [
         "-y",
         "-f", "lavfi",

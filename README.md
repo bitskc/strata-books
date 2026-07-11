@@ -67,6 +67,12 @@ Standard Next.js — deploys to **Vercel** or **Netlify** with no adapter.
 `DATABASE_URL`, `SETTINGS_ENCRYPTION_KEY`, and the LLM/Stripe keys documented in
 [`.env.example`](./.env.example).
 
+FFmpeg is bundled via `ffmpeg-static`/`ffprobe-static` (wired up in
+`src/lib/pipeline/ffmpeg-paths.ts`), so audio mixing works on serverless hosts
+with no system ffmpeg. Local installs run with `--ignore-scripts` skip the
+ffmpeg-static binary download and fall back to `ffmpeg` on PATH. The Inngest
+route sets `maxDuration = 300` (Vercel Hobby's ceiling) for long TTS/mix steps.
+
 ## Repository layout
 
 ```
