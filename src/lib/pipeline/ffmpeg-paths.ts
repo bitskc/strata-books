@@ -21,14 +21,28 @@ function resolveStatic(loader: () => string | null | undefined): string | null {
   }
 }
 
+function fallback(name: string): string {
+  // In production (serverless) there is no system binary on PATH, so a
+  // missing static binary means the deployment bundle is broken (check
+  // outputFileTracingIncludes in next.config.js). Log loudly instead of
+  // failing later with a cryptic ENOENT from deep inside fluent-ffmpeg.
+  if (process.env.NODE_ENV === "production") {
+    console.error(
+      `[ffmpeg-paths] static ${name} binary not found in bundle — falling back to "${name}" on PATH, which does not exist on serverless hosts`
+    );
+  }
+  return name;
+}
+
 /** Absolute path to the ffmpeg binary, or "ffmpeg" to use PATH. */
 export const ffmpegBinaryPath: string =
-  resolveStatic(() => require("ffmpeg-static") as string | null) ?? "ffmpeg";
+  resolveStatic(() => require("ffmpeg-static") as string | null) ??
+  fallback("ffmpeg");
 
 /** Absolute path to the ffprobe binary, or "ffprobe" to use PATH. */
 export const ffprobeBinaryPath: string =
   resolveStatic(() => (require("ffprobe-static") as { path?: string }).path) ??
-  "ffprobe";
+  fallback("ffprobe");
 
 // Wire fluent-ffmpeg once at module load. Passing a bare command name makes
 // fluent-ffmpeg resolve it from PATH, matching its default behavior.
