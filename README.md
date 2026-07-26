@@ -1,10 +1,25 @@
 # Strata
 
-<img src="screenshot.png" alt="Strata — AI-guided audiobook platform" width="600">
-
 An AI-guided audiobook platform that turns public-domain classics into immersive, narrated experiences — guided commentary, ambient atmospheres, dynamic abridgment, and grounded book chat.
 
 **Live at [stratabooks.app](https://stratabooks.app)** · POC stage.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center"><b>Hero / How it works</b></td>
+    <td width="50%" align="center"><b>Library</b></td>
+  </tr>
+  <tr>
+    <td><img src="screenshot-hero.png" alt="Strata landing page — guided audiobook experiences" width="420"></td>
+    <td><img src="screenshot-library.png" alt="Strata library — available classic books" width="420"></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="screenshot-mobile.png" alt="Strata on mobile" width="200">
+</p>
 
 ## Why this exists
 
