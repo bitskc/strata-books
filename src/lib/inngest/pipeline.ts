@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { books, episodes, pipelineJobs, characterVoices, hosts } from "../../../shared/schema";
 import { eq, ne, and, max, desc } from "drizzle-orm";
 import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
-import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, cleanGutenbergText, splitIntoChapters, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
+import { segmentBook, generateCommentary, generateAbridgments, annotateTranscriptSpeakers, generateEpisodeIntro, cleanGutenbergText, splitIntoChapters, snapToNaturalBoundary, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
 import { generateEpisodeYouTubeVideo, generateBookYouTubeVideo } from "@/lib/pipeline/video";
 import {
   generateEpisodeNarration,
@@ -23,7 +23,7 @@ import type { StepLog } from "@/lib/pipeline/types";
 async function updateJob(
   jobId: number,
   patch: Partial<{
-    status: "pending" | "running" | "done" | "error";
+    status: "pending" | "running" | "paused" | "done" | "error";
     currentStep: string;
     stepsLog: StepLog[];
     totalEpisodes: number;
@@ -92,9 +92,18 @@ export const pipelineRun = inngest.createFunction(
     // Allow up to 2 hours for a full book
     timeouts: { finish: "2h" },
     onFailure: async ({ event, error }: any) => {
-      const { bookId, jobId } = event.data as { bookId: number; jobId: number };
+      // Inngest wraps the original event inside event.data.event
+      const originalData = event.data?.event?.data ?? event.data;
+      const { bookId, jobId } = originalData as { bookId: number; jobId: number };
       const message =
         error instanceof Error ? error.message : String(error ?? "Unknown failure");
+
+      console.error(`[Pipeline onFailure] bookId=${bookId} jobId=${jobId}: ${message}`);
+
+      if (!bookId || !jobId) {
+        console.error("[Pipeline onFailure] Could not extract bookId/jobId from failure event", JSON.stringify(event.data));
+        return;
+      }
 
       await Promise.all([
         db
@@ -214,10 +223,11 @@ export const pipelineRun = inngest.createFunction(
           processingStage: "segmentation",
         });
 
-        const text =
-          maxChars && maxChars < meta.cleanText.length
-            ? meta.cleanText.slice(0, maxChars)
-            : meta.cleanText;
+        let text = meta.cleanText;
+        if (maxChars && maxChars < text.length) {
+          // Snap to chapter or paragraph boundary so we never cut mid-sentence
+          text = text.slice(0, snapToNaturalBoundary(text, maxChars));
+        }
 
         return { gutenbergMeta: meta, textToProcess: text };
       }
@@ -279,6 +289,10 @@ export const pipelineRun = inngest.createFunction(
       return segmentBook(cleanedTextToProcess, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, episodeLength, effectiveSkipAtmosphere ? undefined : effectiveAtmosphereStyle);
     });
 
+    if (segments.length === 0) {
+      throw new Error("Segmentation produced 0 episodes — the LLM may have returned invalid responses or the text was too short to segment");
+    }
+
     stepsLog = log(stepsLog, "segmentation", "ok", `${segments.length} episodes`);
 
     await updateJob(jobId, {
@@ -306,7 +320,7 @@ export const pipelineRun = inngest.createFunction(
         timeout: "7d",
       });
       await step.run("post-resume-pre-commentary", async () => {
-        await updateJob(jobId, { status: "running" as any, currentStep: "commentary" });
+        await updateJob(jobId, { status: "running", currentStep: "commentary" });
       });
     }
 
@@ -388,6 +402,7 @@ export const pipelineRun = inngest.createFunction(
         if (!skipCommentary && !effectiveAudiobookMode) {
           try {
             commentary = await generateCommentary(seg, gutenbergMeta.title, gutenbergMeta.author, llmConfig, customInstructions, effectiveCommentaryPrompt);
+            console.log(`[Pipeline] commentary:ep${i + 1}: ${commentary.length} chars`);
           } catch (err) {
             console.error(`[Pipeline] commentary:ep${i + 1} error:`, err);
           }
@@ -434,6 +449,9 @@ export const pipelineRun = inngest.createFunction(
 
     if (skipCommentary || effectiveAudiobookMode) {
       stepsLog = log(stepsLog, "commentary", "skip", effectiveAudiobookMode ? "Audiobook mode — no commentary" : "Commentary generation skipped by user");
+      await updateJob(jobId, { stepsLog });
+    } else {
+      stepsLog = log(stepsLog, "commentary", "ok", `${segments.length} episodes processed`);
       await updateJob(jobId, { stepsLog });
     }
 
@@ -563,6 +581,24 @@ export const pipelineRun = inngest.createFunction(
         stepsLog = log(stepsLog, "audio", "skip", "ELEVENLABS_API_KEY not set");
         await updateJob(jobId, { stepsLog });
       } else {
+      // M2: Pre-resolve book-level host record once before the loop
+      const bookHostRecord = await step.run("resolve-book-host", async () => {
+        if (effectiveHostRecord) return null; // Already resolved from event/job config
+        const [bookRow] = await db
+          .select({ hostId: books.hostId })
+          .from(books)
+          .where(eq(books.id, bookId))
+          .limit(1);
+        if (!bookRow?.hostId) return null;
+        const [h] = await db
+          .select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost })
+          .from(hosts)
+          .where(eq(hosts.id, bookRow.hostId))
+          .limit(1);
+        return h ?? null;
+      });
+      const resolvedHostRecordFinal: HostRecord | null = effectiveHostRecord ?? bookHostRecord;
+
       for (let i = 0; i < insertedEpisodes.length; i++) {
         await assertJobNotCancelled(jobId);
         const { id: episodeId } = insertedEpisodes[i];
@@ -600,13 +636,9 @@ export const pipelineRun = inngest.createFunction(
           try {
             console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c, intro=${ep?.introText?.length ?? 0}c)`);
             const t0 = Date.now();
-            // Resolve host: event/job hostId > book hostId; then fallback to commentaryVoiceId
-            const resolvedHostRecord: HostRecord | null = effectiveHostRecord ?? (book?.hostId ? await (async () => {
-              const [h] = await db.select({ voiceId: hosts.voiceId, stability: hosts.stability, similarityBoost: hosts.similarityBoost, style: hosts.style, useSpeakerBoost: hosts.useSpeakerBoost }).from(hosts).where(eq(hosts.id, book.hostId!)).limit(1);
-              return h ?? null;
-            })() : null);
-            const resolvedCommentaryVoiceId = resolvedHostRecord?.voiceId ?? effectiveCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
-            const hostSettings: HostVoiceSettings | undefined = resolvedHostRecord ?? undefined;
+            // Resolve host: use pre-resolved record from above
+            const resolvedCommentaryVoiceId = resolvedHostRecordFinal?.voiceId ?? effectiveCommentaryVoiceId ?? book?.commentaryVoiceId ?? undefined;
+            const hostSettings: HostVoiceSettings | undefined = resolvedHostRecordFinal ?? undefined;
             ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, durationIntroSecs } = await generateEpisodeNarration(
               seg.transcript,
               ep?.commentary || "",
@@ -692,6 +724,19 @@ export const pipelineRun = inngest.createFunction(
           }).where(eq(episodes.id, episodeId));
         });
       }
+      // Log audio generation completion with stats
+      const audioReadyCount = await step.run("count-audio-ready", async () => {
+        const rows = await db
+          .select({ status: episodes.status })
+          .from(episodes)
+          .where(eq(episodes.bookId, bookId));
+        const ready = rows.filter((r) => r.status === "ready").length;
+        const failed = rows.filter((r) => r.status === "audio_error").length;
+        return { ready, failed };
+      });
+      stepsLog = log(stepsLog, "audio", audioReadyCount.failed > 0 ? "error" : "ok",
+        `${audioReadyCount.ready}/${insertedEpisodes.length} episodes ready${audioReadyCount.failed > 0 ? `, ${audioReadyCount.failed} failed` : ""}`);
+      await updateJob(jobId, { stepsLog });
     } // end: elevenLabsKey
     } // end: !textOnly
 
@@ -1026,8 +1071,18 @@ export const pipelineExtend = inngest.createFunction(
     retries: 1,
     timeouts: { finish: "2h" },
     onFailure: async ({ event, error }: any) => {
-      const { jobId } = event.data as { jobId: number };
+      // Inngest wraps the original event inside event.data.event
+      const originalData = event.data?.event?.data ?? event.data;
+      const { jobId } = originalData as { jobId: number };
       const message = error instanceof Error ? error.message : String(error ?? "Unknown failure");
+
+      console.error(`[Pipeline-extend onFailure] jobId=${jobId}: ${message}`);
+
+      if (!jobId) {
+        console.error("[Pipeline-extend onFailure] Could not extract jobId from failure event", JSON.stringify(event.data));
+        return;
+      }
+
       await db.update(pipelineJobs).set({
         status: "error",
         errorMessage: message,
@@ -1459,19 +1514,12 @@ export const bookGenerateYouTubeVideo = inngest.createFunction(
       });
     });
 
-    // Store the book-level video URL on the book record (using description temporarily as marker)
-    // In a future migration this would be a dedicated bookVideoUrl column
-    await step.run("save-book-video-flag", async () => {
+    // M3: Store the book-level video URL on the book description field
+    await step.run("save-book-video-url", async () => {
       await db.update(books).set({
+        description: `Full audiobook video: ${videoUrl}`,
         updatedAt: new Date(),
-        // Tag first episode with the video URL so it can be retrieved
       }).where(eq(books.id, bookId));
-      // Store the URL in a books-level field — we'll use coverImageUrl or need a new column.
-      // For now, store in a property we can retrieve through a separate query.
-      // Actually, store it on episode 1 videoShortUrl won't work since episodeId is episode-specific.
-      // Better: insert a synthetic record or use a metadata table.
-      // Simplest solution: return the URL and let the API route store it separately.
-      return videoUrl;
     });
 
     return { bookId, videoUrl, episodeCount: audioEpisodes.length };

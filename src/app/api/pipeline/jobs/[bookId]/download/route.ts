@@ -17,6 +17,9 @@ export async function GET(
   }
 
   const type = req.nextUrl.searchParams.get("type") ?? "transcripts";
+  if (type !== "transcripts" && type !== "commentary") {
+    return NextResponse.json({ error: "Invalid type. Must be 'transcripts' or 'commentary'." }, { status: 400 });
+  }
 
   const [book] = await db
     .select({ title: books.title, author: books.author })
@@ -39,7 +42,7 @@ export async function GET(
     .where(eq(episodes.bookId, bookId))
     .orderBy(asc(episodes.episodeNumber));
 
-  const safeTitle = book.title.replace(/[^a-zA-Z0-9\s-]/g, "").trim().slice(0, 50);
+  const safeTitle = book.title.replace(/[^a-zA-Z0-9\s-]/g, "").trim().slice(0, 50) || "Untitled";
 
   if (type === "commentary") {
     // All commentary as one text file

@@ -50,13 +50,12 @@ export async function GET(req: NextRequest) {
 
   const params = new URLSearchParams();
   params.set("languages", "en");
-  params.set("mime_type", "text/plain");
   if (query) params.set("search", query);
   if (topic) params.set("topic", topic);
   params.set("page", page);
 
-  const res = await fetch(`https://gutendex.com/books?${params.toString()}`, {
-    next: { revalidate: 300 }, // cache 5 min
+  const res = await fetch(`https://gutendex.com/books/?${params.toString()}`, {
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!res.ok) {

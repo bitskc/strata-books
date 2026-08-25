@@ -87,7 +87,7 @@ export async function GET(
     .orderBy(asc(episodes.episodeNumber));
 
   const failedAudioCount = epList.filter(
-    (ep) => ep.status === "audio_error" || ep.status === "commentary_done" || ep.status === "text_ready"
+    (ep) => ep.status === "audio_error" || ep.status === "error"
   ).length;
 
   return NextResponse.json({ book, job, allJobs, episodes: epList, failedAudioCount });

@@ -42,6 +42,14 @@ function wrapText(text: string, maxCharsPerLine: number): string {
   let currentLine = "";
 
   for (const word of words) {
+    // M13: Handle words longer than maxCharsPerLine by splitting them
+    if (word.length > maxCharsPerLine) {
+      if (currentLine) { lines.push(currentLine); currentLine = ""; }
+      for (let i = 0; i < word.length; i += maxCharsPerLine) {
+        lines.push(word.slice(i, i + maxCharsPerLine));
+      }
+      continue;
+    }
     if (currentLine.length + word.length + 1 > maxCharsPerLine) {
       lines.push(currentLine);
       currentLine = word;
@@ -64,7 +72,11 @@ function escapeDrawtext(text: string): string {
     .replace(/:/g, "\\:")
     .replace(/\[/g, "\\[")
     .replace(/\]/g, "\\]")
-    .replace(/%/g, "%%");
+    .replace(/%/g, "%%")
+    .replace(/\n/g, " ")          // H4: strip newlines that break filter syntax
+    .replace(/\r/g, "")
+    .replace(/\t/g, " ")
+    .replace(/;/g, "\\;");
 }
 
 /**
@@ -87,7 +99,7 @@ export async function generateVideoShort(
     );
 
     await new Promise<void>((resolve, reject) => {
-      ffmpeg()
+      const cmd = ffmpeg()
         .input(input.backgroundImageUrl)
         .inputOptions(["-loop 1"])
         .input(input.audioUrl)
@@ -116,8 +128,11 @@ export async function generateVideoShort(
         ])
         .output(outputPath)
         .on("end", () => resolve())
-        .on("error", (err: Error) => reject(err))
-        .run();
+        .on("error", (err: Error) => reject(err));
+      // M15: Kill ffmpeg if it takes longer than 10 minutes
+      const killTimer = setTimeout(() => { try { cmd.kill("SIGKILL"); } catch {} reject(new Error("ffmpeg timed out after 10 minutes")); }, 10 * 60 * 1000);
+      cmd.on("end", () => clearTimeout(killTimer)).on("error", () => clearTimeout(killTimer));
+      cmd.run();
     });
 
     const videoBuffer = fs.readFileSync(outputPath);
@@ -131,7 +146,7 @@ export async function generateVideoShort(
     return videoUrl;
   } finally {
     try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      await fs.promises.rm(tmpDir, { recursive: true, force: true });
     } catch {
       // Non-fatal cleanup
     }
@@ -178,7 +193,7 @@ export async function generateEpisodeYouTubeVideo(
 
   try {
     await new Promise<void>((resolve, reject) => {
-      ffmpeg()
+      const cmd = ffmpeg()
         .input(imageSource)
         .inputOptions(["-loop 1"])
         .input(input.audioUrl)
@@ -207,8 +222,10 @@ export async function generateEpisodeYouTubeVideo(
         ])
         .output(outputPath)
         .on("end", () => resolve())
-        .on("error", (err: Error) => reject(err))
-        .run();
+        .on("error", (err: Error) => reject(err));
+      const killTimer = setTimeout(() => { try { cmd.kill("SIGKILL"); } catch {} reject(new Error("ffmpeg timed out after 30 minutes")); }, 30 * 60 * 1000);
+      cmd.on("end", () => clearTimeout(killTimer)).on("error", () => clearTimeout(killTimer));
+      cmd.run();
     });
 
     const videoBuffer = fs.readFileSync(outputPath);
@@ -220,7 +237,7 @@ export async function generateEpisodeYouTubeVideo(
     );
     return videoUrl;
   } finally {
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+    try { await fs.promises.rm(tmpDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
   }
 }
 
@@ -250,11 +267,11 @@ export async function generateBookYouTubeVideo(
   const outputPath = path.join(tmpDir, `yt-book-${input.bookId}.mp4`);
   const concatListPath = path.join(tmpDir, "concat.txt");
 
-  // Download all audio files to tmp
+  // H2: Download all audio files to tmp with timeout
   const localAudioPaths: string[] = [];
   for (const ep of input.episodeAudioUrls) {
     const localPath = path.join(tmpDir, `ep${ep.episodeNumber}.mp3`);
-    const res = await fetch(ep.audioUrl);
+    const res = await fetch(ep.audioUrl, { signal: AbortSignal.timeout(120_000) });
     if (!res.ok) throw new Error(`Failed to download audio for episode ${ep.episodeNumber}`);
     const buf = Buffer.from(await res.arrayBuffer());
     fs.writeFileSync(localPath, buf);
@@ -319,8 +336,10 @@ export async function generateBookYouTubeVideo(
         .outputOptions(outputOptions)
         .output(outputPath)
         .on("end", () => resolve())
-        .on("error", (err: Error) => reject(err))
-        .run();
+        .on("error", (err: Error) => reject(err));
+      const killTimer = setTimeout(() => { try { cmd.kill("SIGKILL"); } catch {} reject(new Error("ffmpeg timed out after 4 hours")); }, 4 * 60 * 60 * 1000);
+      cmd.on("end", () => clearTimeout(killTimer)).on("error", () => clearTimeout(killTimer));
+      cmd.run();
     });
 
     const videoBuffer = fs.readFileSync(outputPath);
@@ -332,6 +351,6 @@ export async function generateBookYouTubeVideo(
     );
     return videoUrl;
   } finally {
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+    try { await fs.promises.rm(tmpDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
   }
 }

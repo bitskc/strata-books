@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { books, pipelineJobs } from "../../../../../shared/schema";
+import { books, pipelineJobs, hosts } from "../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
 import { extractGutenbergId } from "@/lib/pipeline/gutenberg";
 import { eq } from "drizzle-orm";
+
+const VALID_LLM_PROVIDERS = ["anthropic", "gemini", "groq", "openrouter"] as const;
+const VALID_EPISODE_LENGTHS = ["short", "medium", "long"] as const;
+const MAX_TEXT_FIELD_LENGTH = 50000;
 
 // Default: process first ~50K chars ≈ 2–3 chapters, ~5–8 episodes
 const DEFAULT_MAX_CHARS = 50000;
@@ -23,6 +27,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // C3: Validate llmProvider against whitelist
+  const validatedProvider = typeof llmProvider === "string" && (VALID_LLM_PROVIDERS as readonly string[]).includes(llmProvider.trim())
+    ? llmProvider.trim() as typeof VALID_LLM_PROVIDERS[number]
+    : "anthropic";
+
+  // M7: Case-insensitive episodeLength validation
+  const normalizedEpisodeLength = typeof episodeLength === "string"
+    ? (VALID_EPISODE_LENGTHS as readonly string[]).includes(episodeLength.toLowerCase()) ? episodeLength.toLowerCase() : "long"
+    : "long";
+
+  // M8: Validate text field lengths
+  if (typeof customInstructions === "string" && customInstructions.length > MAX_TEXT_FIELD_LENGTH) {
+    return NextResponse.json({ error: `customInstructions exceeds ${MAX_TEXT_FIELD_LENGTH} chars` }, { status: 400 });
+  }
+  if (typeof commentaryPrompt === "string" && commentaryPrompt.length > MAX_TEXT_FIELD_LENGTH) {
+    return NextResponse.json({ error: `commentaryPrompt exceeds ${MAX_TEXT_FIELD_LENGTH} chars` }, { status: 400 });
+  }
+
+  // H3: Verify hostId references a valid host
+  if (typeof hostId === "number" && Number.isInteger(hostId)) {
+    const [hostRow] = await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.id, hostId)).limit(1);
+    if (!hostRow) {
+      return NextResponse.json({ error: `Host ID ${hostId} not found` }, { status: 400 });
+    }
+  }
+
   const charLimit: number =
     typeof maxChars === "number" && maxChars > 0
       ? maxChars
@@ -35,23 +65,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Invalid Gutenberg URL or ID" },
       { status: 400 }
-    );
-  }
-
-  // Check if this book is already being processed
-  const existing = await db
-    .select({ id: books.id, status: books.status })
-    .from(books)
-    .where(eq(books.gutenbergId, gutenbergId))
-    .limit(1);
-
-  if (existing.length > 0) {
-    return NextResponse.json(
-      {
-        error: `Book with Gutenberg ID ${gutenbergId} already exists (status: ${existing[0].status})`,
-        bookId: existing[0].id,
-      },
-      { status: 409 }
     );
   }
 
@@ -73,8 +86,9 @@ export async function POST(req: NextRequest) {
     // Non-critical — fall back to placeholder; pipeline will update later
   }
 
-  // Create book record
-  const [book] = await db
+  // C2: Atomic upsert — insert only if gutenbergId doesn't already exist.
+  // onConflictDoNothing avoids race conditions from concurrent requests.
+  const insertResult = await db
     .insert(books)
     .values({
       slug: `gutenberg-${gutenbergId}`,
@@ -86,7 +100,26 @@ export async function POST(req: NextRequest) {
       status: "processing",
       processingStage: "queued",
     })
+    .onConflictDoNothing({ target: books.slug })
     .returning({ id: books.id });
+
+  if (insertResult.length === 0) {
+    // Book already exists — return conflict
+    const [existing] = await db
+      .select({ id: books.id, status: books.status })
+      .from(books)
+      .where(eq(books.gutenbergId, gutenbergId))
+      .limit(1);
+    return NextResponse.json(
+      {
+        error: `Book with Gutenberg ID ${gutenbergId} already exists (status: ${existing?.status ?? "unknown"})`,
+        bookId: existing?.id,
+      },
+      { status: 409 }
+    );
+  }
+
+  const [book] = insertResult;
 
   // Create pipeline job record
   const [job] = await db
@@ -100,8 +133,8 @@ export async function POST(req: NextRequest) {
       textOnly: textOnly === true,
       skipCommentary: skipCommentary === true,
       customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : null,
-      episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long",
-      llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic",
+      episodeLength: normalizedEpisodeLength,
+      llmProvider: validatedProvider,
       llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : null,
       commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : null,
       multiVoice: multiVoice === true,
@@ -118,7 +151,7 @@ export async function POST(req: NextRequest) {
   try {
     await inngest.send({
       name: "pipeline/run",
-      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: typeof llmProvider === "string" && llmProvider.trim() ? llmProvider.trim() : "anthropic", llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: ["short", "medium", "long"].includes(episodeLength) ? episodeLength : "long", multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphere === true, atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : undefined, audiobookMode: audiobookMode === true, audiobookIntroText: typeof audiobookIntroText === "string" && audiobookIntroText.trim() ? audiobookIntroText.trim() : undefined },
+      data: { bookId: book.id, jobId: job.id, maxChars: charLimit, llmProvider: validatedProvider, llmModel: typeof llmModel === "string" && llmModel.trim() ? llmModel.trim() : undefined, textOnly: textOnly === true, skipCommentary: skipCommentary === true, customInstructions: typeof customInstructions === "string" && customInstructions.trim() ? customInstructions.trim() : undefined, commentaryPrompt: typeof commentaryPrompt === "string" && commentaryPrompt.trim() ? commentaryPrompt.trim() : undefined, episodeLength: normalizedEpisodeLength, multiVoice: multiVoice === true, skipAtmosphere: skipAtmosphere === true, atmosphereStyle: typeof atmosphereStyle === "string" && atmosphereStyle.trim() ? atmosphereStyle.trim() : undefined, commentaryVoiceId: typeof commentaryVoiceId === "string" && commentaryVoiceId.trim() ? commentaryVoiceId.trim() : undefined, hostId: typeof hostId === "number" && Number.isInteger(hostId) ? hostId : undefined, audiobookMode: audiobookMode === true, audiobookIntroText: typeof audiobookIntroText === "string" && audiobookIntroText.trim() ? audiobookIntroText.trim() : undefined },
     });
   } catch (err) {
     const errorDetail = err instanceof Error ? err.message : String(err);

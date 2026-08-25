@@ -55,6 +55,50 @@ export interface AbridgmentResult {
 }
 
 // ---------------------------------------------------------------------------
+// Text boundary detection
+// ---------------------------------------------------------------------------
+
+/** Regex matching common chapter/part/book headings at the start of a line. */
+const CHAPTER_HEADING_RE =
+  /^(?:chapter\s+(?:\w+|\d+)|part\s+(?:\w+|\d+)|book\s+(?:\w+|\d+)|prologue|epilogue|preface|introduction)/gim;
+
+/**
+ * Snap a target cut position to the nearest natural boundary.
+ * Prefers a chapter heading boundary; falls back to a paragraph break (\n\n).
+ * `minPos` prevents looking back further than 50 % of the chunk.
+ * Returns the adjusted position (always <= targetPos).
+ */
+export function snapToNaturalBoundary(
+  text: string,
+  targetPos: number,
+  minPos: number = 0,
+): number {
+  if (targetPos >= text.length) return text.length;
+
+  // Don't look back more than halfway between minPos and targetPos
+  const floorPos = minPos + Math.floor((targetPos - minPos) * 0.5);
+
+  // 1. Try to break just before a chapter heading
+  CHAPTER_HEADING_RE.lastIndex = 0;
+  let lastHeadingPos = -1;
+  const region = text.slice(0, targetPos);
+  let match: RegExpExecArray | null;
+  while ((match = CHAPTER_HEADING_RE.exec(region)) !== null) {
+    if (match.index >= floorPos) {
+      lastHeadingPos = match.index;
+    }
+  }
+  if (lastHeadingPos > minPos) return lastHeadingPos;
+
+  // 2. Fall back to paragraph boundary (\n\n)
+  const paraBreak = text.lastIndexOf("\n\n", targetPos);
+  if (paraBreak >= floorPos) return paraBreak + 2; // position after the blank line
+
+  // 3. Last resort: keep original position
+  return targetPos;
+}
+
+// ---------------------------------------------------------------------------
 // Episode length presets
 // ---------------------------------------------------------------------------
 
@@ -141,10 +185,13 @@ export function attachTranscripts(
   text: string,
   metas: SegmentMeta[]
 ): EpisodeSegment[] {
-  // Find each marker position in the text
+  // Find each marker position in the text, tracking search offset to avoid O(n²)
+  let searchOffset = 0;
   const positions: number[] = metas.map((m) => {
     // startMarker may have whitespace differences — normalise slightly
-    const idx = text.indexOf(m.startMarker.slice(0, 60));
+    const marker = m.startMarker.slice(0, 60);
+    const idx = text.indexOf(marker, searchOffset);
+    if (idx !== -1) searchOffset = idx + marker.length;
     return idx === -1 ? -1 : idx;
   });
 
@@ -187,12 +234,21 @@ export async function segmentBook(
   episodeLength: EpisodeLength = "long",
   atmosphereStyle?: string,
 ): Promise<EpisodeSegment[]> {
-  // Split into ~25,000 char chunks — small enough for reliable processing on
-  // rate-limited providers (Gemini free tier) while still being efficient.
+  // Split into ~25,000 char chunks, snapping boundaries to chapter headings
+  // or paragraph breaks so we never cut mid-sentence.
   const CHUNK_SIZE = 25000;
   const chunks: string[] = [];
-  for (let i = 0; i < cleanText.length; i += CHUNK_SIZE) {
-    chunks.push(cleanText.slice(i, i + CHUNK_SIZE));
+  let offset = 0;
+  while (offset < cleanText.length) {
+    const rawEnd = Math.min(offset + CHUNK_SIZE, cleanText.length);
+    const breakAt =
+      rawEnd >= cleanText.length
+        ? cleanText.length
+        : snapToNaturalBoundary(cleanText, rawEnd, offset);
+    // Safety: always advance at least 1 char to prevent infinite loops
+    const safeBreakAt = breakAt <= offset ? rawEnd : breakAt;
+    chunks.push(cleanText.slice(offset, safeBreakAt));
+    offset = safeBreakAt;
   }
 
   const allMetas: EpisodeSegment[] = [];
@@ -273,10 +329,22 @@ export async function generateCommentary(
 ): Promise<string> {
   const customBlock = customInstructions ? `\n\nAdditional instructions from the user:\n${customInstructions}\n` : "";
   const basePrompt = commentaryPrompt || COMMENTARY_PROMPT;
-  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 3000 chars):\n${segment.transcript.slice(0, 3000)}${customBlock}\n\n${basePrompt}`;
+  const prompt = `Book: "${bookTitle}" by ${author}\nEpisode ${segment.episodeNumber}: "${segment.title}"\nChapter ref: ${segment.chapterRef}\n\nEpisode text (first 5000 chars):\n${segment.transcript.slice(0, 5000)}${customBlock}\n\n${basePrompt}`;
 
-  const raw = await llmComplete(llmConfig, prompt, "quality", 1024);
-  return raw.trim();
+  const MIN_COMMENTARY_CHARS = 200;
+  const raw = await llmComplete(llmConfig, prompt, "quality", 2048);
+  const trimmed = raw.trim();
+
+  // Retry once if the LLM produced an unusually short commentary
+  if (trimmed.length < MIN_COMMENTARY_CHARS) {
+    console.warn(`[generateCommentary] ep${segment.episodeNumber}: commentary too short (${trimmed.length} chars), retrying…`);
+    const retryPrompt = `${prompt}\n\nIMPORTANT: Your response MUST be at least 130 words (roughly 60 seconds of spoken audio). Do not abbreviate or summarize in one sentence.`;
+    const retryRaw = await llmComplete(llmConfig, retryPrompt, "quality", 2048);
+    const retryTrimmed = retryRaw.trim();
+    if (retryTrimmed.length > trimmed.length) return retryTrimmed;
+  }
+
+  return trimmed;
 }
 
 /**
@@ -473,12 +541,19 @@ const GUTENBERG_CLEAN_PROMPT = `You are preparing a Project Gutenberg text file 
 Your task:
 1. REMOVE all Project Gutenberg boilerplate — the standard legal header (everything before the actual text begins, e.g. "The Project Gutenberg eBook of...", "START OF THE PROJECT GUTENBERG EBOOK"), the standard license footer (everything after the actual text ends, e.g. "END OF THE PROJECT GUTENBERG EBOOK", "Produced by...", "Updated editions will replace the previous one"), transcriber's notes, and any HTML/markup artifacts.
 2. REMOVE table of contents listings (chapter lists at the start), but KEEP chapter headings in the body text.
-3. NORMALIZE for spoken narration:
+3. REMOVE extraneous front matter that is NOT part of the novel's actual narrative:
+   - Translator's prefaces, translator's notes, translator's introductions
+   - Editor's prefaces, editor's introductions, editor's notes
+   - Publisher prefaces, notes about the edition
+   - Dedications, epigraphs, forewords written by someone other than the author
+   - Bibliographic notes, publication history, "About this edition" sections
+   - HOWEVER: keep the author's own preface or prologue if it is part of the story
+4. NORMALIZE for spoken narration:
    - Expand abbreviations that would sound odd when read aloud (e.g. "Mr." → "Mr", "Dr." → "Dr", "Mrs." → "Mrs" — remove the period so TTS doesn't pause)
    - Spell out Roman numerals used as chapter numbers (e.g. "CHAPTER I" → "CHAPTER ONE")
    - Remove footnote markers (e.g. [1], *, †) — the footnote text itself should also be removed or integrated only if it's essential to understanding
    - Ensure chapter and section headings are on their own lines
-4. PRESERVE everything else exactly — all dialogue, narrative text, paragraph structure, and the author's own words must be unchanged.
+5. PRESERVE everything else exactly — all dialogue, narrative text, paragraph structure, and the author's own words must be unchanged.
 
 Return ONLY the cleaned text. No commentary, no explanation.`;
 
@@ -497,7 +572,7 @@ export async function cleanGutenbergText(
 ): Promise<string> {
   // For large texts, only the header and footer need LLM cleaning.
   // The middle body text is left verbatim (just normalization handled later).
-  const HEAD_SIZE = 8000;
+  const HEAD_SIZE = 20000;
   const TAIL_SIZE = 4000;
 
   if (rawText.length <= HEAD_SIZE + TAIL_SIZE) {
@@ -512,12 +587,12 @@ export async function cleanGutenbergText(
   const middle = rawText.slice(HEAD_SIZE, rawText.length - TAIL_SIZE);
   const tail = rawText.slice(rawText.length - TAIL_SIZE);
 
-  const [cleanedHead, cleanedTail] = await Promise.all([
+  const results = await Promise.allSettled([
     llmComplete(
       llmConfig,
-      `Book: "${bookTitle}" by ${author}\n\nThis is the BEGINNING section of the text. Remove all Gutenberg header boilerplate but keep the actual book text.\n\n${head}\n\n${GUTENBERG_CLEAN_PROMPT}`,
+      `Book: "${bookTitle}" by ${author}\n\nThis is the BEGINNING section of the text. Remove all Gutenberg header boilerplate, translator/editor introductions, prefaces (unless by the author as part of the story), and table of contents. Keep only the actual novel text.\n\n${head}\n\n${GUTENBERG_CLEAN_PROMPT}`,
       "fast",
-      4096,
+      8192,
     ).then((r) => r.trim()),
     llmComplete(
       llmConfig,
@@ -526,6 +601,12 @@ export async function cleanGutenbergText(
       4096,
     ).then((r) => r.trim()),
   ]);
+
+  // Fall back to raw head/tail if LLM call failed
+  const cleanedHead = results[0].status === "fulfilled" ? results[0].value : head;
+  const cleanedTail = results[1].status === "fulfilled" ? results[1].value : tail;
+  if (results[0].status === "rejected") console.error("[cleanGutenbergText] Head cleaning failed, using raw:", results[0].reason);
+  if (results[1].status === "rejected") console.error("[cleanGutenbergText] Tail cleaning failed, using raw:", results[1].reason);
 
   return [cleanedHead, middle, cleanedTail].filter(Boolean).join("\n\n");
 }

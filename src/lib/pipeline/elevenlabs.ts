@@ -270,20 +270,28 @@ export async function generateEpisodeNarration(
   const transcriptBuffer = await generateSpeech(transcript, voiceId);
   console.log(`[ElevenLabs] transcript speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${transcriptBuffer.length} bytes`);
 
-  // 3. Commentary (host voice + conversational settings)
-  const t2 = Date.now();
-  const commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId, undefined, hostSettings);
-  console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  // 3. Commentary (host voice + conversational settings) — skip if empty
+  let commentaryBuffer: Buffer | null = null;
+  if (commentary && commentary.trim()) {
+    const t2 = Date.now();
+    commentaryBuffer = await generateSpeechHost(commentary, hostVoiceId, undefined, hostSettings);
+    console.log(`[ElevenLabs] commentary speech done in ${((Date.now() - t2) / 1000).toFixed(1)}s — ${commentaryBuffer.length} bytes`);
+  } else {
+    console.log(`[ElevenLabs] skipping commentary TTS — no commentary text`);
+  }
 
-  // Assemble: [intro?][0.5s pause][narration][1.5s pause][commentary]
+  // Assemble: [intro?][0.5s pause][narration][1.5s pause?][commentary?]
   const shortPause = await generateSilenceMp3(0.5);
-  const longPause = await generateSilenceMp3(1.5);
 
   const parts: Buffer[] = [];
   if (introBuffer) {
     parts.push(introBuffer, shortPause);
   }
-  parts.push(transcriptBuffer, longPause, commentaryBuffer);
+  parts.push(transcriptBuffer);
+  if (commentaryBuffer) {
+    const longPause = await generateSilenceMp3(1.5);
+    parts.push(longPause, commentaryBuffer);
+  }
 
   const fullBuffer = Buffer.concat(parts);
   console.log(`[ElevenLabs] uploading narration — ${fullBuffer.length} bytes`);
@@ -295,7 +303,7 @@ export async function generateEpisodeNarration(
     narrationUrl,
     durationIntroSecs: introBuffer ? estimateMp3DurationSecs(introBuffer) : 0,
     durationNarrationSecs: estimateMp3DurationSecs(transcriptBuffer),
-    durationCommentarySecs: estimateMp3DurationSecs(commentaryBuffer),
+    durationCommentarySecs: commentaryBuffer ? estimateMp3DurationSecs(commentaryBuffer) : 0,
   };
 }
 

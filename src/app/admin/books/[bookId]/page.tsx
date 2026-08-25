@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -156,16 +156,21 @@ function ExtendModal({
     }
     setBusy(true);
     setErr(null);
-    const res = await fetch(`/api/pipeline/jobs/${book.id}/extend`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ newMaxChars: n }),
-    });
-    const data = await res.json();
-    setBusy(false);
-    if (!res.ok) { setErr(data.error ?? "Error"); return; }
-    onSuccess();
-    onClose();
+    try {
+      const res = await fetch(`/api/pipeline/jobs/${book.id}/extend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newMaxChars: n }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setErr(data.error ?? "Error"); return; }
+      onSuccess();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -221,25 +226,30 @@ function EpisodeRow({
   const [retrying, setRetrying] = useState(false);
   const [genVideo, setGenVideo] = useState(false);
   const [regenCommentary, setRegenCommentary] = useState(false);
-  const audioRef = useRef<HTMLAudioElement>(null);
 
   async function retryAudio() {
     setRetrying(true);
-    await fetch(`/api/pipeline/episodes/${ep.id}/retry`, { method: "POST" });
+    try {
+      await fetch(`/api/pipeline/episodes/${ep.id}/retry`, { method: "POST" });
+    } catch { /* network error – user will see no state change */ }
     setRetrying(false);
     setTimeout(onRefresh, 1500);
   }
 
   async function generateVideo() {
     setGenVideo(true);
-    await fetch(`/api/pipeline/episodes/${ep.id}/generate-video`, { method: "POST" });
+    try {
+      await fetch(`/api/pipeline/episodes/${ep.id}/generate-video`, { method: "POST" });
+    } catch { /* network error */ }
     setGenVideo(false);
     setTimeout(onRefresh, 2000);
   }
 
   async function regenerateCommentary() {
     setRegenCommentary(true);
-    await fetch(`/api/pipeline/episodes/${ep.id}/regenerate-commentary`, { method: "POST" });
+    try {
+      await fetch(`/api/pipeline/episodes/${ep.id}/regenerate-commentary`, { method: "POST" });
+    } catch { /* network error */ }
     setRegenCommentary(false);
     setTimeout(onRefresh, 2000);
   }
@@ -251,8 +261,11 @@ function EpisodeRow({
     <div className={`border rounded-lg transition-colors ${hasError ? "border-red-800 bg-red-950/20" : "border-gray-700 bg-gray-800/40"}`}>
       {/* Header row */}
       <div
+        role="button"
+        tabIndex={0}
         className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-gray-700/20 transition-colors"
         onClick={() => setExpanded((v) => !v)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setExpanded((v) => !v); } }}
       >
         <span className="text-xs text-gray-500 w-8 text-right flex-shrink-0">#{ep.episodeNumber}</span>
         <p className="flex-1 text-sm font-medium text-gray-100 truncate">{ep.title}</p>
@@ -265,8 +278,14 @@ function EpisodeRow({
           {ep.imageUrl && <span title="Has image" className="text-xs">🖼</span>}
           {ep.audioUrlFull && <span title="Has audio" className="text-xs">🔊</span>}
           {ep.videoShortUrl && <span title="Has video" className="text-xs">🎬</span>}
-          {ep.commentary && <span title="Has commentary" className="text-xs">💬</span>}
+          {ep.commentary && <span title={`Commentary: ${ep.commentary.length.toLocaleString()} chars`} className="text-xs">💬</span>}
         </div>
+
+        {/* Text stats */}
+        <span className="text-xs text-gray-600 hidden md:block tabular-nums">
+          {ep.transcript ? `${(ep.transcript.length / 1000).toFixed(0)}K` : "—"}
+          {ep.commentary ? ` / ${ep.commentary.length}c` : ""}
+        </span>
 
         <StatusPill status={ep.status} />
         <span className="text-gray-500 text-xs">{expanded ? "▲" : "▼"}</span>
@@ -291,7 +310,7 @@ function EpisodeRow({
                 {ep.durationCommentarySecs && <>, commentary: {fmtDur(ep.durationCommentarySecs)}</>}
                 {ep.durationNarrationSecs && <>)</>}
               </p>
-              <audio ref={audioRef} controls src={ep.audioUrlFull} className="w-full h-10" />
+              <audio controls src={ep.audioUrlFull} className="w-full h-10" />
               <a href={ep.audioUrlFull} download className="mt-1 inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors">↓ Download audio</a>
             </div>
           )}
@@ -410,6 +429,23 @@ export default function BookDetailPage() {
   const [editCommentaryPrompt, setEditCommentaryPrompt] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   const [editMsg, setEditMsg] = useState<string | null>(null);
+  const [llmModels, setLlmModels] = useState<{ id: string; name: string; description?: string }[]>([]);
+  const [llmModelsLoading, setLlmModelsLoading] = useState(false);
+
+  const fetchLlmModels = useCallback(async (provider: string) => {
+    if (!provider) return;
+    setLlmModelsLoading(true);
+    setLlmModels([]);
+    try {
+      const res = await fetch(`/api/admin/llm-models?provider=${provider}`);
+      if (res.ok) {
+        const data = await res.json();
+        setLlmModels(data.models ?? []);
+      }
+    } catch { /* ignore */ } finally {
+      setLlmModelsLoading(false);
+    }
+  }, []);
 
   const fetchData = useCallback(async () => {
     if (!bookId) return;
@@ -422,7 +458,7 @@ export default function BookDetailPage() {
       }
       const d: DetailData = await res.json();
       setData(d);
-      if (!editProvider && d.job?.llmProvider) setEditProvider(d.job.llmProvider);
+      if (!editProvider && d.job?.llmProvider) { setEditProvider(d.job.llmProvider); fetchLlmModels(d.job.llmProvider); }
       if (!editModel && d.job?.llmModel) setEditModel(d.job.llmModel);
       if (!editInstructions && d.job?.customInstructions) setEditInstructions(d.job.customInstructions);
       if (!editCommentaryPrompt && d.job?.commentaryPrompt) setEditCommentaryPrompt(d.job.commentaryPrompt);
@@ -670,6 +706,46 @@ export default function BookDetailPage() {
         )}
       </div>
 
+      {/* Live pipeline progress (shown for active/errored jobs) */}
+      {job && (isActive || job.status === "error") && (
+        <div className={`rounded-lg border p-4 space-y-3 ${job.status === "error" ? "border-red-800 bg-red-950/20" : "border-blue-800 bg-blue-950/20"}`}>
+          <div className="flex items-center gap-3">
+            <StatusPill status={job.status} />
+            <span className="text-sm text-gray-200 font-medium">
+              {job.currentStep?.replace(/_/g, " ") ?? "Starting…"}
+            </span>
+            {isActive && job.totalEpisodes > 0 && (
+              <span className="text-xs text-gray-400 ml-auto">{job.episodesDone}/{job.totalEpisodes} episodes</span>
+            )}
+          </div>
+          {isActive && job.totalEpisodes > 0 && (
+            <div>
+              <div className="h-1.5 bg-gray-700 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-blue-500 rounded-full transition-all duration-500"
+                  style={{ width: `${Math.round((job.episodesDone / job.totalEpisodes) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+          {job.errorMessage && (
+            <p className="text-xs text-red-400 bg-red-950/40 rounded p-2">{job.errorMessage}</p>
+          )}
+          {job.stepsLog && job.stepsLog.length > 0 && (
+            <div className="space-y-1 max-h-48 overflow-y-auto">
+              {job.stepsLog.map((s, i) => (
+                <div key={i} className="flex items-start gap-2 text-xs">
+                  <span className={`flex-shrink-0 ${s.status === "ok" ? "text-emerald-400" : s.status === "error" ? "text-red-400" : "text-amber-400"}`}>
+                    {s.status === "ok" ? "✓" : s.status === "error" ? "✗" : "⊘"} {s.step}
+                  </span>
+                  {s.message && <span className="text-gray-400">{s.message}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="border-b border-gray-700">
         <div className="flex gap-0">
@@ -692,6 +768,22 @@ export default function BookDetailPage() {
       {/* Episodes tab */}
       {activeTab === "episodes" && (
         <div className="space-y-2">
+          {/* Episode status summary */}
+          {epList.length > 0 && (
+            <div className="flex flex-wrap gap-3 text-xs text-gray-400 pb-2 border-b border-gray-700/50">
+              {readyCount > 0 && <span className="text-emerald-400">{readyCount} ready</span>}
+              {failedAudioCount > 0 && <span className="text-red-400">{failedAudioCount} audio errors</span>}
+              {epList.filter((e) => e.status === "commentary_done").length > 0 && (
+                <span className="text-amber-400">{epList.filter((e) => e.status === "commentary_done").length} awaiting audio</span>
+              )}
+              {epList.filter((e) => e.status === "pending").length > 0 && (
+                <span>{epList.filter((e) => e.status === "pending").length} pending</span>
+              )}
+              {epList.some((e) => e.commentary) && (
+                <span className="ml-auto">Avg commentary: {Math.round(epList.filter((e) => e.commentary).reduce((s, e) => s + (e.commentary?.length ?? 0), 0) / epList.filter((e) => e.commentary).length)} chars</span>
+              )}
+            </div>
+          )}
           {epList.length === 0 ? (
             <p className="text-sm text-gray-400 py-6 text-center">No episodes yet — start or continue the pipeline.</p>
           ) : (
@@ -708,7 +800,7 @@ export default function BookDetailPage() {
           {allJobs.length === 0 ? (
             <p className="text-sm text-gray-400 py-6 text-center">No pipeline jobs found.</p>
           ) : (
-            allJobs.map((j) => (
+            allJobs.map((j, idx) => (
               <div key={j.id} className="bg-gray-800 border border-gray-700 rounded-lg p-4 space-y-2">
                 <div className="flex items-center gap-3 flex-wrap">
                   <span className="text-sm font-medium text-gray-200">Job #{j.id}</span>
@@ -724,6 +816,7 @@ export default function BookDetailPage() {
                   {j.skipAtmosphere && <span className="text-amber-400">no atmosphere</span>}
                   {j.audiobookMode && <span className="text-amber-400">audiobook mode</span>}
                   {j.multiVoice && <span className="text-blue-400">multi-voice</span>}
+                  {j.totalEpisodes > 0 && <span>{j.episodesDone}/{j.totalEpisodes} episodes</span>}
                 </div>
                 {j.errorMessage && (
                   <p className="text-xs text-red-400">{j.errorMessage}</p>
@@ -732,8 +825,8 @@ export default function BookDetailPage() {
                   <p className="text-xs text-gray-500">Completed: {fmtDate(j.completedAt)}</p>
                 )}
                 {j.stepsLog && j.stepsLog.length > 0 && (
-                  <details>
-                    <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">Steps log</summary>
+                  <details open={idx === 0 || j.status === "error"}>
+                    <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">Steps log ({j.stepsLog.length} entries)</summary>
                     <div className="mt-2 space-y-1">
                       {j.stepsLog.map((s, i) => (
                         <div key={i} className="flex items-start gap-2 text-xs">
@@ -741,6 +834,7 @@ export default function BookDetailPage() {
                             {s.status === "ok" ? "✓" : s.status === "error" ? "✗" : "⊘"} {s.step}
                           </span>
                           {s.message && <span className="text-gray-400">{s.message}</span>}
+                          <span className="text-gray-600 ml-auto flex-shrink-0">{fmtDate(s.ts)}</span>
                         </div>
                       ))}
                     </div>
@@ -764,7 +858,7 @@ export default function BookDetailPage() {
               <label className="block text-sm font-medium text-gray-300 mb-1">LLM Provider</label>
               <select
                 value={editProvider}
-                onChange={(e) => setEditProvider(e.target.value)}
+                onChange={(e) => { setEditProvider(e.target.value); setEditModel(""); fetchLlmModels(e.target.value); }}
                 className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-gray-100 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
                 <option value="anthropic">Anthropic</option>
@@ -776,13 +870,19 @@ export default function BookDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1">LLM Model <span className="text-gray-500 font-normal">(optional)</span></label>
-              <input
-                type="text"
+              <select
                 value={editModel}
                 onChange={(e) => setEditModel(e.target.value)}
-                placeholder="Leave blank for provider default"
-                className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-gray-100 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-              />
+                disabled={llmModelsLoading}
+                className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-gray-100 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50"
+              >
+                <option value="">{llmModelsLoading ? "Loading models…" : "Default (auto)"}</option>
+                {llmModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}{m.description ? ` — ${m.description}` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

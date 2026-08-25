@@ -62,6 +62,8 @@ async function requireKey(provider: LLMProvider): Promise<string> {
 // Provider-specific completion implementations
 // ---------------------------------------------------------------------------
 
+const LLM_CALL_TIMEOUT_MS = 120_000; // 2 minutes per LLM call
+
 async function completeAnthropic(
   userContent: string,
   model: string,
@@ -75,7 +77,7 @@ async function completeAnthropic(
     model,
     max_tokens: maxTokens,
     messages: [{ role: "user", content: userContent }],
-  });
+  }, { signal: AbortSignal.timeout(LLM_CALL_TIMEOUT_MS) });
 
   const first = msg.content[0];
   return first.type === "text" ? first.text : "";
@@ -96,6 +98,7 @@ async function completeGemini(
       contents: [{ parts: [{ text: userContent }] }],
       generationConfig: { maxOutputTokens: maxTokens },
     }),
+    signal: AbortSignal.timeout(LLM_CALL_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -125,6 +128,7 @@ async function completeOpenAICompat(
       max_tokens: maxTokens,
       messages: [{ role: "user", content: userContent }],
     }),
+    signal: AbortSignal.timeout(LLM_CALL_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -157,7 +161,10 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
         msg.includes("RESOURCE_EXHAUSTED") ||
         msg.includes("rate") ||
         msg.includes("overloaded") ||
-        msg.includes("capacity");
+        msg.includes("capacity") ||
+        msg.includes("TimeoutError") ||
+        msg.includes("timed out") ||
+        msg.includes("aborted");
 
       if (!isRetryable || attempt === MAX_RETRIES) {
         throw lastError;
