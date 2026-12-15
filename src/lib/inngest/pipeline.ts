@@ -6,16 +6,15 @@ import { ingestGutenbergBook } from "@/lib/pipeline/gutenberg";
 import { segmentBook, generateCommentary, verifyCommentary, generateAbridgments, annotateTranscriptSpeakers, type LLMConfig, type EpisodeLength, type EpisodeSegment } from "@/lib/pipeline/claude";
 import type { CommentaryVerification } from "@/lib/commentary";
 import {
-  generateEpisodeNarration,
   generateEpisodeAtmosphere,
 } from "@/lib/pipeline/elevenlabs";
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
 import { getSetting } from "@/lib/settings";
 import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
-import type { TTSProvider } from "@/lib/pipeline/tts";
 import { resolveTTSProvider, isTTSProviderConfigured, isAtmosphereEnabled } from "@/lib/pipeline/tts";
 import type { StepLog } from "@/lib/pipeline/types";
 import { resolveEpisodeAudio } from "@/lib/pipeline/audio-finalize";
+import { runEpisodeNarration } from "@/lib/pipeline/narration-run";
 
 // ---------------------------------------------------------------------------
 // Helpers (mirrors runner.ts helpers)
@@ -94,7 +93,7 @@ export const pipelineRun = inngest.createFunction(
     triggers: [{ event: "pipeline/run" }],
     retries: 2,
     // Allow up to 2 hours for a full book
-    timeouts: { finish: "2h" },
+    timeouts: { finish: "14d" },
     onFailure: async ({ event, error }: any) => {
       const { bookId, jobId } = event.data as { bookId: number; jobId: number };
       const message =
@@ -495,51 +494,57 @@ export const pipelineRun = inngest.createFunction(
         const { id: episodeId } = insertedEpisodes[i];
         const seg = segments[i];
 
-        await step.run(`audio-${i + 1}`, async () => {
+        const prep = await step.run(`audio-${i + 1}-prep`, async () => {
           await assertJobNotCancelled(jobId);
           await updateJob(jobId, {
             currentStep: `audio:${i + 1}/${segments.length}`,
             episodesDone: i,
           });
-
-          let narrationUrl: string | null = null;
-          let atmosphereUrl: string | null = null;
-          let audioUrlFull: string | null = null;
-          let durationSeconds: number | null = null;
-          let durationNarrationSecs: number | null = null;
-          let durationCommentarySecs: number | null = null;
-          let ttsProvider: TTSProvider | null = null;
-          let transcriptCues: { startSec: number; text: string }[] | null = null;
-
           const [ep] = await db
             .select({ commentary: episodes.commentary })
             .from(episodes)
             .where(eq(episodes.id, episodeId))
             .limit(1);
-
           const [book] = await db
             .select({ voiceId: books.voiceId })
             .from(books)
             .where(eq(books.id, bookId))
             .limit(1);
+          return { commentary: ep?.commentary || "", voiceId: book?.voiceId ?? undefined };
+        });
 
-          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:narration` });
-          let audioErrorMessage: string | null = null;
-          try {
-            console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${ep?.commentary?.length ?? 0}c)`);
-            const t0 = Date.now();
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await generateEpisodeNarration(
-              seg.transcript,
-              ep?.commentary || "",
-              bookId,
-              episodeId,
-              book?.voiceId ?? undefined
-            ));
-            console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s (provider: ${ttsProvider})`);
-          } catch (err) {
-            console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
-            audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
-          }
+        let narrationUrl: string | null = null;
+        let durationNarrationSecs: number | null = null;
+        let durationCommentarySecs: number | null = null;
+        let ttsProvider: string | null = null;
+        let transcriptCues: { startSec: number; text: string }[] | null = null;
+        let audioErrorMessage: string | null = null;
+
+        // Chunked, resumable narration: one step per chunk, pauses on quota.
+        try {
+          console.log(`[Pipeline] ep${i + 1}: starting narration (transcript=${seg.transcript.length}c, commentary=${prep.commentary.length}c)`);
+          const t0 = Date.now();
+          ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await runEpisodeNarration(step, {
+            prefix: `audio-${i + 1}`,
+            episodeId,
+            bookId,
+            transcript: seg.transcript,
+            commentary: prep.commentary,
+            voiceId: prep.voiceId,
+            label: `audio:${i + 1}/${segments.length}`,
+            progress: (message) => updateJob(jobId, { currentStep: message }),
+            checkCancelled: () => assertJobNotCancelled(jobId),
+          }));
+          console.log(`[Pipeline] ep${i + 1}: narration done in ${((Date.now() - t0) / 1000).toFixed(1)}s (provider: ${ttsProvider})`);
+        } catch (err) {
+          console.error(`[Pipeline] narration:ep${i + 1} error:`, err);
+          audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+
+        await step.run(`audio-${i + 1}-finish`, async () => {
+          let atmosphereUrl: string | null = null;
+          let audioUrlFull: string | null = null;
+          let durationSeconds: number | null = null;
 
           if (atmosphereOn) {
             await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
@@ -636,7 +641,7 @@ export const episodeRetryAudio = inngest.createFunction(
     id: "episode-retry-audio",
     triggers: [{ event: "episode/retry-audio" }],
     retries: 1,
-    timeouts: { finish: "30m" },
+    timeouts: { finish: "14d" },
   },
   async ({ event, step }) => {
     const { episodeId } = event.data as { episodeId: number };
@@ -680,20 +685,22 @@ export const episodeRetryAudio = inngest.createFunction(
     let narrationUrl: string | null = null;
     let durationNarrationSecs: number | null = null;
     let durationCommentarySecs: number | null = null;
-    let ttsProvider: TTSProvider | null = null;
+    let ttsProvider: string | null = null;
     let transcriptCues: { startSec: number; text: string }[] | null = null;
     let retryErrorMessage: string | null = null;
 
     try {
-      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await step.run("generate-narration", async () =>
-        generateEpisodeNarration(
-          transcript,
-          commentary,
-          ep.bookId,
-          episodeId,
-          book?.voiceId ?? undefined
-        )
-      ));
+      ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await runEpisodeNarration(step, {
+        prefix: `retry-${episodeId}`,
+        episodeId,
+        bookId: ep.bookId,
+        transcript,
+        commentary,
+        voiceId: book?.voiceId ?? undefined,
+        label: `retry:${episodeId}`,
+        progress: async () => {},
+        checkCancelled: async () => {},
+      }));
     } catch (err) {
       console.error(`[EpisodeRetry] narration error ep=${episodeId}:`, err);
       retryErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -933,7 +940,7 @@ export const pipelineExtend = inngest.createFunction(
     id: "pipeline-extend",
     triggers: [{ event: "pipeline/extend" }],
     retries: 1,
-    timeouts: { finish: "2h" },
+    timeouts: { finish: "14d" },
     onFailure: async ({ event, error }: any) => {
       const { jobId } = event.data as { jobId: number };
       const message = error instanceof Error ? error.message : String(error ?? "Unknown failure");
@@ -1124,34 +1131,40 @@ export const pipelineExtend = inngest.createFunction(
         const { id: episodeId } = insertedNew[i];
         const seg = newSegments[i];
 
-        await step.run(`extend-audio-${i + 1}`, async () => {
+        const prep = await step.run(`extend-audio-${i + 1}-prep`, async () => {
           await updateJob(jobId, { currentStep: `extend_audio:${i + 1}/${newSegments.length}`, episodesDone: i });
+          const [ep] = await db.select({ commentary: episodes.commentary }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
+          const [book] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
+          return { commentary: ep?.commentary || "", voiceId: book?.voiceId ?? undefined };
+        });
 
-          let narrationUrl: string | null = null;
+        let narrationUrl: string | null = null;
+        let durationNarrationSecs: number | null = null;
+        let durationCommentarySecs: number | null = null;
+        let ttsProvider: string | null = null;
+        let transcriptCues: { startSec: number; text: string }[] | null = null;
+        let audioErrorMessage: string | null = null;
+        try {
+          ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await runEpisodeNarration(step, {
+            prefix: `extend-audio-${i + 1}`,
+            episodeId,
+            bookId,
+            transcript: seg.transcript,
+            commentary: prep.commentary,
+            voiceId: prep.voiceId,
+            label: `extend_audio:${i + 1}/${newSegments.length}`,
+            progress: (message) => updateJob(jobId, { currentStep: message }),
+            checkCancelled: () => assertJobNotCancelled(jobId),
+          }));
+        } catch (err) {
+          console.error(`[Extend] narration:ep${i + 1} error:`, err);
+          audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+
+        await step.run(`extend-audio-${i + 1}-finish`, async () => {
           let atmosphereUrl: string | null = null;
           let audioUrlFull: string | null = null;
           let durationSeconds: number | null = null;
-          let durationNarrationSecs: number | null = null;
-          let durationCommentarySecs: number | null = null;
-          let ttsProvider: TTSProvider | null = null;
-          let transcriptCues: { startSec: number; text: string }[] | null = null;
-
-          const [ep] = await db.select({ commentary: episodes.commentary }).from(episodes).where(eq(episodes.id, episodeId)).limit(1);
-          const [book] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
-
-          let audioErrorMessage: string | null = null;
-          try {
-            ({ narrationUrl, durationNarrationSecs, durationCommentarySecs, ttsProvider, transcriptCues } = await generateEpisodeNarration(
-              seg.transcript,
-              ep?.commentary || "",
-              bookId,
-              episodeId,
-              book?.voiceId ?? undefined,
-            ));
-          } catch (err) {
-            console.error(`[Extend] narration:ep${i + 1} error:`, err);
-            audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
-          }
 
           if (atmosphereOn) {
             try {

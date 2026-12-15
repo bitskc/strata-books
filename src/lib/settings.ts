@@ -142,6 +142,13 @@ export const SETTING_KEYS = [
     isSecret: false,
   },
   {
+    key: "TTS_ON_QUOTA",
+    label: "When a TTS quota is hit",
+    description: '"wait" (default): pause the render and resume automatically when the quota resets (no silent provider substitution). "fallback": switch to the fallback chain immediately.',
+    category: "Audio",
+    isSecret: false,
+  },
+  {
     key: "GEMINI_TTS_MODEL",
     label: "Gemini TTS Model",
     description: "Default: gemini-3.8-flash-lite-tts (cheapest). Use gemini-3.8-flash-tts for more expressive narration. Quotas are per model.",

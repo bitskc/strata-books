@@ -4,8 +4,6 @@
 
 import { uploadAudioBuffer } from "@/lib/storage";
 import { getSetting } from "@/lib/settings";
-import { generateSilenceMp3 } from "@/lib/pipeline/audio";
-import { synthesizeWithFallback, synthesizeWithCuesAndFallback, type TTSProvider } from "@/lib/pipeline/tts";
 
 const BASE_URL = "https://api.elevenlabs.io/v1";
 
@@ -155,48 +153,6 @@ export async function saveAudioFile(
  */
 export function estimateMp3DurationSecs(buffer: Buffer): number {
   return Math.round(buffer.length / 16000);
-}
-
-/**
- * Generate narration + commentary audio for an episode.
- * Each segment is generated separately so we can record individual durations
- * needed for Podcast 2.0 chapter markers and YouTube chapter descriptions.
- * The two buffers are concatenated into a single narration.mp3 file.
- */
-export async function generateEpisodeNarration(
-  transcript: string,
-  commentary: string,
-  bookId: number,
-  episodeId: number,
-  voiceId?: string
-): Promise<{ narrationUrl: string; durationNarrationSecs: number; durationCommentarySecs: number; ttsProvider: TTSProvider; transcriptCues: { startSec: number; text: string }[] }> {
-  console.log(`[TTS] generateEpisodeNarration — book=${bookId} ep=${episodeId} transcript=${transcript.length}c commentary=${commentary.length}c`);
-  // Generate sequentially to stay within provider rate limits
-  // Use synthesizeWithCuesAndFallback for transcript to get per-chunk cues
-  const t0 = Date.now();
-  const transcriptResult = await synthesizeWithCuesAndFallback({ text: transcript, voice: voiceId ?? "adam" });
-  console.log(`[TTS] transcript speech done in ${((Date.now() - t0) / 1000).toFixed(1)}s — ${transcriptResult.buffer.length} bytes (provider: ${transcriptResult.provider}), ${transcriptResult.cues.length} cues`);
-
-  const t1 = Date.now();
-  const commentaryResult = await synthesizeWithFallback({ text: commentary, voice: voiceId ?? "adam" });
-  console.log(`[TTS] commentary speech done in ${((Date.now() - t1) / 1000).toFixed(1)}s — ${commentaryResult.buffer.length} bytes (provider: ${commentaryResult.provider})`);
-
-  // Insert 1.5 seconds of silence between narration and commentary
-  const silenceBuffer = await generateSilenceMp3(1.5);
-
-  const fullBuffer = Buffer.concat([transcriptResult.buffer, silenceBuffer, commentaryResult.buffer]);
-  console.log(`[TTS] uploading narration — ${fullBuffer.length} bytes`);
-  const t2 = Date.now();
-  const narrationUrl = await saveAudioFile(fullBuffer, bookId, episodeId, "narration.mp3");
-  console.log(`[TTS] narration uploaded in ${((Date.now() - t2) / 1000).toFixed(1)}s → ${narrationUrl}`);
-
-  return {
-    narrationUrl,
-    durationNarrationSecs: estimateMp3DurationSecs(transcriptResult.buffer),
-    durationCommentarySecs: estimateMp3DurationSecs(commentaryResult.buffer),
-    ttsProvider: transcriptResult.provider,
-    transcriptCues: transcriptResult.cues,
-  };
 }
 
 /**

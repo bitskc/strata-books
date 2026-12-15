@@ -11,6 +11,7 @@ import {
   uuid,
   unique,
   uniqueIndex,
+  real,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
@@ -418,3 +419,41 @@ export const feedTokens = pgTable(
   })
 );
 
+
+// ---------------------------------------------------------------------------
+// TTS render queue: one row per text chunk of an episode's narration or
+// commentary. Rendering is checkpointed per chunk so a quota pause, crash or
+// retry never re-renders (re-pays for) a chunk that is already done.
+// ---------------------------------------------------------------------------
+
+export const ttsChunks = pgTable(
+  "tts_chunks",
+  {
+    id: serial("id").primaryKey(),
+    episodeId: integer("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 16 }).notNull(), // narration | commentary
+    idx: integer("idx").notNull(),
+    text: text("text").notNull(),
+    /** sha256(voice + "\n" + text): a changed hash means the chunk must re-render. */
+    textHash: varchar("text_hash", { length: 64 }).notNull(),
+    voice: varchar("voice", { length: 60 }).notNull(),
+    status: varchar("status", { length: 16 }).notNull().default("pending"), // pending | done | failed
+    /** The provider that ACTUALLY produced the audio (fallback honesty). */
+    provider: varchar("provider", { length: 20 }),
+    storageKey: text("storage_key"),
+    durationSecs: real("duration_secs"),
+    costCents: real("cost_cents"),
+    /** Incremented BEFORE each synthesis call so a crash can't hide spend. */
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    episodeChunkUnique: unique("tts_chunks_episode_kind_idx").on(t.episodeId, t.kind, t.idx),
+  })
+);
+
+export type TtsChunk = typeof ttsChunks.$inferSelect;
