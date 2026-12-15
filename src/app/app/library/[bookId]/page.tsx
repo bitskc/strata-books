@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { formatTime, formatTimeClock } from "@/lib/format";
 import { AppNav } from "@/components/app/app-nav";
+import { PodcastFeedCard } from "@/components/library/podcast-feed-card";
 import { useSession } from "@/lib/session-context";
 
 interface EpisodeDetail {
@@ -425,6 +426,7 @@ export default function BookDetailPage() {
                   </span>
                 )}
               </div>
+              {detail.tier === "pro" && <PodcastFeedCard bookId={detail.book.id} />}
             </header>
 
             {/* Tab bar */}

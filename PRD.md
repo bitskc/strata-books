@@ -137,7 +137,7 @@ pydub / Supabase-Auth design that was never built; that has been removed.
 | **AI — Narration, Voices, SFX** | ElevenLabs or Microsoft Edge neural voices (free) behind a TTS driver; SFX/atmosphere always ElevenLabs |
 | **Commentary trust** | Full-text grounding + automated verification pass + admin review gate + interpretive disclaimer |
 | **AI — Book Chat** | Grounded Q&A over the processed book text (Pro) |
-| **Podcast distribution** | Self-hosted RSS (Podcast 2.0), gated to free-preview episodes |
+| **Podcast distribution** | Self-hosted RSS (Podcast 2.0). Public feed = free-preview episodes only; Pro subscribers get a private, revocable per-user feed (`?key=`, `feed_tokens`) listing every episode, usable in bassed or any podcast app. Chapters/transcript/audio for Pro episodes require a session or that key. |
 | **Public catalog** | `/api/haven/catalog` — CORS-friendly JSON for the Haven integration |
 | **Video distribution** | YouTube (short-form) |
 | **Payments** | Stripe (webhook-idempotent; entitlement read from the DB, not the JWT) |

@@ -4,7 +4,8 @@
  * Returns a Podcast 2.0 (podcastindex.org) chapters JSON document.
  * Referenced in RSS feed via <podcast:chapters type="application/json+chapters" url="..."/>.
  *
- * Publicly accessible — podcast apps fetch this without authentication.
+ * Public for free-preview episodes; Pro episodes need a session or a private
+ * feed key (`?key=`), since podcast apps cannot send cookies.
  *
  * Spec: https://github.com/Podcastindex-org/podcast-namespace/blob/main/chapters/jsonChapters.md
  */
@@ -13,9 +14,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { episodes, books } from "@shared/schema";
 import { eq } from "drizzle-orm";
+import { getEpisodePosition, isFreePreview } from "@/lib/episode-access";
+import { authorizeEpisode } from "@/lib/episode-auth";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ episodeId: string }> }
 ) {
   const { episodeId } = await params;
@@ -23,6 +26,13 @@ export async function GET(
   if (isNaN(id)) {
     return NextResponse.json({ error: "Invalid episode ID" }, { status: 400 });
   }
+
+  const position = await getEpisodePosition(id);
+  if (!position) {
+    return NextResponse.json({ error: "Episode not found" }, { status: 404 });
+  }
+  const denied = await authorizeEpisode(req, position.episodeIndex);
+  if (denied) return denied;
 
   const [ep] = await db
     .select()
@@ -80,7 +90,9 @@ export async function GET(
     headers: {
       "Content-Type": "application/json+chapters; charset=utf-8",
       // Allow podcast apps and CDNs to cache chapter files
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      "Cache-Control": isFreePreview(position.episodeIndex)
+        ? "public, max-age=3600, stale-while-revalidate=86400"
+        : "private, no-store",
     },
   });
 }

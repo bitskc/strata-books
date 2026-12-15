@@ -10,8 +10,9 @@ import {
   pgEnum,
   uuid,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 export const tierEnum = pgEnum("tier", ["free", "pro"]);
 
@@ -391,4 +392,29 @@ export const waitlist = pgTable("waitlist", {
 });
 
 export type WaitlistEntry = typeof waitlist.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Private podcast feed keys (Pro). One active (non-revoked) key per user.
+// token_hash = sha256(key) for lookup; token_enc = key encrypted at rest so the
+// feed URL can be shown again.
+// ---------------------------------------------------------------------------
+
+export const feedTokens = pgTable(
+  "feed_tokens",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    tokenEnc: text("token_enc").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at"),
+  },
+  (t) => ({
+    activeUserIdx: uniqueIndex("feed_tokens_active_user_idx")
+      .on(t.userId)
+      .where(sql`${t.revokedAt} IS NULL`),
+  })
+);
 

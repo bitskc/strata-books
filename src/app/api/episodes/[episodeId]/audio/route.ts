@@ -2,13 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { episodes } from "../../../../../../shared/schema";
-import { getSession } from "@/lib/auth";
-import { getProfileFromSession } from "@/lib/user-profile";
-import {
-  canAccessEpisode,
-  getEpisodePosition,
-  isFreePreview,
-} from "@/lib/episode-access";
+import { getEpisodePosition } from "@/lib/episode-access";
+import { authorizeEpisode } from "@/lib/episode-auth";
 import {
   getStorage,
   normalizeAudioKey,
@@ -69,21 +64,10 @@ export async function GET(req: NextRequest, props: { params: Promise<{ episodeId
     return NextResponse.json({ error: "Episode not found" }, { status: 404 });
   }
 
-  // Entitlement — free preview is public; otherwise require a Pro DB tier.
-  if (!isFreePreview(position.episodeIndex)) {
-    const session = await getSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const profile = await getProfileFromSession(session);
-    const tier = profile?.tier ?? null;
-    if (!canAccessEpisode(position.episodeIndex, tier)) {
-      return NextResponse.json(
-        { error: "This episode requires Pro", requiresUpgrade: true },
-        { status: 403 }
-      );
-    }
-  }
+  // Entitlement — free preview is public; otherwise require a Pro DB tier via
+  // session cookie or a private feed key.
+  const denied = await authorizeEpisode(req, position.episodeIndex);
+  if (denied) return denied;
 
   // Resolve the stored reference for this variant.
   const [ep] = await db.select().from(episodes).where(eq(episodes.id, episodeId)).limit(1);
