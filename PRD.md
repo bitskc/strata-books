@@ -141,6 +141,7 @@ pydub / Supabase-Auth design that was never built; that has been removed.
 | **Public catalog** | `/api/haven/catalog` — CORS-friendly JSON for the Haven integration |
 | **Video distribution** | YouTube (short-form) |
 | **Payments** | Stripe (webhook-idempotent; entitlement read from the DB, not the JWT) |
+| **Legal** | `/privacy` and `/terms` (public on every host; contact address from `NEXT_PUBLIC_CONTACT_EMAIL`); linked from the landing footer and signup form. Draft text — needs counsel review before launch. |
 | **Deploy** | Portable Next.js — Vercel / Netlify with no adapter; Cloudflare Pages via `@cloudflare/next-on-pages`. CI (typecheck/lint/test) gates every merge. |
 
 ---
