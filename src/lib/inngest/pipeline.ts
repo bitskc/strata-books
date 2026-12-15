@@ -15,6 +15,7 @@ import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
 import type { TTSProvider } from "@/lib/pipeline/tts";
 import { resolveTTSProvider, isTTSProviderConfigured, isAtmosphereEnabled } from "@/lib/pipeline/tts";
 import type { StepLog } from "@/lib/pipeline/types";
+import { resolveEpisodeAudio } from "@/lib/pipeline/audio-finalize";
 
 // ---------------------------------------------------------------------------
 // Helpers (mirrors runner.ts helpers)
@@ -582,6 +583,8 @@ export const pipelineRun = inngest.createFunction(
             if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
+          const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: audioErrorMessage });
+          audioUrlFull = outcome.audioUrlFull;
           if (audioUrlFull) {
             try {
               durationSeconds = await getAudioDuration(audioUrlFull);
@@ -599,9 +602,9 @@ export const pipelineRun = inngest.createFunction(
             durationCommentarySecs,
             ttsProvider,
             transcriptCues,
-            status: audioUrlFull ? "ready" : "audio_error",
-            errorMessage: audioUrlFull ? null : audioErrorMessage,
-            publishedAt: audioUrlFull ? new Date() : null,
+            status: outcome.status,
+            errorMessage: outcome.errorMessage,
+            publishedAt: outcome.publishedAt,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
         });
@@ -730,6 +733,9 @@ export const episodeRetryAudio = inngest.createFunction(
       retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
     }
 
+    const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: retryErrorMessage });
+    audioUrlFull = outcome.audioUrlFull;
+
     let durationSeconds: number | null = null;
     if (audioUrlFull) {
       const fullUrl = audioUrlFull;
@@ -750,9 +756,9 @@ export const episodeRetryAudio = inngest.createFunction(
         durationCommentarySecs,
         ttsProvider,
         transcriptCues,
-        status: audioUrlFull ? "ready" : "audio_error",
-        errorMessage: audioUrlFull ? null : retryErrorMessage,
-        publishedAt: audioUrlFull ? new Date() : null,
+        status: outcome.status,
+        errorMessage: outcome.errorMessage,
+        publishedAt: outcome.publishedAt,
         updatedAt: new Date(),
       }).where(eq(episodes.id, episodeId));
     });
@@ -1169,6 +1175,8 @@ export const pipelineExtend = inngest.createFunction(
             audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
+          const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: audioErrorMessage });
+          audioUrlFull = outcome.audioUrlFull;
           if (audioUrlFull) {
             try {
               durationSeconds = await getAudioDuration(audioUrlFull);
@@ -1184,9 +1192,9 @@ export const pipelineExtend = inngest.createFunction(
             durationCommentarySecs,
             ttsProvider,
             transcriptCues,
-            status: audioUrlFull ? "ready" : "audio_error",
-            errorMessage: audioUrlFull ? null : audioErrorMessage,
-            publishedAt: audioUrlFull ? new Date() : null,
+            status: outcome.status,
+            errorMessage: outcome.errorMessage,
+            publishedAt: outcome.publishedAt,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
         });
