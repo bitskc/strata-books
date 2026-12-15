@@ -111,6 +111,14 @@ export default function AuthForm({ mode, onSuccess }: AuthFormProps) {
           : "Sign In"}
       </button>
 
+      {mode === "signup" && (
+        <p className="text-center text-xs text-stone-deep">
+          By creating an account you agree to our{" "}
+          <Link href="/terms" className="text-amber hover:underline">Terms</Link> and{" "}
+          <Link href="/privacy" className="text-amber hover:underline">Privacy Policy</Link>.
+        </p>
+      )}
+
       <p className="text-center text-sm text-stone-mid">
         {mode === "signup" ? (
           <>
