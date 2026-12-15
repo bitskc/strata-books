@@ -94,7 +94,7 @@ export const SETTING_KEYS = [
   {
     key: "GEMINI_API_KEY",
     label: "Google Gemini API Key",
-    description: "Free tier available — alternative LLM provider",
+    description: "Free tier available — LLM provider, image generation, and Gemini TTS narration",
     category: "LLM Providers",
     isSecret: true,
   },
@@ -116,7 +116,7 @@ export const SETTING_KEYS = [
   {
     key: "ELEVENLABS_API_KEY",
     label: "ElevenLabs API Key",
-    description: "Required for audio narration and sound effects",
+    description: "Required for ElevenLabs narration and for atmosphere sound effects (optional if narrating with Gemini/Edge and atmosphere is off)",
     category: "Audio",
     isSecret: true,
   },
@@ -130,7 +130,28 @@ export const SETTING_KEYS = [
   {
     key: "TTS_PROVIDER",
     label: "TTS Provider",
-    description: 'Which provider to use for narration speech: "elevenlabs" (default, premium) or "edge" (free Microsoft neural voices, falls back to ElevenLabs on failure). SFX/atmosphere always uses ElevenLabs.',
+    description: 'Primary narration provider: "elevenlabs" (default, premium), "gemini" (cheap/free tier, needs GEMINI_API_KEY) or "edge" (free Microsoft neural voices). Atmosphere/SFX is ElevenLabs-only and optional (see ATMOSPHERE_SOURCE).',
+    category: "Audio",
+    isSecret: false,
+  },
+  {
+    key: "TTS_FALLBACK_CHAIN",
+    label: "TTS Fallback Chain",
+    description: 'Comma-separated providers to try if the primary fails, e.g. "edge". Default: gemini → edge; none for other primaries. ElevenLabs is only used as a fallback if you list it here (it is paid).',
+    category: "Audio",
+    isSecret: false,
+  },
+  {
+    key: "GEMINI_TTS_MODEL",
+    label: "Gemini TTS Model",
+    description: "Default: gemini-3.8-flash-lite-tts (cheapest). Use gemini-3.8-flash-tts for more expressive narration. Quotas are per model.",
+    category: "Audio",
+    isSecret: false,
+  },
+  {
+    key: "ATMOSPHERE_SOURCE",
+    label: "Atmosphere Source",
+    description: '"elevenlabs-sfx" (default; needs ELEVENLABS_API_KEY) or "none" (narration-only episodes, no ElevenLabs needed).',
     category: "Audio",
     isSecret: false,
   },

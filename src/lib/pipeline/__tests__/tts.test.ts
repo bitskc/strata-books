@@ -169,7 +169,7 @@ describe("synthesizeWithFallback", () => {
   });
 
   it("falls back to elevenlabs when edge throws", async () => {
-    vi.mocked(getSetting).mockResolvedValue("edge");
+    vi.mocked(getSetting).mockImplementation(async (k) => ({ TTS_PROVIDER: "edge", TTS_FALLBACK_CHAIN: "elevenlabs" } as Record<string, string>)[k]);
     const fakeBuffer = Buffer.from("elevenlabs-audio");
     const edge: TTSDriver = {
       name: "edge",
@@ -256,7 +256,7 @@ describe("synthesizeWithCuesAndFallback", () => {
   });
 
   it("falls back to elevenlabs cues when edge throws", async () => {
-    vi.mocked(getSetting).mockResolvedValue("edge");
+    vi.mocked(getSetting).mockImplementation(async (k) => ({ TTS_PROVIDER: "edge", TTS_FALLBACK_CHAIN: "elevenlabs" } as Record<string, string>)[k]);
     const edge: TTSDriver = {
       name: "edge",
       synthesize: vi.fn(),
@@ -298,5 +298,103 @@ describe("synthesizeWithCuesAndFallback", () => {
     const result = await synthesizeWithCuesAndFallback(req, { edge, elevenlabs });
 
     expect(result.cues).toEqual([{ startSec: 0, text: "short text" }]);
+  });
+});
+
+// ── Gemini provider, fallback chain, gating ──────────────────────────────
+
+import {
+  resolveFallbackChain,
+  isTTSProviderConfigured,
+  isAtmosphereEnabled,
+} from "@/lib/pipeline/tts";
+
+const settings = (s: Record<string, string>) =>
+  vi.mocked(getSetting).mockImplementation(async (k) => s[k]);
+
+const fakeDriver = (name: TTSDriver["name"], impl: () => Promise<Buffer>): TTSDriver => ({
+  name,
+  synthesize: vi.fn(impl),
+  synthesizeWithCues: vi.fn(),
+});
+
+describe("provider resolution: gemini", () => {
+  beforeEach(() => vi.mocked(getSetting).mockReset());
+
+  it("accepts gemini", async () => {
+    settings({ TTS_PROVIDER: "gemini" });
+    expect(await resolveTTSProvider()).toBe("gemini");
+  });
+});
+
+describe("resolveFallbackChain", () => {
+  beforeEach(() => vi.mocked(getSetting).mockReset());
+
+  it("defaults gemini → edge, and nothing for other primaries (no silent paid fallback)", async () => {
+    settings({});
+    expect(await resolveFallbackChain("gemini")).toEqual(["edge"]);
+    expect(await resolveFallbackChain("edge")).toEqual([]);
+    expect(await resolveFallbackChain("elevenlabs")).toEqual([]);
+  });
+
+  it("honours the setting, drops the primary, unknown names and duplicates", async () => {
+    settings({ TTS_FALLBACK_CHAIN: "gemini, edge ,bogus,edge,elevenlabs" });
+    expect(await resolveFallbackChain("gemini")).toEqual(["edge", "elevenlabs"]);
+  });
+
+  it("an explicitly empty setting disables fallback", async () => {
+    settings({ TTS_FALLBACK_CHAIN: "" });
+    expect(await resolveFallbackChain("gemini")).toEqual([]);
+  });
+});
+
+describe("synthesizeWithFallback chain", () => {
+  beforeEach(() => vi.mocked(getSetting).mockReset());
+
+  it("gemini failure falls back to edge and reports edge as the provider", async () => {
+    settings({ TTS_PROVIDER: "gemini" });
+    const gemini = fakeDriver("gemini", () => Promise.reject(new Error("429")));
+    const edge = fakeDriver("edge", () => Promise.resolve(Buffer.from("edge")));
+    const elevenlabs = fakeDriver("elevenlabs", () => Promise.resolve(Buffer.from("paid")));
+    const r = await synthesizeWithFallback({ text: "x", voice: "adam" }, { gemini, edge, elevenlabs });
+    expect(r.provider).toBe("edge");
+    expect(elevenlabs.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("edge primary does NOT silently fall back to ElevenLabs by default", async () => {
+    settings({ TTS_PROVIDER: "edge" });
+    const edge = fakeDriver("edge", () => Promise.reject(new Error("ws failed")));
+    const elevenlabs = fakeDriver("elevenlabs", () => Promise.resolve(Buffer.from("paid")));
+    await expect(synthesizeWithFallback({ text: "x", voice: "adam" }, { edge, elevenlabs })).rejects.toThrow("ws failed");
+    expect(elevenlabs.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("when everything fails, the primary's error is thrown with fallback failures noted", async () => {
+    settings({ TTS_PROVIDER: "gemini" });
+    const gemini = fakeDriver("gemini", () => Promise.reject(new Error("quota")));
+    const edge = fakeDriver("edge", () => Promise.reject(new Error("ws failed")));
+    await expect(synthesizeWithFallback({ text: "x", voice: "adam" }, { gemini, edge })).rejects.toThrow(
+      /quota.*edge: ws failed/
+    );
+  });
+});
+
+describe("audio gating", () => {
+  beforeEach(() => vi.mocked(getSetting).mockReset());
+
+  it("each provider is gated on its own credential; Edge needs none", async () => {
+    settings({ GEMINI_API_KEY: "g" });
+    expect(await isTTSProviderConfigured("gemini")).toBe(true);
+    expect(await isTTSProviderConfigured("elevenlabs")).toBe(false);
+    expect(await isTTSProviderConfigured("edge")).toBe(true);
+  });
+
+  it("atmosphere is off with ATMOSPHERE_SOURCE=none or without an ElevenLabs key", async () => {
+    settings({ ELEVENLABS_API_KEY: "e" });
+    expect(await isAtmosphereEnabled()).toBe(true);
+    settings({ ELEVENLABS_API_KEY: "e", ATMOSPHERE_SOURCE: "none" });
+    expect(await isAtmosphereEnabled()).toBe(false);
+    settings({});
+    expect(await isAtmosphereEnabled()).toBe(false);
   });
 });

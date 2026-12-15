@@ -1,29 +1,36 @@
 /**
  * TTS driver abstraction.
  *
- * Narration/commentary/intro speech can be produced by either ElevenLabs
- * (premium, multi-voice, SFX) or Microsoft Edge "Read Aloud" neural voices
- * (free, unofficial endpoint). The active provider is chosen per deployment
- * via the `TTS_PROVIDER` setting (admin-settable) or env var, defaulting to
- * ElevenLabs. `synthesizeWithFallback` tries the resolved provider and, if it
- * is Edge and throws, retries once with ElevenLabs — the safety net in
- * production since the Edge endpoint is unofficial.
+ * Narration/commentary/intro speech can be produced by Gemini (cheap/free,
+ * quota-paced), ElevenLabs (premium, multi-voice) or Microsoft Edge "Read
+ * Aloud" neural voices (free, unofficial endpoint). The primary provider is
+ * chosen per deployment via the `TTS_PROVIDER` setting (admin-settable) or env
+ * var, defaulting to ElevenLabs.
  *
- * SFX/atmosphere generation is ALWAYS ElevenLabs (Edge cannot do sound effects)
- * and is NOT routed through this abstraction.
+ * Fallback is explicit and never silently paid: `TTS_FALLBACK_CHAIN` (comma
+ * list, e.g. "edge") names what to try if the primary throws. Default is
+ * gemini → edge; edge and elevenlabs have no fallback unless configured. The
+ * provider that actually produced the audio is returned so it can be recorded
+ * (`episodes.tts_provider`) and shown honestly.
+ *
+ * SFX/atmosphere generation is ElevenLabs-only and is NOT routed through this
+ * abstraction; it is optional (see `isAtmosphereEnabled`).
  */
 
 import { getSetting } from "@/lib/settings";
 import { ElevenLabsTTSDriver } from "@/lib/pipeline/tts-elevenlabs";
 import { EdgeTTSDriver } from "@/lib/pipeline/tts-edge";
+import { GeminiTTSDriver } from "@/lib/pipeline/tts-gemini";
 
-export type TTSProvider = "elevenlabs" | "edge";
+export type TTSProvider = "elevenlabs" | "edge" | "gemini";
+
+const PROVIDERS: readonly TTSProvider[] = ["elevenlabs", "edge", "gemini"];
 
 export interface SynthesisRequest {
   text: string;
   /** Strata voice key ("adam" | "rachel" | "bella") or a raw provider voice id. */
   voice: string;
-  /** wpm-ish control; map to ElevenLabs stability/speed or Edge rate="-15%" etc. */
+  /** wpm-ish control; map to ElevenLabs stability/speed, Edge rate, Gemini style. */
   pace?: "sleep" | "normal";
 }
 
@@ -32,57 +39,122 @@ export interface TTSDriver {
   synthesize(req: SynthesisRequest): Promise<Buffer>; // MP3 bytes
   /**
    * Synthesize and return per-chunk cues for interactive transcripts.
-   * Each cue has the chunk text and its estimated duration in seconds.
+   * Each cue has the chunk text and its (estimated or measured) duration.
    */
   synthesizeWithCues(req: SynthesisRequest): Promise<{ buffer: Buffer; cues: { text: string; durationSecs: number }[] }>;
 }
 
-/**
- * Resolve the active TTS provider.
- * Order: DB setting `TTS_PROVIDER` → `process.env.TTS_PROVIDER` → `"elevenlabs"`.
- */
-export async function resolveTTSProvider(): Promise<TTSProvider> {
-  const raw = (await getSetting("TTS_PROVIDER")) || process.env.TTS_PROVIDER || "elevenlabs";
-  return raw === "edge" ? "edge" : "elevenlabs";
+export type TTSDrivers = Partial<Record<TTSProvider, TTSDriver>>;
+
+function isProvider(v: string | undefined): v is TTSProvider {
+  return !!v && (PROVIDERS as readonly string[]).includes(v);
 }
 
 /**
- * Instantiate the driver for a given provider.
+ * Resolve the primary TTS provider.
+ * Order: DB setting `TTS_PROVIDER` → `process.env.TTS_PROVIDER` → `"elevenlabs"`.
  */
-export async function getTTS(provider?: TTSProvider): Promise<TTSDriver> {
-  const p = provider ?? (await resolveTTSProvider());
-  if (p === "edge") return new EdgeTTSDriver();
+export async function resolveTTSProvider(): Promise<TTSProvider> {
+  const raw = (await getSetting("TTS_PROVIDER")) || process.env.TTS_PROVIDER;
+  return isProvider(raw) ? raw : "elevenlabs";
+}
+
+/**
+ * Providers to try, in order, after the primary fails. `TTS_FALLBACK_CHAIN`
+ * ("edge", "gemini,edge", …) overrides; the primary and unknown names are
+ * dropped. Default: gemini → [edge]; others → none (no silent paid fallback).
+ */
+export async function resolveFallbackChain(primary: TTSProvider): Promise<TTSProvider[]> {
+  const raw = await getSetting("TTS_FALLBACK_CHAIN");
+  if (raw === undefined) return primary === "gemini" ? ["edge"] : [];
+  const seen = new Set<TTSProvider>([primary]);
+  const chain: TTSProvider[] = [];
+  for (const part of raw.split(",")) {
+    const p = part.trim();
+    if (isProvider(p) && !seen.has(p)) {
+      seen.add(p);
+      chain.push(p);
+    }
+  }
+  return chain;
+}
+
+/** Does this provider have what it needs to run (credentials)? Edge needs none. */
+export async function isTTSProviderConfigured(provider: TTSProvider): Promise<boolean> {
+  if (provider === "edge") return true;
+  const key = provider === "gemini" ? "GEMINI_API_KEY" : "ELEVENLABS_API_KEY";
+  return !!(await getSetting(key));
+}
+
+/**
+ * Whether ambient atmosphere should be generated. It needs ElevenLabs SFX, so
+ * it is on only when `ATMOSPHERE_SOURCE` is not "none" AND an ElevenLabs key is
+ * set. Otherwise episodes are narration-only and still publish as ready.
+ */
+export async function isAtmosphereEnabled(): Promise<boolean> {
+  const source = ((await getSetting("ATMOSPHERE_SOURCE")) || "elevenlabs-sfx").trim();
+  if (source === "none") return false;
+  return !!(await getSetting("ELEVENLABS_API_KEY"));
+}
+
+function makeDriver(provider: TTSProvider): TTSDriver {
+  if (provider === "edge") return new EdgeTTSDriver();
+  if (provider === "gemini") return new GeminiTTSDriver();
   return new ElevenLabsTTSDriver();
 }
 
 /**
- * Synthesize speech via the resolved provider, with automatic fallback to
- * ElevenLabs if Edge fails. Returns the buffer and which provider actually
- * produced the audio.
+ * Instantiate the driver for a given provider (default: the resolved primary).
+ */
+export async function getTTS(provider?: TTSProvider): Promise<TTSDriver> {
+  return makeDriver(provider ?? (await resolveTTSProvider()));
+}
+
+/**
+ * Run `call` on the primary provider, then on each fallback in order. Returns
+ * the first success and which provider produced it; throws the primary's error
+ * (annotated with the fallback failures) if all fail.
+ */
+async function runChain<T>(
+  drivers: TTSDrivers | undefined,
+  call: (driver: TTSDriver) => Promise<T>
+): Promise<{ result: T; provider: TTSProvider }> {
+  const primary = await resolveTTSProvider();
+  const order = [primary, ...(await resolveFallbackChain(primary))];
+
+  let primaryError: unknown;
+  const fallbackFailures: string[] = [];
+  for (const provider of order) {
+    const driver = drivers?.[provider] ?? makeDriver(provider);
+    try {
+      return { result: await call(driver), provider };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (provider === primary) {
+        primaryError = err;
+        console.error(`[TTS] ${provider} synthesis failed${order.length > 1 ? ", trying fallback" : ""}:`, msg);
+      } else {
+        fallbackFailures.push(`${provider}: ${msg}`);
+        console.error(`[TTS] fallback ${provider} failed:`, msg);
+      }
+    }
+  }
+  if (fallbackFailures.length && primaryError instanceof Error) {
+    primaryError.message += ` (fallbacks failed — ${fallbackFailures.join("; ")})`;
+  }
+  throw primaryError;
+}
+
+/**
+ * Synthesize speech via the resolved provider and fallback chain. Returns the
+ * buffer and which provider actually produced the audio.
  */
 export async function synthesizeWithFallback(
   req: SynthesisRequest,
-  drivers?: { edge: TTSDriver; elevenlabs: TTSDriver }
+  drivers?: TTSDrivers
 ): Promise<{ buffer: Buffer; provider: TTSProvider }> {
-  const provider = await resolveTTSProvider();
-
-  // Test-only injection of mock drivers
-  const edge = drivers?.edge ?? new EdgeTTSDriver();
-  const elevenlabs = drivers?.elevenlabs ?? new ElevenLabsTTSDriver();
-
-  const primary = provider === "edge" ? edge : elevenlabs;
-
-  try {
-    const buffer = await primary.synthesize(req);
-    return { buffer, provider };
-  } catch (err) {
-    if (provider === "edge") {
-      console.error("[TTS] Edge synthesis failed, falling back to ElevenLabs:", err instanceof Error ? err.message : err);
-      const buffer = await elevenlabs.synthesize(req);
-      return { buffer, provider: "elevenlabs" };
-    }
-    throw err;
-  }
+  const { result, provider } = await runChain(drivers, (d) => d.synthesize(req));
+  return { buffer: result, provider };
 }
 
 /**
@@ -91,35 +163,15 @@ export async function synthesizeWithFallback(
  */
 export async function synthesizeWithCuesAndFallback(
   req: SynthesisRequest,
-  drivers?: { edge: TTSDriver; elevenlabs: TTSDriver }
+  drivers?: TTSDrivers
 ): Promise<{ buffer: Buffer; provider: TTSProvider; cues: { startSec: number; text: string }[] }> {
-  const provider = await resolveTTSProvider();
-  const edge = drivers?.edge ?? new EdgeTTSDriver();
-  const elevenlabs = drivers?.elevenlabs ?? new ElevenLabsTTSDriver();
-  const primary = provider === "edge" ? edge : elevenlabs;
-
-  try {
-    const { buffer, cues: chunkCues } = await primary.synthesizeWithCues(req);
-    // Build cumulative start offsets
-    let acc = 0;
-    const cues = chunkCues.map((c) => {
-      const cue = { startSec: Math.round(acc), text: c.text };
-      acc += c.durationSecs;
-      return cue;
-    });
-    return { buffer, provider, cues };
-  } catch (err) {
-    if (provider === "edge") {
-      console.error("[TTS] Edge synthesis (with cues) failed, falling back to ElevenLabs:", err instanceof Error ? err.message : err);
-      const { buffer, cues: chunkCues } = await elevenlabs.synthesizeWithCues(req);
-      let acc = 0;
-      const cues = chunkCues.map((c) => {
-        const cue = { startSec: Math.round(acc), text: c.text };
-        acc += c.durationSecs;
-        return cue;
-      });
-      return { buffer, provider: "elevenlabs", cues };
-    }
-    throw err;
-  }
+  const { result, provider } = await runChain(drivers, (d) => d.synthesizeWithCues(req));
+  // Build cumulative start offsets
+  let acc = 0;
+  const cues = result.cues.map((c) => {
+    const cue = { startSec: Math.round(acc), text: c.text };
+    acc += c.durationSecs;
+    return cue;
+  });
+  return { buffer: result.buffer, provider, cues };
 }

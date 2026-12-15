@@ -13,7 +13,9 @@ import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
 import { getSetting } from "@/lib/settings";
 import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
 import type { TTSProvider } from "@/lib/pipeline/tts";
+import { resolveTTSProvider, isTTSProviderConfigured, isAtmosphereEnabled } from "@/lib/pipeline/tts";
 import type { StepLog } from "@/lib/pipeline/types";
+import { resolveEpisodeAudio } from "@/lib/pipeline/audio-finalize";
 
 // ---------------------------------------------------------------------------
 // Helpers (mirrors runner.ts helpers)
@@ -474,12 +476,18 @@ export const pipelineRun = inngest.createFunction(
       stepsLog = log(stepsLog, "audio", "skip", "Text-only mode — audio generation skipped");
       await updateJob(jobId, { stepsLog });
     } else {
-      const elevenLabsKey = await step.run("check-elevenlabs-key", async () => {
-        return !!(await getSetting("ELEVENLABS_API_KEY"));
+      const audioConfig = await step.run("check-audio-config", async () => {
+        const provider = await resolveTTSProvider();
+        return {
+          provider,
+          ready: await isTTSProviderConfigured(provider),
+          atmosphere: await isAtmosphereEnabled(),
+        };
       });
+      const atmosphereOn = audioConfig.atmosphere;
 
-      if (!elevenLabsKey) {
-        stepsLog = log(stepsLog, "audio", "skip", "ELEVENLABS_API_KEY not set");
+      if (!audioConfig.ready) {
+        stepsLog = log(stepsLog, "audio", "skip", `${audioConfig.provider} TTS not configured (missing API key)`);
         await updateJob(jobId, { stepsLog });
       } else {
       for (let i = 0; i < insertedEpisodes.length; i++) {
@@ -533,22 +541,28 @@ export const pipelineRun = inngest.createFunction(
             audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
-          await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
-          try {
-            console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
-            const t0 = Date.now();
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(
-              seg.atmospherePrompt,
-              bookId,
-              episodeId
-            ));
-            console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-          } catch (err) {
-            console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (atmosphereOn) {
+            await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:atmosphere` });
+            try {
+              console.log(`[Pipeline] ep${i + 1}: starting atmosphere`);
+              const t0 = Date.now();
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(
+                seg.atmospherePrompt,
+                bookId,
+                episodeId
+              ));
+              console.log(`[Pipeline] ep${i + 1}: atmosphere done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+            } catch (err) {
+              console.error(`[Pipeline] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
           }
 
-          if (narrationUrl && atmosphereUrl) {
+          if (narrationUrl && !atmosphereOn) {
+            // Narration-only: atmosphere is off by configuration, so the
+            // narration IS the full episode and is publishable.
+            audioUrlFull = narrationUrl;
+          } else if (narrationUrl && atmosphereUrl) {
             await updateJob(jobId, { currentStep: `audio:${i + 1}/${segments.length}:mix` });
             try {
               console.log(`[Pipeline] ep${i + 1}: starting mix`);
@@ -569,6 +583,8 @@ export const pipelineRun = inngest.createFunction(
             if (!audioErrorMessage) audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
+          const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: audioErrorMessage });
+          audioUrlFull = outcome.audioUrlFull;
           if (audioUrlFull) {
             try {
               durationSeconds = await getAudioDuration(audioUrlFull);
@@ -586,14 +602,14 @@ export const pipelineRun = inngest.createFunction(
             durationCommentarySecs,
             ttsProvider,
             transcriptCues,
-            status: audioUrlFull ? "ready" : "audio_error",
-            errorMessage: audioUrlFull ? null : audioErrorMessage,
-            publishedAt: audioUrlFull ? new Date() : null,
+            status: outcome.status,
+            errorMessage: outcome.errorMessage,
+            publishedAt: outcome.publishedAt,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
         });
       }
-    } // end: elevenLabsKey
+    } // end: audioConfig.ready
     } // end: !textOnly
 
     // ── Mark done ─────────────────────────────────────────────────────
@@ -684,8 +700,9 @@ export const episodeRetryAudio = inngest.createFunction(
     }
 
     let atmosphereUrl: string | null = null;
+    const atmosphereOn = await step.run("check-atmosphere", async () => isAtmosphereEnabled());
 
-    if (ep.atmospherePrompt) {
+    if (atmosphereOn && ep.atmospherePrompt) {
       const atmospherePrompt = ep.atmospherePrompt;
       try {
         ({ atmosphereUrl } = await step.run("generate-atmosphere", async () =>
@@ -710,11 +727,14 @@ export const episodeRetryAudio = inngest.createFunction(
         console.error(`[EpisodeRetry] mix error ep=${episodeId}:`, err);
         retryErrorMessage = `Mix failed: ${err instanceof Error ? err.message : String(err)}`;
       }
-    } else if (narrationUrl && !ep.atmospherePrompt) {
+    } else if (narrationUrl && (!atmosphereOn || !ep.atmospherePrompt)) {
       audioUrlFull = narrationUrl;
     } else if (!retryErrorMessage) {
       retryErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
     }
+
+    const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: retryErrorMessage });
+    audioUrlFull = outcome.audioUrlFull;
 
     let durationSeconds: number | null = null;
     if (audioUrlFull) {
@@ -736,9 +756,9 @@ export const episodeRetryAudio = inngest.createFunction(
         durationCommentarySecs,
         ttsProvider,
         transcriptCues,
-        status: audioUrlFull ? "ready" : "audio_error",
-        errorMessage: audioUrlFull ? null : retryErrorMessage,
-        publishedAt: audioUrlFull ? new Date() : null,
+        status: outcome.status,
+        errorMessage: outcome.errorMessage,
+        publishedAt: outcome.publishedAt,
         updatedAt: new Date(),
       }).where(eq(episodes.id, episodeId));
     });
@@ -1090,11 +1110,16 @@ export const pipelineExtend = inngest.createFunction(
     await updateBook(bookId, { processingStage: "audio_generation" });
 
     // ── Step 6: Audio for new episodes ────────────────────────────────
-    const elevenLabsKey = await step.run("extend-check-elevenlabs-key", async () => {
-      return !!(await getSetting("ELEVENLABS_API_KEY"));
+    const extendAudio = await step.run("extend-check-audio-config", async () => {
+      const provider = await resolveTTSProvider();
+      return {
+        ready: await isTTSProviderConfigured(provider),
+        atmosphere: await isAtmosphereEnabled(),
+      };
     });
+    const atmosphereOn = extendAudio.atmosphere;
 
-    if (elevenLabsKey) {
+    if (extendAudio.ready) {
       for (let i = 0; i < insertedNew.length; i++) {
         const { id: episodeId } = insertedNew[i];
         const seg = newSegments[i];
@@ -1128,14 +1153,18 @@ export const pipelineExtend = inngest.createFunction(
             audioErrorMessage = `Narration failed: ${err instanceof Error ? err.message : String(err)}`;
           }
 
-          try {
-            ({ atmosphereUrl } = await generateEpisodeAtmosphere(seg.atmospherePrompt, bookId, episodeId));
-          } catch (err) {
-            console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
-            if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+          if (atmosphereOn) {
+            try {
+              ({ atmosphereUrl } = await generateEpisodeAtmosphere(seg.atmospherePrompt, bookId, episodeId));
+            } catch (err) {
+              console.error(`[Extend] atmosphere:ep${i + 1} error:`, err);
+              if (!audioErrorMessage) audioErrorMessage = `Atmosphere failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
           }
 
-          if (narrationUrl && atmosphereUrl) {
+          if (narrationUrl && !atmosphereOn) {
+            audioUrlFull = narrationUrl;
+          } else if (narrationUrl && atmosphereUrl) {
             try {
               audioUrlFull = await mixEpisodeAudio(narrationUrl, atmosphereUrl, bookId, episodeId);
             } catch (err) {
@@ -1146,6 +1175,8 @@ export const pipelineExtend = inngest.createFunction(
             audioErrorMessage = `Mix skipped — missing narration${!narrationUrl ? "" : " or atmosphere"}.`;
           }
 
+          const outcome = resolveEpisodeAudio({ narrationUrl, mixedUrl: audioUrlFull, errorMessage: audioErrorMessage });
+          audioUrlFull = outcome.audioUrlFull;
           if (audioUrlFull) {
             try {
               durationSeconds = await getAudioDuration(audioUrlFull);
@@ -1161,9 +1192,9 @@ export const pipelineExtend = inngest.createFunction(
             durationCommentarySecs,
             ttsProvider,
             transcriptCues,
-            status: audioUrlFull ? "ready" : "audio_error",
-            errorMessage: audioUrlFull ? null : audioErrorMessage,
-            publishedAt: audioUrlFull ? new Date() : null,
+            status: outcome.status,
+            errorMessage: outcome.errorMessage,
+            publishedAt: outcome.publishedAt,
             updatedAt: new Date(),
           }).where(eq(episodes.id, episodeId));
         });
