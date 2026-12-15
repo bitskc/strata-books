@@ -8,7 +8,7 @@ the authoritative, continuously-updated work order lives in
 
 ## Stack
 
-- **Next.js 14 (App Router) + TypeScript**, Tailwind with the Stratum design
+- **Next.js 15 (App Router, React 19) + TypeScript**, Tailwind with the Stratum design
   tokens (no raw hex classes; one stroke-icon set in `src/components/icons.tsx`;
   no emoji). Fonts are self-hosted (`next/font/local`) — Google Fonts is blocked.
 - **Drizzle ORM** over node-postgres; schema in `shared/schema.ts` (import as

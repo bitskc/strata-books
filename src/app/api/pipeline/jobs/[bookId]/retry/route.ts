@@ -5,10 +5,8 @@ import { requireAdmin } from "@/lib/api-auth";
 import { inngest } from "@/lib/inngest/client";
 import { eq, and, ne, desc } from "drizzle-orm";
 
-export async function POST(
-  _req: NextRequest,
-  { params }: { params: { bookId: string } }
-) {
+export async function POST(_req: NextRequest, props: { params: Promise<{ bookId: string }> }) {
+  const params = await props.params;
   const { response } = await requireAdmin();
   if (response) return response;
 

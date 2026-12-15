@@ -5,10 +5,8 @@ import { requirePro } from "@/lib/api-auth";
 import { getProfileIdFromSession } from "@/lib/user-profile";
 import { notes } from "../../../../../shared/schema";
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { session, response } = await requirePro("Notes require Pro");
   if (response) return response;
 
@@ -47,10 +45,8 @@ export async function PATCH(
   return NextResponse.json({ success: true });
 }
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { session, response } = await requirePro("Notes require Pro");
   if (response) return response;
 

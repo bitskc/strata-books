@@ -38,7 +38,7 @@ Strata builds that. Each episode is a chapter with AI commentary woven in, ambie
 
 ## How it's built
 
-- **Next.js 14 (App Router) + TypeScript + Tailwind** — full-stack
+- **Next.js 15 (App Router, React 19) + TypeScript + Tailwind** — full-stack
 - **PostgreSQL via Drizzle ORM** — `shared/schema.ts` is the source of truth
 - **Inngest** — orchestrates the per-episode pipeline (segment → commentary → verify → abridge → narrate → mix) with pause/resume/retry
 - **FFmpeg** — audio assembly, segment stitching, atmosphere mixing

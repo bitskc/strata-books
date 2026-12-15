@@ -4,10 +4,8 @@ import { books, pipelineJobs, episodes } from "../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { eq, desc, asc, sql } from "drizzle-orm";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { bookId: string } }
-) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ bookId: string }> }) {
+  const params = await props.params;
   const { session, response } = await requireAdmin();
   if (response) return response;
 

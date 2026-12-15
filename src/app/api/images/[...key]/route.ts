@@ -8,10 +8,8 @@ import { getStorage } from "@/lib/storage/index";
  * images are not paywalled. Supports content-type detection from the key
  * extension and long-lived Cache-Control headers.
  */
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { key: string[] } }
-) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ key: string[] }> }) {
+  const params = await props.params;
   const key = params.key.join("/");
 
   // Only the images/ namespace is public. Without this check, any storage key
