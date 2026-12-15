@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { episodes, books } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import { getEpisodePosition } from "@/lib/episode-access";
+import { getEpisodePosition, isFreePreview } from "@/lib/episode-access";
 import { authorizeEpisode } from "@/lib/episode-auth";
 
 export async function GET(
@@ -90,7 +90,9 @@ export async function GET(
     headers: {
       "Content-Type": "application/json+chapters; charset=utf-8",
       // Allow podcast apps and CDNs to cache chapter files
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      "Cache-Control": isFreePreview(position.episodeIndex)
+        ? "public, max-age=3600, stale-while-revalidate=86400"
+        : "private, no-store",
     },
   });
 }

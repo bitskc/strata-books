@@ -106,3 +106,17 @@ export function parseVerification(raw: string): CommentaryVerification {
     return conservative;
   }
 }
+
+/**
+ * Short, trust-gated commentary excerpt for surfaces like RSS show notes.
+ * Returns null unless the commentary is human-approved.
+ */
+export function commentaryExcerpt(
+  status: string | null | undefined,
+  commentary: string | null | undefined,
+  max = 300
+): string | null {
+  if (!shouldServeCommentary(status, commentary)) return null;
+  const text = (commentary as string).trim();
+  return text.length > max ? text.slice(0, max) + "…" : text;
+}

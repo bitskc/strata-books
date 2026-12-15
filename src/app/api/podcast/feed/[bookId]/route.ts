@@ -18,6 +18,7 @@ import { books, episodes } from "@shared/schema";
 import { eq, asc } from "drizzle-orm";
 import { getSetting } from "@/lib/settings";
 import { FREE_PREVIEW_COUNT } from "@/lib/episode-access";
+import { commentaryExcerpt } from "@/lib/commentary";
 import { feedKeyFrom, resolveFeedKey, withFeedKey } from "@/lib/feed-token";
 
 // Escape XML special characters
@@ -88,6 +89,7 @@ export async function GET(
         status: episodes.status,
         publishedAt: episodes.publishedAt,
         commentary: episodes.commentary,
+        commentaryStatus: episodes.commentaryStatus,
         durationSeconds: episodes.durationSeconds,
         imageUrl: episodes.imageUrl,
         audioUrlFull: episodes.audioUrlFull,
@@ -159,9 +161,9 @@ export async function GET(
     const chaptersUrl = withFeedKey(`${base}/api/podcast/chapters/${ep.id}`, urlKey);
     const transcriptUrl = withFeedKey(`${base}/api/podcast/transcript/${ep.id}`, urlKey);
     const epPubDate = ep.publishedAt ? rfc2822(ep.publishedAt) : pubDate;
-    const summary = ep.commentary
-      ? ep.commentary.slice(0, 300) + (ep.commentary.length > 300 ? "…" : "")
-      : `Episode ${ep.episodeNumber} of ${book.title}`;
+    const summary =
+      commentaryExcerpt(ep.commentaryStatus, ep.commentary) ??
+      `Episode ${ep.episodeNumber} of ${book.title}`;
 
     const audioTag = audioUrl
       ? `<enclosure url="${xmlEscape(audioUrl)}" length="0" type="audio/mpeg" />`
