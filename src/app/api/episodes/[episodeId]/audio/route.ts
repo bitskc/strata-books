@@ -51,10 +51,8 @@ function parseRange(header: string | null): { start: number; end?: number } | nu
  * require an authenticated Pro session (tier read from the DB, not the JWT).
  * Supabase → 302 to a short-lived signed URL; local → proxied bytes (Range).
  */
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { episodeId: string } }
-) {
+export async function GET(req: NextRequest, props: { params: Promise<{ episodeId: string }> }) {
+  const params = await props.params;
   const episodeId = Number(params.episodeId);
   if (!Number.isInteger(episodeId) || episodeId <= 0) {
     return NextResponse.json({ error: "Invalid episodeId" }, { status: 400 });

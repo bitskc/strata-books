@@ -127,7 +127,7 @@ pydub / Supabase-Auth design that was never built; that has been removed.
 
 | Layer | Stack |
 |---|---|
-| **App** | Next.js 14 (App Router), TypeScript, Tailwind CSS, Web Audio API |
+| **App** | Next.js 15 (App Router, React 19), TypeScript, Tailwind CSS, Web Audio API |
 | **Auth** | Custom JWT (`jose`) + `bcrypt`. One `getProfileFromSession()` path keyed on `users.id`. No third-party auth provider. |
 | **Database** | PostgreSQL via Drizzle ORM (`pg` pool). `shared/schema.ts` is the source of truth; Supabase Postgres in production. |
 | **Audio storage** | Storage-agnostic driver (`src/lib/storage/`): Supabase Storage or Cloudflare R2 in prod (private bucket + signed URLs), local disk in dev. Served only through a tier-checked stream endpoint. |

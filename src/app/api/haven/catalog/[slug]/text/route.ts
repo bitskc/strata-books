@@ -19,10 +19,8 @@ export const dynamic = "force-dynamic";
  * (paragraph-level sync is a future addition). Only the transcript (public-
  * domain book text) is exposed here — never commentary.
  */
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const now = new Date();
 
   const [book] = await db

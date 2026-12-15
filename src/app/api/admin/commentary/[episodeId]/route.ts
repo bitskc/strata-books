@@ -16,10 +16,8 @@ interface ReviewBody {
  * Approve or reject an episode's commentary (optionally saving an edit).
  * Only "approved" commentary is ever served to users.
  */
-export async function POST(
-  req: NextRequest,
-  { params }: { params: { episodeId: string } }
-) {
+export async function POST(req: NextRequest, props: { params: Promise<{ episodeId: string }> }) {
+  const params = await props.params;
   const { response } = await requireAdmin();
   if (response) return response;
 

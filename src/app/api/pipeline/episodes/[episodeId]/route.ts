@@ -4,10 +4,8 @@ import { episodes } from "../../../../../../shared/schema";
 import { requireAdmin } from "@/lib/api-auth";
 import { eq } from "drizzle-orm";
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: { episodeId: string } }
-) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ episodeId: string }> }) {
+  const params = await props.params;
   const { response } = await requireAdmin();
   if (response) return response;
 

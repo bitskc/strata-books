@@ -9,10 +9,8 @@ import { eq } from "drizzle-orm";
  * Permanently removes a book and all associated data (episodes, jobs, progress, notes, etc.).
  * This allows re-triggering the pipeline for the same Gutenberg ID.
  */
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: { bookId: string } }
-) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ bookId: string }> }) {
+  const params = await props.params;
   const { response } = await requireAdmin();
   if (response) return response;
 

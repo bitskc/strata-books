@@ -16,10 +16,8 @@ export const dynamic = "force-dynamic";
  * GET /api/haven/catalog/[slug]
  * One book with its published episodes (audio URLs + chapter ids).
  */
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function GET(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const origin = req.nextUrl.origin;
   const now = new Date();
 

@@ -5,10 +5,8 @@ import { requirePro } from "@/lib/api-auth";
 import { getProfileIdFromSession } from "@/lib/user-profile";
 import { highlights } from "../../../../../shared/schema";
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { session, response } = await requirePro("Highlights require Pro");
   if (response) return response;
 

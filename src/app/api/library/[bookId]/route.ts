@@ -7,10 +7,8 @@ import { parseMostQuotedPassages } from "@/lib/quotes";
 import { getProfileFromSession } from "@/lib/user-profile";
 import { canAccessEpisode } from "@/lib/episode-access";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { bookId: string } }
-) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ bookId: string }> }) {
+  const params = await props.params;
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

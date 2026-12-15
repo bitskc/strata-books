@@ -6,10 +6,8 @@ import { eq, and, or, desc } from "drizzle-orm";
 
 const VALID_PROVIDERS = new Set(["anthropic", "gemini", "groq", "openrouter"]);
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: { bookId: string } }
-) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ bookId: string }> }) {
+  const params = await props.params;
   const { response } = await requireAdmin();
   if (response) return response;
 
