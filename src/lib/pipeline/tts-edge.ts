@@ -11,6 +11,7 @@
 
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import type { SynthesisRequest, TTSDriver, TTSProvider } from "@/lib/pipeline/tts";
+import { chunkText } from "@/lib/pipeline/chunk";
 
 /** Strata voice key → Edge neural voice name. */
 export const EDGE_VOICE_MAP: Record<string, string> = {
@@ -38,29 +39,7 @@ export function resolveEdgeVoice(voice: string): string {
  * Never breaks mid-word. Round-trips the full text when joined with spaces.
  */
 export function chunkTextForEdge(text: string): string[] {
-  if (text.length <= EDGE_MAX_CHARS) return [text];
-
-  const chunks: string[] = [];
-  let remaining = text;
-
-  while (remaining.length > EDGE_MAX_CHARS) {
-    let cutAt = EDGE_MAX_CHARS;
-    // Find the last sentence-end punctuation within the limit
-    const slice = remaining.slice(0, EDGE_MAX_CHARS);
-    const sentenceEnd = slice.search(/[.!?][^.!?]*$/);
-    if (sentenceEnd > 0) {
-      cutAt = sentenceEnd + 1; // include the punctuation
-    } else {
-      // No sentence boundary — fall back to the last space before the limit
-      const lastSpace = slice.lastIndexOf(" ");
-      if (lastSpace > 0) cutAt = lastSpace;
-    }
-    chunks.push(remaining.slice(0, cutAt).trim());
-    remaining = remaining.slice(cutAt).trim();
-  }
-
-  if (remaining.length > 0) chunks.push(remaining);
-  return chunks;
+  return chunkText(text, EDGE_MAX_CHARS);
 }
 
 /**
