@@ -17,10 +17,9 @@
  * duration estimate) keeps working. WAVs are never concatenated.
  */
 
-import { spawn } from "child_process";
 import { setTimeout as delay } from "timers/promises";
 import { getSetting } from "@/lib/settings";
-import { ffmpegBinaryPath } from "@/lib/pipeline/ffmpeg-paths";
+import { transcodeToMp3 } from "@/lib/pipeline/ffmpeg-encode";
 import { chunkText } from "@/lib/pipeline/chunk";
 import type { SynthesisRequest, TTSDriver, TTSProvider } from "@/lib/pipeline/tts";
 
@@ -147,26 +146,7 @@ export function encodeMp3(audio: DecodedAudio): Promise<Buffer> {
     audio.kind === "wav"
       ? ["-f", "wav"]
       : ["-f", "s16le", "-ar", String(audio.rate), "-ac", String(audio.channels)];
-  return new Promise((resolve, reject) => {
-    const proc = spawn(
-      ffmpegBinaryPath,
-      ["-hide_banner", "-loglevel", "error", ...input, "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "128k", "-ac", "1", "-f", "mp3", "pipe:1"],
-      { stdio: ["pipe", "pipe", "pipe"] }
-    );
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    proc.stdout.on("data", (d: Buffer) => out.push(d));
-    proc.stderr.on("data", (d: Buffer) => err.push(d));
-    proc.on("error", reject);
-    proc.on("close", (code) => {
-      if (code === 0 && out.length) return resolve(Buffer.concat(out));
-      reject(new Error(`ffmpeg PCM→MP3 failed (exit ${code}): ${Buffer.concat(err).toString().slice(-300)}`));
-    });
-    proc.stdin.on("error", () => {
-      /* ffmpeg exited early; the close handler reports it */
-    });
-    proc.stdin.end(audio.bytes);
-  });
+  return transcodeToMp3(audio.bytes, input);
 }
 
 /** Google's `error.message`, with the key scrubbed and the length capped. */

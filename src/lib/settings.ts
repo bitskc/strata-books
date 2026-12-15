@@ -130,14 +130,14 @@ export const SETTING_KEYS = [
   {
     key: "TTS_PROVIDER",
     label: "TTS Provider",
-    description: 'Primary narration provider: "elevenlabs" (default, premium), "gemini" (cheap/free tier, needs GEMINI_API_KEY) or "edge" (free Microsoft neural voices). Atmosphere/SFX is ElevenLabs-only and optional (see ATMOSPHERE_SOURCE).',
+    description: 'Primary narration provider: "elevenlabs" (default, premium), "gemini" (cheap/free tier, needs GEMINI_API_KEY) "kokoro" (self-hosted, free, unlimited) or "edge" (free Microsoft neural voices). Atmosphere/SFX is ElevenLabs-only and optional (see ATMOSPHERE_SOURCE).',
     category: "Audio",
     isSecret: false,
   },
   {
     key: "TTS_FALLBACK_CHAIN",
     label: "TTS Fallback Chain",
-    description: 'Comma-separated providers to try if the primary fails, e.g. "edge". Default: gemini → edge; none for other primaries. ElevenLabs is only used as a fallback if you list it here (it is paid).',
+    description: 'Comma-separated providers to try if the primary fails, e.g. "edge". Default: gemini → kokoro (if configured) → edge; none for other primaries. ElevenLabs is only used as a fallback if you list it here (it is paid).',
     category: "Audio",
     isSecret: false,
   },
@@ -147,6 +147,20 @@ export const SETTING_KEYS = [
     description: "Default: gemini-3.8-flash-lite-tts (cheapest). Use gemini-3.8-flash-tts for more expressive narration. Quotas are per model.",
     category: "Audio",
     isSecret: false,
+  },
+  {
+    key: "KOKORO_BASE_URL",
+    label: "Kokoro Server URL",
+    description: "Self-hosted Kokoro-FastAPI server (free, unlimited TTS), reached over a tunnel, e.g. https://kokoro.example.com. See docs/kokoro-server.md. Set TTS_PROVIDER=kokoro or list it in TTS_FALLBACK_CHAIN.",
+    category: "Audio",
+    isSecret: false,
+  },
+  {
+    key: "KOKORO_API_KEY",
+    label: "Kokoro Server Secret",
+    description: "Shared secret sent as a Bearer token to the Kokoro server/tunnel.",
+    category: "Audio",
+    isSecret: true,
   },
   {
     key: "ATMOSPHERE_SOURCE",
