@@ -329,6 +329,8 @@ export default function Home() {
           <a href="#features" className="transition-colors hover:text-amber">Features</a>
           <a href="#pricing" className="transition-colors hover:text-amber">Pricing</a>
           <a href="#waitlist" className="transition-colors hover:text-amber">Waitlist</a>
+          <Link href="/privacy" className="transition-colors hover:text-amber">Privacy</Link>
+          <Link href="/terms" className="transition-colors hover:text-amber">Terms</Link>
         </div>
         <p className="text-stone-deep">© 2026 Strata. Bringing the classics to life.</p>
       </footer>

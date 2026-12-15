@@ -70,6 +70,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // Legal pages are public on every host (including app.<domain>, which would
+  // otherwise require sign-in and rewrite them under /app).
+  if (pathname === "/privacy" || pathname === "/terms") {
+    return NextResponse.next();
+  }
+
   const session = await getSessionFromRequest(req);
   const user = session ? { id: session.userId } : null;
   const tier = session?.tier ?? "free";
