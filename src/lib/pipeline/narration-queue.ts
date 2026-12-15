@@ -27,16 +27,14 @@ export const MAX_CHUNK_ATTEMPTS = 3;
 /** Give up pausing after this many quota sleeps for one chunk (~ days). */
 export const MAX_QUOTA_PAUSES = 14;
 
-/** Text size per chunk for the primary provider (matches each driver's chunking). */
+/**
+ * Text size per chunk step. Inngest caps a run at ~1000 steps, and a long book
+ * costs one step per chunk, so chunks are sized at Gemini's 6.5k regardless of
+ * provider (the Kokoro/Edge drivers split again internally). ElevenLabs stays
+ * just under its per-request cap.
+ */
 export function chunkCharsFor(provider: TTSProvider): number {
-  switch (provider) {
-    case "gemini":
-      return 6500; // GEMINI_CHUNK_CHARS: quota is per request
-    case "elevenlabs":
-      return 9000; // under ELEVENLABS_MAX_CHARS
-    default:
-      return 3000; // kokoro, edge
-  }
+  return provider === "elevenlabs" ? 9000 : 6500;
 }
 
 /** Output bytes per second of audio, by provider (CBR bitrate). */

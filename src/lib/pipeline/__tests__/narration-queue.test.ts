@@ -117,7 +117,8 @@ describe("planning and pure helpers", () => {
 
   it("provider tables", () => {
     expect(chunkCharsFor("gemini")).toBe(6500);
-    expect(chunkCharsFor("kokoro")).toBe(3000);
+    expect(chunkCharsFor("kokoro")).toBe(6500); // one step per chunk: keep step counts low
+    expect(chunkCharsFor("elevenlabs")).toBe(9000);
     expect(bytesPerSecond("edge")).toBe(12000);
     expect(bytesPerSecond("gemini")).toBe(16000);
     expect(chunkCostCents("gemini", 600)).toBe(10); // 10 min at 1¢/min
