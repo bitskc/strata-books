@@ -18,6 +18,7 @@ import { books, episodes } from "@shared/schema";
 import { eq, asc } from "drizzle-orm";
 import { getSetting } from "@/lib/settings";
 import { FREE_PREVIEW_COUNT } from "@/lib/episode-access";
+import { feedKeyFrom, resolveFeedKey, withFeedKey } from "@/lib/feed-token";
 
 // Escape XML special characters
 function xmlEscape(str: string): string {
@@ -64,11 +65,22 @@ export async function GET(
   // The public RSS feed exposes ONLY the free-preview episodes (the first
   // FREE_PREVIEW_COUNT of the book) that are ready and actually published.
   // Pro episodes are never enumerated here — that was the paywall bypass.
-  // LIMIT at the DB so we never load an entire book's rows to emit three items,
+  // A Pro subscriber's private feed (`?key=`, revocable) lists every published
+  // episode. A supplied-but-unknown key is a hard 401 so the podcast app shows
+  // an error instead of silently subscribing to the 3-episode preview. Tier is
+  // read from the DB per request, so a lapsed subscription falls back to the
+  // preview. LIMIT at the DB so a public request never loads an entire book,
   // and select only the columns the feed actually renders.
+  const feedKey = feedKeyFrom(req);
+  const access = await resolveFeedKey(feedKey);
+  if (feedKey && access.kind !== "valid") {
+    return new NextResponse("Invalid or revoked feed key", { status: 401 });
+  }
+  const privateFeed = access.kind === "valid" && access.tier === "pro";
+  const urlKey = privateFeed ? feedKey : null;
+
   const now = new Date();
-  const bookEpisodes = (
-    await db
+  const episodeQuery = db
       .select({
         id: episodes.id,
         episodeNumber: episodes.episodeNumber,
@@ -83,8 +95,9 @@ export async function GET(
       })
       .from(episodes)
       .where(eq(episodes.bookId, id))
-      .orderBy(asc(episodes.episodeNumber))
-      .limit(FREE_PREVIEW_COUNT)
+      .orderBy(asc(episodes.episodeNumber));
+  const bookEpisodes = (
+    privateFeed ? await episodeQuery : await episodeQuery.limit(FREE_PREVIEW_COUNT)
   ).filter(
     (ep) =>
       (ep.status === "ready" || ep.status === "text_ready") &&
@@ -141,10 +154,10 @@ export async function GET(
     // these episodes), so we never leak a raw storage path in the feed.
     const audioVariant = ep.audioUrlFull ? "full" : ep.audioUrlNarration ? "narration" : null;
     const audioUrl = audioVariant
-      ? `${base}/api/episodes/${ep.id}/audio?variant=${audioVariant}`
+      ? withFeedKey(`${base}/api/episodes/${ep.id}/audio?variant=${audioVariant}`, urlKey)
       : "";
-    const chaptersUrl = `${base}/api/podcast/chapters/${ep.id}`;
-    const transcriptUrl = `${base}/api/podcast/transcript/${ep.id}`;
+    const chaptersUrl = withFeedKey(`${base}/api/podcast/chapters/${ep.id}`, urlKey);
+    const transcriptUrl = withFeedKey(`${base}/api/podcast/transcript/${ep.id}`, urlKey);
     const epPubDate = ep.publishedAt ? rfc2822(ep.publishedAt) : pubDate;
     const summary = ep.commentary
       ? ep.commentary.slice(0, 300) + (ep.commentary.length > 300 ? "…" : "")
@@ -194,7 +207,8 @@ export async function GET(
     <language>en</language>
     <pubDate>${pubDate}</pubDate>
     <lastBuildDate>${rfc2822(new Date())}</lastBuildDate>
-    <atom:link href="${xmlEscape(`${base}/api/podcast/feed/${id}`)}" rel="self" type="application/rss+xml" />
+    <atom:link href="${xmlEscape(withFeedKey(`${base}/api/podcast/feed/${id}`, urlKey))}" rel="self" type="application/rss+xml" />
+    <podcast:medium>audiobook</podcast:medium>${privateFeed ? "\n    <itunes:block>Yes</itunes:block>" : ""}
 
     <itunes:author>${xmlEscape(author)}</itunes:author>
     <itunes:owner>
@@ -220,7 +234,11 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      // A private feed embeds a secret: never let a shared cache keep it.
+      "Cache-Control": privateFeed
+        ? "private, no-store"
+        : "public, max-age=3600, stale-while-revalidate=86400",
+      ...(privateFeed ? { "Referrer-Policy": "no-referrer" } : {}),
     },
   });
 }
