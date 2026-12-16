@@ -34,7 +34,7 @@ export function transcodeToMp3(bytes: Buffer, inputArgs: string[], filterArgs: s
 }
 
 /** Target loudness for multi-voice episodes so every voice sits at the same level. */
-export const LOUDNORM_FILTER = "loudnorm=I=-19:TP=-2:LRA=11";
+export const LOUDNORM_FILTER = "loudnorm=I=-19:TP=-2:LRA=11,aresample=24000"; // loudnorm upsamples; pin the rate so chunks concatenate consistently
 
 /**
  * Loudness-normalize an MP3 chunk (re-encoded to 128 kbps mono CBR). Level
