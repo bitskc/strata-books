@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { CatalogueVoiceSelect } from "@/components/admin/catalogue-voice-select";
 
 interface StepLog {
   step: string;
@@ -1561,6 +1562,8 @@ export default function PipelinePage() {
               <p className="mt-1.5 text-sm text-gray-400">Leave blank to use the default narrator voice.</p>
             )}
           </div>
+
+          <CatalogueVoiceSelect value={voiceId} onChange={setVoiceId} />
 
           {/* TTS usage estimate */}
           {!textOnly && ttsQuota && typeof ttsQuota.characterCount === "number" && (

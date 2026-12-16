@@ -11,7 +11,7 @@ import {
 import { mixEpisodeAudio, getAudioDuration } from "@/lib/pipeline/audio";
 import { getSetting } from "@/lib/settings";
 import { buildImagePrompt, generateEpisodeImage } from "@/lib/pipeline/imagen";
-import { resolveTTSProvider, isTTSProviderConfigured, isAtmosphereEnabled } from "@/lib/pipeline/tts";
+import { resolveVoiceProvider, isTTSProviderConfigured, isAtmosphereEnabled } from "@/lib/pipeline/tts";
 import type { StepLog } from "@/lib/pipeline/types";
 import { resolveEpisodeAudio } from "@/lib/pipeline/audio-finalize";
 import { runEpisodeNarration } from "@/lib/pipeline/narration-run";
@@ -476,7 +476,9 @@ export const pipelineRun = inngest.createFunction(
       await updateJob(jobId, { stepsLog });
     } else {
       const audioConfig = await step.run("check-audio-config", async () => {
-        const provider = await resolveTTSProvider();
+        // A book pinned to a catalogue voice renders with THAT provider, so gate on its credentials.
+        const [bk] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
+        const provider = await resolveVoiceProvider(bk?.voiceId);
         return {
           provider,
           ready: await isTTSProviderConfigured(provider),
@@ -1118,7 +1120,8 @@ export const pipelineExtend = inngest.createFunction(
 
     // ── Step 6: Audio for new episodes ────────────────────────────────
     const extendAudio = await step.run("extend-check-audio-config", async () => {
-      const provider = await resolveTTSProvider();
+      const [bk] = await db.select({ voiceId: books.voiceId }).from(books).where(eq(books.id, bookId)).limit(1);
+      const provider = await resolveVoiceProvider(bk?.voiceId);
       return {
         ready: await isTTSProviderConfigured(provider),
         atmosphere: await isAtmosphereEnabled(),

@@ -57,6 +57,12 @@ export default function AdminLayout({
             Commentary
           </Link>
           <Link
+            href="/admin/voices"
+            className={`transition-colors ${pathname?.startsWith("/admin/voices") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Voices
+          </Link>
+          <Link
             href="/admin/settings"
             className={`transition-colors ${pathname?.startsWith("/admin/settings") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
@@ -98,6 +104,13 @@ export default function AdminLayout({
             className={`transition-colors ${pathname?.startsWith("/admin/commentary") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
           >
             Commentary
+          </Link>
+          <Link
+            href="/admin/voices"
+            onClick={() => setMenuOpen(false)}
+            className={`transition-colors ${pathname?.startsWith("/admin/voices") ? "text-blue-400 font-medium" : "text-gray-400 hover:text-gray-100"}`}
+          >
+            Voices
           </Link>
           <Link
             href="/admin/settings"

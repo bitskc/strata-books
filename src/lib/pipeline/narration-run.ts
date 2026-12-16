@@ -4,7 +4,7 @@
  * former all-in-one narration call inside the Inngest functions.
  */
 
-import { resolveTTSProvider } from "@/lib/pipeline/tts";
+import { parseVoiceRef, resolveTTSProvider } from "@/lib/pipeline/tts";
 import { renderEpisodeChunks, type QueueIO } from "@/lib/pipeline/narration-queue";
 import {
   assembleNarration,
@@ -39,7 +39,8 @@ export async function runEpisodeNarration(
   }
 ): Promise<AssembledNarration> {
   const cfg = (await step.run(`${ctx.prefix}-tts-config`, async () => ({
-    primary: await resolveTTSProvider(),
+    // A catalogue voice ("gemini:Charon") pins its provider, which also sets the chunk size.
+    primary: parseVoiceRef(ctx.voiceId ?? "adam").provider ?? (await resolveTTSProvider()),
     fallbackOnQuota: await fallbackOnQuota(),
   }))) as { primary: Awaited<ReturnType<typeof resolveTTSProvider>>; fallbackOnQuota: boolean };
 
