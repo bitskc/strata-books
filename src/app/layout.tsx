@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { SessionProvider } from "@/lib/session-context";
 import { RegisterSW } from "@/lib/register-sw";
+import { Analytics } from "@vercel/analytics/next";
 
 // Self-hosted (OFL-licensed, committed to the repo) — no render-blocking
 // @import, no third-party font request at build or runtime.
@@ -64,6 +65,7 @@ export default function RootLayout({
       <body className="bg-obsidian text-stone antialiased">
         <SessionProvider>{children}</SessionProvider>
         <RegisterSW />
+        <Analytics />
       </body>
     </html>
   );
