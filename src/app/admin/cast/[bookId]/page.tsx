@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PAID_PROVIDERS, VOICE_CATALOGUE, findVoice } from "@/lib/voice-catalogue";
+import { RenderEstimatePanel } from "@/components/admin/render-estimate-panel";
 
 interface Member {
   id: number;
@@ -87,6 +88,8 @@ export default function CastPage() {
         you&apos;re happy with. Characters need a multi-voice run (speaker annotation) to speak with their own voice;
         anyone left without a voice is read by the narrator.
       </p>
+
+      <RenderEstimatePanel bookId={bookId} />
 
       <div className="flex flex-wrap items-center gap-4 mb-4 text-sm text-gray-300">
         {["gemini", "kokoro", "edge"].map((p) => (
