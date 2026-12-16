@@ -247,7 +247,9 @@ function CharacterVoicesPanel({ bookId }: { bookId: number }) {
         Character Voices
       </h3>
       <p className="text-sm text-gray-400 mb-3">
-        Assign ElevenLabs voice IDs to each character for multi-voice export. Leave empty to use the narrator voice.
+        Assign ElevenLabs voice IDs to each character for multi-voice export. Leave empty to use the narrator voice.{" "}
+        For Gemini / Kokoro / Edge narration, cast voices (with auto-cast and samples) on the{" "}
+        <a className="text-blue-300 hover:underline" href={`/admin/cast/${bookId}`}>Cast page</a>.
       </p>
       <div className="space-y-2">
         {narrator && (

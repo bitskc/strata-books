@@ -11,6 +11,7 @@ import { getSetting } from "@/lib/settings";
 import { uploadAudioBuffer } from "@/lib/storage";
 import { materializeToTempFile } from "@/lib/storage/materialize";
 import { generateSilenceMp3 } from "@/lib/pipeline/audio";
+import { normalizeLoudness } from "@/lib/pipeline/ffmpeg-encode";
 import { synthesizeWithFallback } from "@/lib/pipeline/tts";
 import {
   buildCues,
@@ -37,16 +38,17 @@ export const drizzleChunkStore: ChunkStore = {
       for (const c of chunks) {
         const key = `${c.kind}:${c.idx}`;
         wanted.add(key);
-        const textHash = hashChunk(voice, c.text);
+        const chunkVoice = c.voice ?? voice;
+        const textHash = hashChunk(chunkVoice, c.text);
         const row = byKey.get(key);
         if (!row) {
-          await tx.insert(ttsChunks).values({ episodeId, kind: c.kind, idx: c.idx, text: c.text, textHash, voice });
-        } else if (row.textHash !== textHash || row.voice !== voice) {
+          await tx.insert(ttsChunks).values({ episodeId, kind: c.kind, idx: c.idx, text: c.text, textHash, voice: chunkVoice });
+        } else if (row.textHash !== textHash || row.voice !== chunkVoice) {
           // Text or voice changed: the old audio is wrong, re-render this chunk only.
           await tx
             .update(ttsChunks)
             .set({
-              text: c.text, textHash, voice, status: "pending", provider: null, storageKey: null,
+              text: c.text, textHash, voice: chunkVoice, status: "pending", provider: null, storageKey: null,
               durationSecs: null, costCents: null, attempts: 0, error: null, updatedAt: new Date(),
             })
             .where(eq(ttsChunks.id, row.id));
@@ -63,10 +65,10 @@ export const drizzleChunkStore: ChunkStore = {
       if (stale.length) await tx.delete(ttsChunks).where(inArray(ttsChunks.id, stale));
 
       const rows = await tx
-        .select({ id: ttsChunks.id, kind: ttsChunks.kind, idx: ttsChunks.idx, status: ttsChunks.status })
+        .select({ id: ttsChunks.id, kind: ttsChunks.kind, idx: ttsChunks.idx, status: ttsChunks.status, chars: sql<number>`length(${ttsChunks.text})` })
         .from(ttsChunks)
         .where(eq(ttsChunks.episodeId, episodeId));
-      return rows.sort(byPlayOrder).map((r) => ({ ...r, kind: r.kind as ChunkKind, status: r.status as ChunkRecord["status"] }));
+      return rows.sort(byPlayOrder).map((r) => ({ ...r, chars: Number(r.chars), kind: r.kind as ChunkKind, status: r.status as ChunkRecord["status"] }));
     });
   },
 
@@ -153,10 +155,13 @@ export async function assembleNarration(episodeId: number, bookId: number): Prom
     throw new Error(`Cannot assemble episode ${episodeId}: ${rows.length === 0 ? "no chunks" : `${notDone.length} chunk(s) not rendered`}`);
   }
 
+  // Several voices in one episode: match their levels (single-voice episodes are left untouched).
+  const multiVoice = new Set(rows.map((r) => r.voice)).size > 1;
   const read = async (key: string): Promise<Buffer> => {
     const f = await materializeToTempFile(key);
     try {
-      return fs.readFileSync(f.path);
+      const bytes = fs.readFileSync(f.path);
+      return multiVoice ? await normalizeLoudness(bytes) : bytes;
     } finally {
       f.cleanup();
     }

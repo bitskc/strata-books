@@ -140,6 +140,17 @@ export const characterVoices = pgTable("character_voices", {
   characterName: text("character_name").notNull(),
   voiceId: varchar("voice_id", { length: 255 }),
   isNarrator: boolean("is_narrator").notNull().default(false),
+  /** narrator | guide | character */
+  role: varchar("role", { length: 16 }).notNull().default("character"),
+  /** F | M | N (casting hint) */
+  gender: varchar("gender", { length: 1 }),
+  /** child | young | adult | senior (casting hint) */
+  ageBand: varchar("age_band", { length: 16 }),
+  /** Free-text traits matched against voice tone words. */
+  traits: text("traits"),
+  linesCount: integer("lines_count").notNull().default(0),
+  /** Locked members are never changed by auto-cast. */
+  locked: boolean("locked").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ([

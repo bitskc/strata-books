@@ -8,12 +8,13 @@ import { ffmpegBinaryPath } from "@/lib/pipeline/ffmpeg-paths";
  *
  * @param inputArgs ffmpeg input format flags, e.g. ["-f", "mp3"] or
  *                  ["-f", "s16le", "-ar", "24000", "-ac", "1"].
+ * @param filterArgs optional output filter flags, e.g. ["-af", "loudnorm=…"].
  */
-export function transcodeToMp3(bytes: Buffer, inputArgs: string[]): Promise<Buffer> {
+export function transcodeToMp3(bytes: Buffer, inputArgs: string[], filterArgs: string[] = []): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const proc = spawn(
       ffmpegBinaryPath,
-      ["-hide_banner", "-loglevel", "error", ...inputArgs, "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "128k", "-ac", "1", "-f", "mp3", "pipe:1"],
+      ["-hide_banner", "-loglevel", "error", ...inputArgs, "-i", "pipe:0", ...filterArgs, "-codec:a", "libmp3lame", "-b:a", "128k", "-ac", "1", "-f", "mp3", "pipe:1"],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
     const out: Buffer[] = [];
@@ -30,4 +31,22 @@ export function transcodeToMp3(bytes: Buffer, inputArgs: string[]): Promise<Buff
     });
     proc.stdin.end(bytes);
   });
+}
+
+/** Target loudness for multi-voice episodes so every voice sits at the same level. */
+export const LOUDNORM_FILTER = "loudnorm=I=-19:TP=-2:LRA=11,aresample=24000"; // loudnorm upsamples; pin the rate so chunks concatenate consistently
+
+/**
+ * Loudness-normalize an MP3 chunk (re-encoded to 128 kbps mono CBR). Level
+ * matching is best-effort: if ffmpeg can't process the chunk (e.g. digital
+ * silence makes loudnorm emit NaN and the encoder asserts) the original bytes
+ * are returned rather than failing the whole episode.
+ */
+export async function normalizeLoudness(mp3: Buffer): Promise<Buffer> {
+  try {
+    return await transcodeToMp3(mp3, ["-f", "mp3"], ["-af", LOUDNORM_FILTER]);
+  } catch (err) {
+    console.warn("[Loudness] normalization skipped:", err instanceof Error ? err.message : err);
+    return mp3;
+  }
 }

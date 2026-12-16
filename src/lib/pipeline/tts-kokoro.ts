@@ -34,6 +34,11 @@ const VOICE_TERM = "[a-z]{2}_[a-z0-9]+(?:\\(\\d+(?:\\.\\d+)?\\))?";
 /** A single voice ("af_heart") or a weighted blend ("af_heart(0.6)+af_bella(0.4)"). */
 const KOKORO_VOICE_PATTERN = new RegExp(`^${VOICE_TERM}(?:\\+${VOICE_TERM})*$`);
 
+/** True for a single Kokoro voice id or a weighted blend. */
+export function isKokoroVoiceId(id: string): boolean {
+  return KOKORO_VOICE_PATTERN.test(id);
+}
+
 export function resolveKokoroVoice(voice: string): string {
   if (KOKORO_VOICE_MAP[voice]) return KOKORO_VOICE_MAP[voice];
   if (KOKORO_VOICE_PATTERN.test(voice)) return voice;
