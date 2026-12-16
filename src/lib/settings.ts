@@ -170,6 +170,13 @@ export const SETTING_KEYS = [
     isSecret: true,
   },
   {
+    key: "GEMINI_RPD",
+    label: "Gemini requests per day",
+    description: "Your Gemini project's daily request limit for the TTS model (free tier ~10, Tier 1 ~100). Used only for render time estimates; check AI Studio for the real number.",
+    category: "Audio",
+    isSecret: false,
+  },
+  {
     key: "ATMOSPHERE_SOURCE",
     label: "Atmosphere Source",
     description: '"elevenlabs-sfx" (default; needs ELEVENLABS_API_KEY) or "none" (narration-only episodes, no ElevenLabs needed).',
