@@ -21,6 +21,7 @@ import { getSetting } from "@/lib/settings";
 import { ElevenLabsTTSDriver } from "@/lib/pipeline/tts-elevenlabs";
 import { EdgeTTSDriver } from "@/lib/pipeline/tts-edge";
 import { GeminiTTSDriver, GeminiQuotaError } from "@/lib/pipeline/tts-gemini";
+import { findVoice } from "@/lib/voice-catalogue";
 import { KokoroTTSDriver, loadKokoroConfig } from "@/lib/pipeline/tts-kokoro";
 
 export type TTSProvider = "elevenlabs" | "edge" | "gemini" | "kokoro";
@@ -72,6 +73,22 @@ export function parseVoiceRef(voice: string): { provider: TTSProvider | null; id
 export async function resolveTTSProvider(): Promise<TTSProvider> {
   const raw = (await getSetting("TTS_PROVIDER")) || process.env.TTS_PROVIDER;
   return isProvider(raw) ? raw : "elevenlabs";
+}
+
+/**
+ * The provider a book will actually render with: its pinned catalogue voice's
+ * provider ("gemini:Charon" → gemini), else the global `TTS_PROVIDER`.
+ */
+export async function resolveVoiceProvider(voice?: string | null): Promise<TTSProvider> {
+  return (voice ? parseVoiceRef(voice).provider : null) ?? (await resolveTTSProvider());
+}
+
+/**
+ * Default Strata voice a FALLBACK provider uses for a pinned catalogue voice:
+ * matched on gender (female → rachel, otherwise adam) instead of always adam.
+ */
+export function fallbackVoiceFor(pinnedRef: string): string {
+  return findVoice(pinnedRef)?.gender === "F" ? "rachel" : "adam";
 }
 
 /**
@@ -162,7 +179,7 @@ async function runChain<T>(
   for (const provider of order) {
     const driver = drivers?.[provider] ?? makeDriver(provider);
     try {
-      return { result: await call(driver, ref.provider ? (provider === ref.provider ? ref.id : "adam") : voice), provider };
+      return { result: await call(driver, ref.provider ? (provider === ref.provider ? ref.id : fallbackVoiceFor(voice)) : voice), provider };
     } catch (err) {
       if (opts.fallbackOnQuota === false && err instanceof GeminiQuotaError) throw err;
       const msg = err instanceof Error ? err.message : String(err);

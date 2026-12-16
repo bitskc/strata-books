@@ -124,3 +124,47 @@ describe("voice refs pin the provider", () => {
     expect(resolveElevenLabsVoiceId("junk")).toBe("pNInz6obpgDQGcFmaJgB"); // adam default
   });
 });
+
+// ── Verified-against-bassed fixtures ─────────────────────────────────────
+// bassed's api/tts.js GEMINI_VOICES and kit/engine/tts-engine.js KOKORO_VOICES
+// (the ids its live shim/API accept). The other 21 Kokoro ids come from the
+// Kokoro-82M voice list, not from bassed — see docs/kokoro-server.md.
+const BASSED_GEMINI = [
+  "Zephyr", "Puck", "Charon", "Kore", "Orus", "Fenrir", "Leda", "Aoede", "Callirrhoe", "Autonoe", "Enceladus",
+  "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar",
+  "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia",
+  "Sadaltager", "Sulafat",
+];
+const BASSED_KOKORO = ["af_heart", "af_bella", "af_sky", "am_adam", "am_michael", "bf_emma", "bm_george"];
+
+describe("ids match the verified sources", () => {
+  it("Gemini ids equal bassed's verified list exactly", () => {
+    expect(byProvider("gemini").map((v) => v.id).sort()).toEqual([...BASSED_GEMINI].sort());
+  });
+
+  it("every Kokoro voice bassed has verified is in the catalogue", () => {
+    const ids = byProvider("kokoro").map((v) => v.id);
+    for (const id of BASSED_KOKORO) expect(ids).toContain(id);
+  });
+});
+
+import { resolveVoiceProvider, fallbackVoiceFor } from "@/lib/pipeline/tts";
+
+describe("pinned voices and the audio gate", () => {
+  beforeEach(() => vi.mocked(getSetting).mockReset());
+
+  it("a gemini: voice resolves to gemini even when the global provider is elevenlabs with no key", async () => {
+    vi.mocked(getSetting).mockImplementation(async () => undefined); // default global = elevenlabs
+    expect(await resolveVoiceProvider("gemini:Charon")).toBe("gemini");
+    expect(await resolveVoiceProvider("kokoro:bf_emma")).toBe("kokoro");
+    expect(await resolveVoiceProvider("adam")).toBe("elevenlabs");
+    expect(await resolveVoiceProvider(null)).toBe("elevenlabs");
+  });
+
+  it("fallback voice follows the pinned voice's gender", () => {
+    expect(fallbackVoiceFor("gemini:Sulafat")).toBe("rachel");
+    expect(fallbackVoiceFor("gemini:Charon")).toBe("adam");
+    expect(fallbackVoiceFor("kokoro:bf_emma")).toBe("rachel");
+    expect(fallbackVoiceFor("unknown:x")).toBe("adam");
+  });
+});
