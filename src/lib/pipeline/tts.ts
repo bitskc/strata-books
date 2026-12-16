@@ -52,6 +52,20 @@ function isProvider(v: string | undefined): v is TTSProvider {
 }
 
 /**
+ * A voice string may pin a provider with a catalogue prefix
+ * ("gemini:Charon", "kokoro:bf_emma"). Unprefixed voices (Strata keys, legacy
+ * ids) are provider-agnostic and follow `TTS_PROVIDER`.
+ */
+export function parseVoiceRef(voice: string): { provider: TTSProvider | null; id: string } {
+  const i = voice.indexOf(":");
+  if (i > 0) {
+    const provider = voice.slice(0, i);
+    if (isProvider(provider)) return { provider, id: voice.slice(i + 1) };
+  }
+  return { provider: null, id: voice };
+}
+
+/**
  * Resolve the primary TTS provider.
  * Order: DB setting `TTS_PROVIDER` → `process.env.TTS_PROVIDER` → `"elevenlabs"`.
  */
@@ -132,11 +146,15 @@ export interface ChainOptions {
 }
 
 async function runChain<T>(
+  voice: string,
   drivers: TTSDrivers | undefined,
-  call: (driver: TTSDriver) => Promise<T>,
+  call: (driver: TTSDriver, voice: string) => Promise<T>,
   opts: ChainOptions = {}
 ): Promise<{ result: T; provider: TTSProvider }> {
-  const primary = await resolveTTSProvider();
+  // A catalogue voice pins its provider as primary; fallbacks (a different
+  // provider) can't speak that voice, so they use the default Strata voice.
+  const ref = parseVoiceRef(voice);
+  const primary = ref.provider ?? (await resolveTTSProvider());
   const order = [primary, ...(await resolveFallbackChain(primary))];
 
   let primaryError: unknown;
@@ -144,7 +162,7 @@ async function runChain<T>(
   for (const provider of order) {
     const driver = drivers?.[provider] ?? makeDriver(provider);
     try {
-      return { result: await call(driver), provider };
+      return { result: await call(driver, ref.provider ? (provider === ref.provider ? ref.id : "adam") : voice), provider };
     } catch (err) {
       if (opts.fallbackOnQuota === false && err instanceof GeminiQuotaError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -172,7 +190,7 @@ export async function synthesizeWithFallback(
   drivers?: TTSDrivers,
   opts?: ChainOptions
 ): Promise<{ buffer: Buffer; provider: TTSProvider }> {
-  const { result, provider } = await runChain(drivers, (d) => d.synthesize(req), opts);
+  const { result, provider } = await runChain(req.voice, drivers, (d, voice) => d.synthesize({ ...req, voice }), opts);
   return { buffer: result, provider };
 }
 
@@ -184,7 +202,7 @@ export async function synthesizeWithCuesAndFallback(
   req: SynthesisRequest,
   drivers?: TTSDrivers
 ): Promise<{ buffer: Buffer; provider: TTSProvider; cues: { startSec: number; text: string }[] }> {
-  const { result, provider } = await runChain(drivers, (d) => d.synthesizeWithCues(req));
+  const { result, provider } = await runChain(req.voice, drivers, (d, voice) => d.synthesizeWithCues({ ...req, voice }));
   // Build cumulative start offsets
   let acc = 0;
   const cues = result.cues.map((c) => {
