@@ -29,6 +29,7 @@
     "@types/fluent-ffmpeg": "^2.1.28",
     "@types/pdfkit": "^0.17.5",
     "@types/pg": "^8.20.0",
+    "@vercel/analytics": "^2.0.1",
     "bcryptjs": "^3.0.3",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
