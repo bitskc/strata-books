@@ -5,7 +5,8 @@
  */
 
 import { parseVoiceRef, resolveTTSProvider } from "@/lib/pipeline/tts";
-import { renderEpisodeChunks, type QueueIO } from "@/lib/pipeline/narration-queue";
+import { renderEpisodeChunks, type PlannedChunk, type QueueIO } from "@/lib/pipeline/narration-queue";
+import { buildEpisodePlan } from "@/lib/pipeline/cast-store";
 import {
   assembleNarration,
   chainSynth,
@@ -38,11 +39,23 @@ export async function runEpisodeNarration(
     checkCancelled: () => Promise<void>;
   }
 ): Promise<AssembledNarration> {
-  const cfg = (await step.run(`${ctx.prefix}-tts-config`, async () => ({
+  const cfg = (await step.run(`${ctx.prefix}-tts-config`, async () => {
     // A catalogue voice ("gemini:Charon") pins its provider, which also sets the chunk size.
-    primary: parseVoiceRef(ctx.voiceId ?? "adam").provider ?? (await resolveTTSProvider()),
-    fallbackOnQuota: await fallbackOnQuota(),
-  }))) as { primary: Awaited<ReturnType<typeof resolveTTSProvider>>; fallbackOnQuota: boolean };
+    const primary = parseVoiceRef(ctx.voiceId ?? "adam").provider ?? (await resolveTTSProvider());
+    return {
+      primary,
+      fallbackOnQuota: await fallbackOnQuota(),
+      // Multi-voice cast / guide voice: per-chunk voices (memoized so the plan is stable across replays).
+      chunks: await buildEpisodePlan({
+        bookId: ctx.bookId,
+        episodeId: ctx.episodeId,
+        transcript: ctx.transcript,
+        commentary: ctx.commentary,
+        bookVoice: ctx.voiceId ?? "adam",
+        primary,
+      }),
+    };
+  })) as { primary: Awaited<ReturnType<typeof resolveTTSProvider>>; fallbackOnQuota: boolean; chunks?: PlannedChunk[] };
 
   const io: QueueIO = {
     run: async <T>(id: string, fn: () => Promise<T>) => (await step.run(id, fn)) as T,
@@ -64,6 +77,7 @@ export async function runEpisodeNarration(
       voice: ctx.voiceId ?? "adam",
       transcript: ctx.transcript,
       commentary: ctx.commentary,
+      chunks: cfg.chunks,
       primary: cfg.primary,
       fallbackOnQuota: cfg.fallbackOnQuota,
     }

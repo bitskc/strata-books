@@ -32,14 +32,16 @@ function memoryStore() {
   const store: ChunkStore = {
     async plan(episodeId, voice, chunks) {
       const keep = new Set<string>();
-      for (const c of chunks) {
+      for (const c0 of chunks) {
+        const c = { ...c0, text: c0.text };
+        const v = c0.voice ?? voice;
         keep.add(`${c.kind}:${c.idx}`);
         const existing = [...rows.values()].find((r) => r.episodeId === episodeId && r.kind === c.kind && r.idx === c.idx);
         if (!existing) {
-          rows.set(nextId, { id: nextId, episodeId, kind: c.kind, idx: c.idx, text: c.text, voice, status: "pending", provider: null, storageKey: null, durationSecs: null, attempts: 0 });
+          rows.set(nextId, { id: nextId, episodeId, kind: c.kind, idx: c.idx, text: c.text, voice: v, status: "pending", provider: null, storageKey: null, durationSecs: null, attempts: 0 });
           nextId++;
-        } else if (hashChunk(existing.voice, existing.text) !== hashChunk(voice, c.text)) {
-          Object.assign(existing, { text: c.text, voice, status: "pending", provider: null, storageKey: null, durationSecs: null, attempts: 0 });
+        } else if (hashChunk(existing.voice, existing.text) !== hashChunk(v, c.text)) {
+          Object.assign(existing, { text: c.text, voice: v, status: "pending", provider: null, storageKey: null, durationSecs: null, attempts: 0 });
         } else if (existing.status !== "done") {
           Object.assign(existing, { status: "pending", attempts: 0 });
         }
@@ -48,7 +50,7 @@ function memoryStore() {
       return [...rows.values()]
         .filter((r) => r.episodeId === episodeId)
         .sort((a, b) => (a.kind === b.kind ? a.idx - b.idx : a.kind === "narration" ? -1 : 1))
-        .map(({ id, kind, idx, status }) => ({ id, kind, idx, status }));
+        .map(({ id, kind, idx, status, text }) => ({ id, kind, idx, status, chars: text.length }));
     },
     async get(id) {
       return rows.get(id) ?? null;
@@ -221,7 +223,10 @@ describe("renderEpisodeChunks", () => {
     expect(rows.size).toBe(5); // 4 narration + 1 commentary
     expect(order.length).toBe(5);
     expect(order[4]).toBe("Gui"); // commentary last
-    expect(ids.filter((i) => /-c\d+-r0$/.test(i)).length).toBe(5);
+    // Steps are per GROUP of chunks (≤ one chunk's worth of text), never more than one per chunk.
+    const groupSteps = ids.filter((i) => /-g\d+-r0$/.test(i)).length;
+    expect(groupSteps).toBeGreaterThanOrEqual(4);
+    expect(groupSteps).toBeLessThanOrEqual(5);
   });
 
   it("RESUMES without re-rendering: chunks already done are skipped on a new run", async () => {

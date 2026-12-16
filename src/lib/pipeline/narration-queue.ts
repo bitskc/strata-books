@@ -56,6 +56,8 @@ export interface PlannedChunk {
   kind: ChunkKind;
   idx: number;
   text: string;
+  /** Per-chunk voice (multi-voice casting); omitted = the episode's default voice. */
+  voice?: string;
 }
 
 /** Split an episode's text into the chunks to render, in playback order. */
@@ -122,7 +124,11 @@ export interface ChunkRecord {
 
 export interface ChunkStore {
   /** Upsert the plan: keep done chunks whose hash+voice match, reset changed ones, drop stale. */
-  plan(episodeId: number, voice: string, chunks: PlannedChunk[]): Promise<Pick<ChunkRecord, "id" | "kind" | "idx" | "status">[]>;
+  plan(
+    episodeId: number,
+    voice: string,
+    chunks: PlannedChunk[]
+  ): Promise<(Pick<ChunkRecord, "id" | "kind" | "idx" | "status"> & { chars: number })[]>;
   get(id: number): Promise<ChunkRecord | null>;
   /** attempts += 1, returns the new count. Called BEFORE the provider call. */
   recordAttempt(id: number): Promise<number>;
@@ -217,6 +223,42 @@ export class ChunkFailedError extends Error {
 }
 
 /**
+ * Render several consecutive chunks inside ONE step, stopping at the first that
+ * isn't done. Dialogue-heavy cast episodes have many short turns; one step per
+ * turn would blow the platform's step cap, so turns are batched up to ~maxChars
+ * per step (each turn is still its own provider call and its own checkpoint).
+ */
+export async function renderGroup(
+  deps: { store: ChunkStore; synth: Synthesizer; blobs: ChunkBlobs },
+  ctx: { ids: number[]; bookId: number; fallbackOnQuota: boolean }
+): Promise<RenderOutcome> {
+  for (const id of ctx.ids) {
+    const out = await renderChunk(deps, { id, bookId: ctx.bookId, fallbackOnQuota: ctx.fallbackOnQuota });
+    if (out.status !== "done") return out;
+  }
+  return { status: "done" };
+}
+
+/** Group consecutive pending chunks so each group totals at most `maxChars`. */
+export function groupPending<T extends { status: ChunkStatus; chars: number }>(chunks: T[], maxChars: number): T[][] {
+  const groups: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const c of chunks) {
+    if (c.status === "done") continue;
+    if (current.length && size + c.chars > maxChars) {
+      groups.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(c);
+    size += c.chars;
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
+/**
  * Render every pending chunk of an episode, pausing on quota and resuming
  * automatically. Returns when all chunks are done; throws ChunkFailedError /
  * BudgetExceededError otherwise. Step ids are `${prefix}-…` and stable across
@@ -232,57 +274,62 @@ export async function renderEpisodeChunks(
     voice: string;
     transcript: string;
     commentary: string;
+    /** Pre-cut chunks (multi-voice cast); default: split transcript + commentary. */
+    chunks?: PlannedChunk[];
     primary: TTSProvider;
     fallbackOnQuota: boolean;
     now?: () => Date;
   }
 ): Promise<void> {
   const now = args.now ?? (() => new Date());
+  const maxChars = chunkCharsFor(args.primary);
   const planned = await io.run(`${args.prefix}-plan`, () =>
-    deps.store.plan(args.episodeId, args.voice, planChunks(args.transcript, args.commentary, chunkCharsFor(args.primary)))
+    deps.store.plan(args.episodeId, args.voice, args.chunks ?? planChunks(args.transcript, args.commentary, maxChars))
   );
   if (!planned.some((c) => c.kind === "narration")) {
     throw new ChunkFailedError("Episode has no transcript text to narrate.");
   }
 
   const total = planned.length;
-  for (let n = 0; n < planned.length; n++) {
-    const chunk = planned[n];
-    if (chunk.status === "done") continue;
+  const position = new Map(planned.map((c, i) => [c.id, i + 1]));
+  for (const group of groupPending(planned, maxChars)) {
+    const first = group[0];
+    const label = `${position.get(first.id)}${group.length > 1 ? `-${position.get(group[group.length - 1].id)}` : ""}/${total}`;
 
     let round = 0;
     let quotaStreak = 0;
     for (;;) {
       await io.checkCancelled();
       if (await io.overBudget()) throw new BudgetExceededError();
-      await io.progress(`chunk ${n + 1}/${total}`);
+      await io.progress(`chunk ${label}`);
 
-      const out = await io.run(`${args.prefix}-c${chunk.id}-r${round}`, () =>
-        renderChunk(deps, { id: chunk.id, bookId: args.bookId, fallbackOnQuota: args.fallbackOnQuota })
+      const ids = group.map((c) => c.id);
+      const out = await io.run(`${args.prefix}-g${first.id}-r${round}`, () =>
+        renderGroup(deps, { ids, bookId: args.bookId, fallbackOnQuota: args.fallbackOnQuota })
       );
       if (out.status === "done") break;
-      if (out.status === "failed") throw new ChunkFailedError(`Chunk ${n + 1}/${total} failed: ${out.error}`);
+      if (out.status === "failed") throw new ChunkFailedError(`Chunk ${label} failed: ${out.error}`);
 
       round++;
       if (out.status === "retry") {
         quotaStreak = 0;
-        const at = await io.run(`${args.prefix}-c${chunk.id}-r${round}-at`, async () =>
+        const at = await io.run(`${args.prefix}-g${first.id}-r${round}-at`, async () =>
           new Date(now().getTime() + 30_000 * round).toISOString()
         );
-        await io.sleepUntil(`${args.prefix}-c${chunk.id}-r${round}-sleep`, new Date(at));
+        await io.sleepUntil(`${args.prefix}-g${first.id}-r${round}-sleep`, new Date(at));
         continue;
       }
 
       // quota
       quotaStreak++;
       if (round > MAX_QUOTA_PAUSES) {
-        throw new ChunkFailedError(`Chunk ${n + 1}/${total}: quota still exhausted after ${MAX_QUOTA_PAUSES} pauses (${out.detail})`);
+        throw new ChunkFailedError(`Chunk ${label}: quota still exhausted after ${MAX_QUOTA_PAUSES} pauses (${out.detail})`);
       }
-      const resumeAt = await io.run(`${args.prefix}-c${chunk.id}-r${round}-at`, async () =>
+      const resumeAt = await io.run(`${args.prefix}-g${first.id}-r${round}-at`, async () =>
         new Date(now().getTime() + quotaWaitMs(quotaStreak, out.retryAfterSecs, now())).toISOString()
       );
-      await io.progress(`paused: provider quota reached, resumes ${resumeAt} (chunk ${n + 1}/${total})`);
-      await io.sleepUntil(`${args.prefix}-c${chunk.id}-r${round}-sleep`, new Date(resumeAt));
+      await io.progress(`paused: provider quota reached, resumes ${resumeAt} (chunk ${label})`);
+      await io.sleepUntil(`${args.prefix}-g${first.id}-r${round}-sleep`, new Date(resumeAt));
     }
   }
 }
