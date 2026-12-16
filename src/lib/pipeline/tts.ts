@@ -20,7 +20,7 @@
 import { getSetting } from "@/lib/settings";
 import { ElevenLabsTTSDriver } from "@/lib/pipeline/tts-elevenlabs";
 import { EdgeTTSDriver } from "@/lib/pipeline/tts-edge";
-import { GeminiTTSDriver } from "@/lib/pipeline/tts-gemini";
+import { GeminiTTSDriver, GeminiQuotaError } from "@/lib/pipeline/tts-gemini";
 import { KokoroTTSDriver, loadKokoroConfig } from "@/lib/pipeline/tts-kokoro";
 
 export type TTSProvider = "elevenlabs" | "edge" | "gemini" | "kokoro";
@@ -122,9 +122,19 @@ export async function getTTS(provider?: TTSProvider): Promise<TTSDriver> {
  * the first success and which provider produced it; throws the primary's error
  * (annotated with the fallback failures) if all fail.
  */
+export interface ChainOptions {
+  /**
+   * When false, a provider QUOTA error (HTTP 429) is rethrown instead of
+   * trying the fallback chain, so a paced render waits for the quota rather
+   * than silently switching voices. Default true.
+   */
+  fallbackOnQuota?: boolean;
+}
+
 async function runChain<T>(
   drivers: TTSDrivers | undefined,
-  call: (driver: TTSDriver) => Promise<T>
+  call: (driver: TTSDriver) => Promise<T>,
+  opts: ChainOptions = {}
 ): Promise<{ result: T; provider: TTSProvider }> {
   const primary = await resolveTTSProvider();
   const order = [primary, ...(await resolveFallbackChain(primary))];
@@ -136,6 +146,7 @@ async function runChain<T>(
     try {
       return { result: await call(driver), provider };
     } catch (err) {
+      if (opts.fallbackOnQuota === false && err instanceof GeminiQuotaError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       if (provider === primary) {
         primaryError = err;
@@ -158,9 +169,10 @@ async function runChain<T>(
  */
 export async function synthesizeWithFallback(
   req: SynthesisRequest,
-  drivers?: TTSDrivers
+  drivers?: TTSDrivers,
+  opts?: ChainOptions
 ): Promise<{ buffer: Buffer; provider: TTSProvider }> {
-  const { result, provider } = await runChain(drivers, (d) => d.synthesize(req));
+  const { result, provider } = await runChain(drivers, (d) => d.synthesize(req), opts);
   return { buffer: result, provider };
 }
 
