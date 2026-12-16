@@ -342,6 +342,13 @@ describe("resolveFallbackChain", () => {
     expect(await resolveFallbackChain("gemini")).toEqual(["edge", "elevenlabs"]);
   });
 
+  it("gemini default chain includes kokoro only when a server is configured", async () => {
+    settings({ KOKORO_BASE_URL: "https://kokoro.example.com" });
+    expect(await resolveFallbackChain("gemini")).toEqual(["kokoro", "edge"]);
+    settings({});
+    expect(await resolveFallbackChain("gemini")).toEqual(["edge"]);
+  });
+
   it("an explicitly empty setting disables fallback", async () => {
     settings({ TTS_FALLBACK_CHAIN: "" });
     expect(await resolveFallbackChain("gemini")).toEqual([]);
@@ -387,6 +394,9 @@ describe("audio gating", () => {
     expect(await isTTSProviderConfigured("gemini")).toBe(true);
     expect(await isTTSProviderConfigured("elevenlabs")).toBe(false);
     expect(await isTTSProviderConfigured("edge")).toBe(true);
+    expect(await isTTSProviderConfigured("kokoro")).toBe(false);
+    settings({ KOKORO_BASE_URL: "https://k.test" });
+    expect(await isTTSProviderConfigured("kokoro")).toBe(true);
   });
 
   it("atmosphere is off with ATMOSPHERE_SOURCE=none or without an ElevenLabs key", async () => {

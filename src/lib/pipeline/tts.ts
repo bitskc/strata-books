@@ -21,10 +21,11 @@ import { getSetting } from "@/lib/settings";
 import { ElevenLabsTTSDriver } from "@/lib/pipeline/tts-elevenlabs";
 import { EdgeTTSDriver } from "@/lib/pipeline/tts-edge";
 import { GeminiTTSDriver } from "@/lib/pipeline/tts-gemini";
+import { KokoroTTSDriver, loadKokoroConfig } from "@/lib/pipeline/tts-kokoro";
 
-export type TTSProvider = "elevenlabs" | "edge" | "gemini";
+export type TTSProvider = "elevenlabs" | "edge" | "gemini" | "kokoro";
 
-const PROVIDERS: readonly TTSProvider[] = ["elevenlabs", "edge", "gemini"];
+const PROVIDERS: readonly TTSProvider[] = ["elevenlabs", "edge", "gemini", "kokoro"];
 
 export interface SynthesisRequest {
   text: string;
@@ -62,11 +63,15 @@ export async function resolveTTSProvider(): Promise<TTSProvider> {
 /**
  * Providers to try, in order, after the primary fails. `TTS_FALLBACK_CHAIN`
  * ("edge", "gemini,edge", …) overrides; the primary and unknown names are
- * dropped. Default: gemini → [edge]; others → none (no silent paid fallback).
+ * dropped. Default: gemini → [kokoro (if a server is configured), edge];
+ * others → none (no silent paid fallback).
  */
 export async function resolveFallbackChain(primary: TTSProvider): Promise<TTSProvider[]> {
   const raw = await getSetting("TTS_FALLBACK_CHAIN");
-  if (raw === undefined) return primary === "gemini" ? ["edge"] : [];
+  if (raw === undefined) {
+    if (primary !== "gemini") return [];
+    return (await loadKokoroConfig()) ? ["kokoro", "edge"] : ["edge"];
+  }
   const seen = new Set<TTSProvider>([primary]);
   const chain: TTSProvider[] = [];
   for (const part of raw.split(",")) {
@@ -82,6 +87,7 @@ export async function resolveFallbackChain(primary: TTSProvider): Promise<TTSPro
 /** Does this provider have what it needs to run (credentials)? Edge needs none. */
 export async function isTTSProviderConfigured(provider: TTSProvider): Promise<boolean> {
   if (provider === "edge") return true;
+  if (provider === "kokoro") return (await loadKokoroConfig()) !== null;
   const key = provider === "gemini" ? "GEMINI_API_KEY" : "ELEVENLABS_API_KEY";
   return !!(await getSetting(key));
 }
@@ -100,6 +106,7 @@ export async function isAtmosphereEnabled(): Promise<boolean> {
 function makeDriver(provider: TTSProvider): TTSDriver {
   if (provider === "edge") return new EdgeTTSDriver();
   if (provider === "gemini") return new GeminiTTSDriver();
+  if (provider === "kokoro") return new KokoroTTSDriver();
   return new ElevenLabsTTSDriver();
 }
 
